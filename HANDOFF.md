@@ -1179,6 +1179,25 @@ established so far — verify before contradicting them:
   episodes, which also weighs on the R2 of −300 from `ur_electricbox`'s 10
   episodes below. Next: sheet 5 (one DiT pair at 400 N/m, 200 epochs; the
   owner's choice) and the rollout script (ROADMAP F7).
+- **First answer to Q1, in simulation (2026-11-29, owner, RUN_SHEETS sheets
+  5–7).** At 400 N/m, `multi_task_dit` models that differ ONLY in the action
+  label (same 200 demonstrations, settings and seed) clicked the button in 0 %
+  (measured-pose label) and 72 % (command label) of 50 new setups; the scripted
+  demonstrator 100 %. Both fit equally well open loop (err/move 0.42 and 0.41
+  held-out), and the measured model is over the cap in every rollout: it
+  touches it and never pushes more than ~1–2 N. That is the controller's
+  K × (command − measured): replaying where the fingertips were stretches the
+  spring only by how far the cap moved, 400 N/m × 2–4 mm. So a measured-pose
+  label (and handheld data, which only has that) cannot press with an
+  impedance controller, and a force INPUT cannot fix it: the label never asks
+  for the push. The deploy configs are softer still: `ur_cartesian_impedance`
+  sets 200 N/m, and F11 notes the Franka delivering 150–280 N/m. The command
+  model pushes ~9–14 N whatever the button needs (no force input), so it
+  misses hard buttons: 13 of its 14 misses need over 11 N. Training lesson:
+  lerobot's DiT learning rate, 2e-5, left both models underfit on state-only
+  inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
+  warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
+  label) step 1 in simulation.
 - **Training without cameras waited for data (2026-11-27, sheet 5).** The two
   DiT runs on the simulated 400 N/m data took 4-4.7 h for 17,598 steps:
   `data_s` 0.7-1.2 s against `updt_s` 0.06 s. lerobot 0.6.1 reads every

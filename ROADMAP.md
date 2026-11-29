@@ -153,8 +153,8 @@ feature's section in the same commit.
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
-| F7 | Simulation | press-button task and dataset writer REAL (GPU PC, sheet 4, 2026-11-26); rollout script BUILT | the first DiT pair (sheet 5) and its rollouts (sheet 6); `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | not started | everything; depends on F1 and F7 | research |
+| F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 N/m: command label 72 % clicks, measured 0 % (2026-11-29) | the pair at 200 and 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
+| F8 | Residual model (relabel handheld data) | not started; F1's first answer (F7, 400 N/m) says it is needed | everything | research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -415,17 +415,21 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
 2. **Done 2026-11-26 (owner, GPU PC).** `RUN_SHEETS.md` sheet 4: the
    datasets, the audit (it recovers the simulator's lag and force), the command
    copies, smoke trainings of both policies with the right stamps. HANDOFF §7.
-3. **Built 2026-11-26.** [cloud] `button_rollout.py`: the deploy worker of
+3. **Done 2026-11-27 (owner, GPU PC, sheet 6).** [cloud] `button_rollout.py`: the deploy worker of
    `relative_lerobot_policy.py` in a thread, the deploy frames, composition and
    30 mm step limit, 50 setups of seed 2, 20 s each (owner's choices). Checked
    on CPU with the real worker and a 10-step checkpoint, and with fake models
-   (pushing past the button clicks, commanding its top never does). Not yet on
-   the GPU PC: `RUN_SHEETS.md` sheet 6. "Force at the click" was dropped as a
+   (pushing past the button clicks, commanding its top never does). "Force at
+   the click" was dropped as a
    measure: at the click the force always equals what the button needs; the
    push in the second after the click is reported instead.
-4. [GPU PC] Run F1 in simulation. Owner's choice (2026-11-26): `multi_task_dit`
-   only, 200 epochs, first the pair at 400 N/m (`RUN_SHEETS.md` sheet 5), then
-   200 and 800 N/m once the rollouts of step 3 show an answer.
+4. **400 N/m done 2026-11-29 (owner, sheets 5–7).** [GPU PC] Run F1 in
+   simulation. Owner's choice (2026-11-26): `multi_task_dit` only, 200 epochs,
+   first the pair at 400 N/m, then 200 and 800 N/m. At 400 N/m, with 3e-4
+   (sheet 7): command label 72 % clicks (66 % then slide), measured label 0 %;
+   the measured model reaches the cap and never pushes over ~2 N. HANDOFF §7.
+   Still to run: the pairs at 200 and 800 N/m (`IN_MEMORY=1`, about 50 min a
+   model).
 5. [owner's PC] `tactile_envs` (a Robotiq 2F-85 with taxel pads); it could not
    be executed in a cloud session.
 6. [owner's PC] The real controller in MuJoCo (`FRANKA_FAKE_HARDWARE=true`).
@@ -449,6 +453,11 @@ task (the fixes are in `button_task.py`, the checks in its tests):
 - The DiT launcher's dataset gate fails on "no cameras": `SKIP_PREFLIGHT=1` for
   simulated data, and nothing else fails. Simulated and robot contracts are
   deliberately not mixable (their state inputs differ).
+- lerobot's `multi_task_dit` learning rate, 2e-5, leaves it underfit on these
+  state-only inputs (err/move 0.7–0.85 even on training episodes, and neither
+  model clicked); `--policy.optimizer_lr=3e-4` with 500 warmup steps fits
+  (sheet 7). Judge a model on its OWN training episodes first: POOR there is
+  underfitting, not overfitting.
 
 ---
 
@@ -457,7 +466,9 @@ task (the fixes are in `button_task.py`, the checks in its tests):
 **For.** Handheld demonstrations have tactile and motion but no command. If F1
 shows the command matters, predict it.
 
-**Not started. Do not start before F1 has an answer.**
+**Not started.** F1 has a first answer in simulation (F7 step 4, 400 N/m):
+the measured label never pushes, so handheld data needs this. Step 1 next, on
+the owner's go.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

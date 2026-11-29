@@ -1879,6 +1879,10 @@ Then the robot-data tools run on it as they are:
   §8 and §14 for the two models.
 - The `multi_task_dit` launcher needs `SKIP_PREFLIGHT=1`: its dataset gate
   fails on "no cameras", which is expected here and its only failure.
+- Train the DiT here with `IN_MEMORY=1 WARMUP_STEPS=500` and
+  `--policy.optimizer_lr=3e-4` (RUN_SHEETS sheet 7). lerobot's default for this
+  policy, 2e-5, is set for its image encoder; on these state-only inputs it
+  left both models underfit after 200 epochs (sheet 5), and 3e-4 fits them.
 
 Simulated datasets are not mixable with robot data on purpose: their state
 inputs differ, and `RecordConfig.contracts_compatible` says so.

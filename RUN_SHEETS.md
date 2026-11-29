@@ -575,7 +575,25 @@ weaker in contact; the rollouts decide which presses better, not this.
 the `Done` lines of step 4, and the table and the two `[openloop]` lines of
 each run in step 6.
 
-**Result:** not run yet.
+**Result (2026-11-27, owner).** Both runs trained 17,598 steps (target 12570
+= ceil(200 × 20,111 / 320), the same N in both), 4–4.7 h each: `data_s`
+0.7–1.2 s against `updt_s` 0.06 s, the GPU waited for data. Loss at the end
+0.005 (measured) and 0.008 (command). Open loop at step 11, err/move:
+
+| checkpoint | measured, held-out | command, held-out | command, training episodes |
+|---|---|---|---|
+| 002514 | 0.95 | 0.90 | – |
+| 012570 (target) | 0.71 | 0.85 | 0.77 (measured: 0.82) |
+| 017598 | 0.73 | 0.75 | – |
+
+All POOR; 100 denoising steps instead of 10 changed nothing (0.87). The models
+are underfit, not memorising: they are as poor on their own training episodes.
+`--diagnose` on the command model: it uses its state (loss 3.2x with another
+frame's state), but the mean of 4 samples is 16.6 mm off at step 11. A
+10-nearest-neighbour lookup on the same inputs, built from the same 200
+episodes (cloud session), reaches 0.31 held-out and 0.25 on training episodes.
+A CPU test at 1e-4 (batch 64, 2000 steps) could not settle the learning rate:
+3% of a GPU run. Sheet 7 did.
 
 ---
 
@@ -637,7 +655,14 @@ often than the measured one, the command label matters at this stiffness.
 
 **Paste back:** the two `arm action` lines and the table.
 
-**Result:** not run yet.
+**Result (2026-11-27, owner), with sheet 5's models.** Demonstrator 100 % /
+100 %, push/need 1.03, peak 14.9 N. Measured 0 % / 0 %, peak 2.9 N. Command
+0 % / 0 %, peak 13.0 N, 1 artefact. A per-rollout diagnostic on 10 setups
+(`rollout_diag.py`, written on the GPU PC from the chat): the measured model
+came within 6 mm of the cap's centre once and never pushed more than 1 N; the
+command model never came closer than 18 mm and pushed on the panel, 35–200 mm
+from the button. Both underfit (sheet 5). The rerun with sheet 7's models is
+in sheet 7's result.
 
 ---
 
@@ -703,4 +728,27 @@ nearest-neighbour lookup reads 0.25 and 0.31.
 (`grep "loss:" outputs/train/sim_dit_k400_command_lr1e-4/train.log | sed -n '1,2p;$p'`,
 and the same for lr3e-4), and the 8 lines of step 4.
 
-**Result:** not run yet.
+**Result (2026-11-29, owner).** With `IN_MEMORY=1` a run took about 50 min
+(6.1 steps/s; sheet 5: 4.7 h). The 1e-4 run stopped at step 8290 when its
+terminal closed (not a crash: the launcher never moved its log) and was not
+evaluated. Open loop at 012570, err/move at step 11:
+
+| model (3e-4) | training episodes | held-out |
+|---|---|---|
+| command | 0.48 PARTIAL | 0.41 PARTIAL |
+| measured (the twin, same settings) | 0.39 PARTIAL | 0.42 PARTIAL |
+
+Rollouts (sheet 6's command with these checkpoints, 50 setups of seed 2):
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 2.63 s | 1.03 | 14.9 N | 0 |
+| measured, 3e-4 | **0 %** | 0 % | – | – | 1.8 N | 0 |
+| command, 3e-4 | **72 %** | 66 % | 2.53 s | 1.31 | 14.5 N | 0 |
+
+Diagnostic, 10 setups: the measured model is over the cap in all 10 (closest
+0.4–4.6 mm) and touches it, never with more than 1.0 N; the button never
+moves. The command model is on the cap in all 10 with 10.7–13.2 N and clicks
+9. By how hard the button is, in the 50 rollouts: 5–8 N 20 of 20 clicked,
+8–11 N 11 of 12, 11–13 N 4 of 11, 13–15 N 1 of 7. The command model pushes
+about 9–14 N whatever the button needs: it has no force input. HANDOFF §7.
