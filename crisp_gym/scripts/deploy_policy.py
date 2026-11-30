@@ -201,6 +201,22 @@ def main():
         "convention is unified (0=closed/1=open) everywhere since the gripper "
         "refactor, so UMI-recorded models need this OFF. Unset = config value.",
     )
+    parser.add_argument(
+        "--align-target",
+        type=str,
+        default=None,
+        help="Before EVERY episode, open the alignment view of align_to_demo.py on "
+        "this target file (written by `align_to_demo.py export`): RoboTracker shows "
+        "where the demo frame's points are in the live wrist camera, you jog the arm "
+        "with the keyboard (Cartesian impedance targets), and Enter starts the "
+        "episode from that pose. Needs a GPU and robotrack. Unset = no change.",
+    )
+    parser.add_argument("--align-robotrack-repo", type=str, default=None,
+                        help="robotrack clone for --align-target")
+    parser.add_argument("--align-checkpoint", type=str, default="robotracker",
+                        help="RoboTracker weights for --align-target")
+    parser.add_argument("--align-camera", type=str, default="observation.images.oakw_cam",
+                        help="image key the --align-target view tracks in")
 
     args = parser.parse_args()
     logger = logging.getLogger(__name__)
@@ -377,8 +393,30 @@ def main():
         # on the policy that is about to run.
         active = {"policy": policies[0], "name": args.policy_configs[0]}
 
+        # --align-target: the alignment view before every episode (None = off).
+        aligner = None
+        if args.align_target:
+            import numpy as np
+            from crisp_py.utils.geometry import Pose
+
+            from crisp_gym.scripts.align_to_demo import AlignSession, AlignTarget
+            from crisp_gym.scripts.track_points import load_tracker
+
+            aligner = AlignSession(
+                AlignTarget.load(args.align_target),
+                load_tracker(args.align_robotrack_repo, args.align_checkpoint),
+                camera_key=args.align_camera,
+                make_pose=lambda p, r: Pose(position=np.asarray(p, float), orientation=r),
+            )
+            logger.info(
+                "Alignment before every episode: jog in the window, Enter starts the episode."
+            )
+
         def on_start():
             """Hook function to be called when starting a new episode."""
+            if aligner is not None:
+                if aligner.run(env, mode="deploy") == "quit":
+                    logger.warning("Alignment left with q/Esc: the episode starts from here.")
             env.reset()
             active["policy"].reset()
             evaluator.start_timer()

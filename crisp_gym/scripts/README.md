@@ -636,6 +636,67 @@ them become your limits. Two reference points so far for the Franka GR00T track
 model: its training scene (step-0 error 7 px, actions good) and the UMI data
 (59 px, actions failed).
 
+### `align_to_demo.py` — start where the demonstrations did (RoboTracker + keyboard)
+
+A policy trained from one start region does best when it starts where the
+demonstrations did, **relative to the object**. This tool shows live, in the
+wrist camera, where a demonstration frame's points are now (filled dots) and
+where they were in that frame (hollow circles), with the error in pixels and
+what the points still have to do ("right 18 px, size ×1.12 (closer), …"). You
+jog the arm with the keyboard until they match. Each key press moves the
+**Cartesian impedance controller's target** one step in the TCP frame; the arm
+moves only on your keys. RoboTracker matches the points with a two-image clip
+[demo frame, live frame] in a background thread (its time per match is shown).
+
+1. **Export a target** (workstation, where the dataset and its tracks are).
+   `--frame 0` is the start; a frame just before the press lets you align
+   later in the task.
+
+```bash
+python crisp_gym/scripts/align_to_demo.py export \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --tracks /workspace/datasets/franka_electricbox/tracks \
+    --episode 0 --frame 0 --out /workspace/team/anglica/align/franka_ep0_start.npz
+```
+
+   Copy the `.npz` to the robot PC (a `.png` preview is written beside it).
+
+2. **Align** (robot PC with a GPU and a robotrack clone). Standalone — the arm
+   stays where you leave it:
+
+```bash
+python crisp_gym/scripts/align_to_demo.py run --target franka_ep0_start.npz \
+    --env-config dric_oakcam_franka_deploy_groot_notactile --robotrack-repo ~/robotrack
+```
+
+   Or **before every policy episode**, inside the deploy loop (which otherwise
+   homes before each episode and would undo the alignment): Enter in the window
+   starts the episode from the aligned pose.
+
+```bash
+python crisp_gym/scripts/deploy_policy.py --env-config ... --policy-config ... --path ... \
+    --align-target franka_ep0_start.npz --align-robotrack-repo ~/robotrack
+```
+
+| key | |
+|---|---|
+| `w` / `s` | forward / back along TCP +z / −z (the approach axis) |
+| `a` / `d`, `r` / `f` | along TCP −y / +y, +x / −x |
+| `j` / `l`, `i` / `k`, `u` / `o` | turn about TCP x, y, z |
+| `1`–`4` | step 1 mm 0.5° / 2 mm 1° / 5 mm 2° (default) / 10 mm 5° |
+| `t` | set the target to where the arm is (after a contact, say) |
+| `h`, then `y` | home |
+| Enter | log the pose and error (deploy: start the episode) |
+| `q`, Esc | quit (deploy: start the episode without further alignment) |
+
+Safety: one step per press; presses closer than `--min-step-interval` (0.12 s)
+are ignored; the target may not run more than `--max-lead-mm` (30) /
+`--max-lead-deg` (10) ahead of the measured pose, nor leave `--max-offset-mm`
+(300) / `--max-rot-deg` (45) around where the session started; the env's
+safety box clips it as well. A wrong match is possible (occlusion, plain
+surfaces) — read the points, not only the numbers, and keep the emergency stop
+at hand. The window needs a display on the robot PC (OpenCV).
+
 ## Point-track labels
 
 ### `click_track_points.py` (GPU PC, where the dataset is)
