@@ -5,33 +5,43 @@ set -euo pipefail
 #
 # The TRACKER route of the scene check: RoboTracker labels a few episodes
 # recorded in the new scene, and the model's predicted points are compared
-# with those labels. No clicking: the starting points are carried over from a
-# reference dataset you already clicked (prefill_track_points.py).
+# with those labels. The starting points come from one of:
+#   * your own clicks on the scene: QUERIES=/path/clicks.json
+#     (click_track_points.py on the scene dataset), or
+#   * a reference dataset you already clicked (REF_DATASET + REF_QUERIES):
+#     prefill_track_points.py carries those clicks over, no clicking.
 #
-#   1. prefill_track_points.py   suggestions (starting points) for every episode,
-#                                from the reference dataset's clicks
+#   1. prefill_track_points.py   starting points for every episode, from the
+#                                reference clicks (skipped with QUERIES)
 #   2. track_points.py           RoboTracker tracks + preview sheets
 #   3. build_track_dataset.py    a track copy of the scene dataset
 #   4. check_policy_openloop.py  the model on the copy: tracker comparison,
 #                                --track-score, sheets (and --occlusion if asked)
 #
 # Each step is skipped when its output exists, so a rerun continues where it
-# stopped. Runs from a crisp_gym clone (it finds the tools next to itself), on
-# a machine with a GPU (RoboTracker and the model both need one).
+# stopped. The script remembers which starting points its tracks were made
+# from ($OUT/starting_points.sha256) and refuses to reuse tracks or a track
+# copy made from other ones (changed clicks, or switching to QUERIES): it then
+# tells you what to remove. Runs from a crisp_gym clone (it finds the tools
+# next to itself), on a machine with a GPU (RoboTracker and the model need one).
 #
 # REQUIRED
 #   DATASET=/workspace/datasets/new_scene/lerobot        a few episodes in the new scene
 #                                                        (teleop or a rollout); ALL are tracked
 #   CKPT=.../checkpoints/last/pretrained_model           the track-trained model
+#   and EITHER
+#   QUERIES=/workspace/datasets/new_scene_scene_check/clicks.json   your clicks on the scene
+#   OR
 #   REF_DATASET=/workspace/datasets/franka_electricbox/lerobot     clicked reference
 #   REF_QUERIES=/workspace/datasets/franka_electricbox/track_queries.json
+#   The points must have the model's names, in its order.
 #
 # OPTIONAL
 #   ROBOTRACK=/workspace/team/anglica/robotrack   robotrack clone (else installed robotrack)
 #   OUT=<scene>_scene_check     work folder; default beside the dataset folder,
 #                               never inside it (it may be a git/DVC repository)
 #   REF_EPISODE=                reference episode (default: its first clicked one)
-#   FRAME=0                     frame of each episode the starting points go on
+#   FRAME=0                     frame of each episode the carried-over points go on
 #   STRIDE=5  MAX_FRAMES=2000   frames evaluated by the check
 #   SEEDS=3   SCORE_FRAMES=16   --track-score seed spread
 #   OCCLUSION=0                 1 = also write occlusion maps ($OUT/occlusion)
@@ -46,11 +56,17 @@ set -euo pipefail
 #   ROBOTRACK=/workspace/team/anglica/robotrack \
 #       bash scripts/scene_track_check.sh
 #
-# OUTPUT ($OUT): suggestions.json, tracks/ (RoboTracker, with previews),
-# track_copy/ (the dataset with tracks), sheets/ (model vs tracker),
-# score.json (the score and the tracker comparison per point), check.log.
-# Look at tracks/preview_*.png first: the comparison is only as good as the
-# carried-over starting points.
+#   # with your own clicks instead of the reference:
+#   DATASET=/workspace/datasets/scene_b/lerobot CKPT=... \
+#   QUERIES=/workspace/datasets/scene_b_scene_check/clicks.json \
+#   ROBOTRACK=/workspace/team/anglica/robotrack \
+#       bash scripts/scene_track_check.sh
+#
+# OUTPUT ($OUT): suggestions.json (carried-over points, without QUERIES),
+# tracks/ (RoboTracker, with previews), track_copy/ (the dataset with tracks),
+# sheets/ (model vs tracker), score.json (the score and the tracker comparison
+# per point), check.log, starting_points.sha256. Look at tracks/preview_*.png
+# first: the comparison is only as good as the starting points.
 
 fail() { echo "$*" >&2; exit 2; }
 
@@ -62,18 +78,26 @@ done
 
 DATASET="${DATASET:-}"
 CKPT="${CKPT:-}"
+QUERIES="${QUERIES:-}"
 REF_DATASET="${REF_DATASET:-}"
 REF_QUERIES="${REF_QUERIES:-}"
 [ -n "$DATASET" ] || fail "Set DATASET=/path/to/the/new/scene/dataset"
 [ -n "$CKPT" ] || fail "Set CKPT=/path/to/checkpoints/last/pretrained_model (the track-trained model)"
-[ -n "$REF_DATASET" ] || fail "Set REF_DATASET=/path/to/the/clicked/reference/dataset"
-[ -n "$REF_QUERIES" ] || fail "Set REF_QUERIES=/path/to/its/track_queries.json"
+if [ -n "$QUERIES" ]; then
+    [ -f "$QUERIES" ] || fail "No clicks at QUERIES=$QUERIES"
+    QUERIES="$(cd "$(dirname "$QUERIES")" && pwd)/$(basename "$QUERIES")"
+    [ -z "$REF_DATASET$REF_QUERIES" ] || \
+        echo "==> QUERIES is set: REF_DATASET / REF_QUERIES are not used." >&2
+else
+    [ -n "$REF_DATASET" ] || fail "Set QUERIES=/path/to/your/clicks.json, or REF_DATASET + REF_QUERIES to carry over a reference's clicks"
+    [ -n "$REF_QUERIES" ] || fail "Set REF_QUERIES=/path/to/the/reference/track_queries.json (or QUERIES=your clicks)"
+    [ -f "$REF_QUERIES" ] || fail "No reference clicks at $REF_QUERIES"
+fi
 if [ ! -d "$DATASET/meta" ] && [ -d "$DATASET/lerobot/meta" ]; then
     DATASET="$DATASET/lerobot"
 fi
 [ -f "$DATASET/meta/info.json" ] || fail "No meta/info.json under $DATASET"
 [ -d "$CKPT" ] || fail "No checkpoint folder at $CKPT"
-[ -f "$REF_QUERIES" ] || fail "No reference clicks at $REF_QUERIES"
 DATASET="$(cd "$DATASET" && pwd)"
 
 if [ "$(basename "$DATASET")" = "lerobot" ]; then
@@ -114,16 +138,39 @@ run() {
 echo "==> scene $DATASET ($N_EP episodes) -> $OUT"
 [ "$DRY_RUN" = "1" ] || mkdir -p "$OUT"
 
-# 1. starting points carried over from the reference clicks
-if [ -f "$OUT/suggestions.json" ]; then
-    echo "==> $OUT/suggestions.json exists: not redone."
+# 1. the starting points: your clicks (QUERIES), or carried over from the reference
+if [ -n "$QUERIES" ]; then
+    STARTS="$QUERIES"
+    echo "==> starting points: your clicks, $QUERIES"
 else
-    CMD=(python "$TOOLS/prefill_track_points.py" --root "$DATASET"
-         --reference-root "$REF_DATASET" --reference-queries "$REF_QUERIES"
-         --frame "$FRAME" --out "$OUT/suggestions.json")
-    [ -n "$REF_EPISODE" ] && CMD+=(--reference-episode "$REF_EPISODE")
-    [ -n "$ROBOTRACK" ] && CMD+=(--robotrack-repo "$ROBOTRACK")
-    run "${CMD[@]}"
+    STARTS="$OUT/suggestions.json"
+    if [ -f "$STARTS" ]; then
+        echo "==> $STARTS exists: not redone."
+    else
+        CMD=(python "$TOOLS/prefill_track_points.py" --root "$DATASET"
+             --reference-root "$REF_DATASET" --reference-queries "$REF_QUERIES"
+             --frame "$FRAME" --out "$STARTS")
+        [ -n "$REF_EPISODE" ] && CMD+=(--reference-episode "$REF_EPISODE")
+        [ -n "$ROBOTRACK" ] && CMD+=(--robotrack-repo "$ROBOTRACK")
+        run "${CMD[@]}"
+    fi
+fi
+
+# Tracks and a track copy are only reused when they were made from THESE
+# starting points: their sha256 is recorded before tracking starts, so an
+# interrupted run still continues, but changed clicks are never mixed in.
+STAMP="$OUT/starting_points.sha256"
+if [ "$DRY_RUN" = "0" ]; then
+    [ -f "$STARTS" ] || fail "No starting points at $STARTS (did the pre-fill fail?)"
+    current="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STARTS")"
+    if [ -e "$OUT/tracks" ] || [ -e "$OUT/track_copy" ]; then
+        if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$current" ]; then
+            fail "$OUT has tracks or a track copy made from other starting points than
+$STARTS (changed clicks, or another source). Remove them, then rerun:
+    rm -rf $OUT/tracks $OUT/track_copy $OUT/sheets $OUT/score.json $STAMP"
+        fi
+    fi
+    echo "$current" > "$STAMP"
 fi
 
 # 2. RoboTracker on every episode (skipped when every episode has its tracks)
@@ -134,7 +181,7 @@ done
 if [ "$have" -eq "$N_EP" ]; then
     echo "==> all $N_EP episodes have tracks in $OUT/tracks: not redone."
 else
-    CMD=(python "$TOOLS/track_points.py" --root "$DATASET" --queries "$OUT/suggestions.json"
+    CMD=(python "$TOOLS/track_points.py" --root "$DATASET" --queries "$STARTS"
          --out "$OUT/tracks" --preview "${PREVIEW[@]}")
     [ -n "$ROBOTRACK" ] && CMD+=(--robotrack-repo "$ROBOTRACK")
     run "${CMD[@]}"
@@ -147,7 +194,7 @@ elif [ -e "$OUT/track_copy" ]; then
     fail "$OUT/track_copy exists without meta/track_targets.json (an interrupted build?). Remove it and rerun."
 else
     run python "$TOOLS/build_track_dataset.py" --root "$DATASET" --tracks "$OUT/tracks" \
-        --queries "$OUT/suggestions.json" --out "$OUT/track_copy"
+        --queries "$STARTS" --out "$OUT/track_copy"
 fi
 
 # 4. the model on the copy

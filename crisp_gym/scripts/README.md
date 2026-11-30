@@ -602,7 +602,28 @@ It runs `prefill_track_points.py` → `track_points.py` → `build_track_dataset
 → `check_policy_openloop.py` (with `--track-score`) into `OUT` (default: beside
 the dataset folder, `<scene>_scene_check`; never inside it), skipping every step
 whose output exists. Look at `OUT/tracks/preview_*.png` first — the comparison
-is only as good as the carried-over starting points. Then `OUT/score.json`
+is only as good as the starting points.
+
+**With your own clicks** (a scene the reference's points do not carry over to,
+or to be exact): click the scene with `click_track_points.py` (same point names
+and order as the model; click one episode by hand, then `prefill_track_points.py`
+with that scene as its own reference fills in the rest), and pass the file as
+`QUERIES` instead of `REF_DATASET` / `REF_QUERIES` — the pre-fill step is then
+skipped:
+
+```bash
+DATASET=/workspace/datasets/new_scene/lerobot \
+CKPT=/workspace/team/anglica/outputs/train/<run>/checkpoints/last/pretrained_model \
+QUERIES=/workspace/datasets/new_scene_scene_check/clicks.json \
+ROBOTRACK=/workspace/team/anglica/robotrack \
+    bash scripts/scene_track_check.sh
+```
+
+The script records which starting points its tracks were made from
+(`OUT/starting_points.sha256`). If you re-click, or switch between the
+reference and your clicks, it refuses to reuse the old tracks and track copy
+and prints the `rm -rf` that clears them — so old and new starting points are
+never mixed. Then `OUT/score.json`
 holds, per point, the score **and** the error against RoboTracker
 (`err_step0_px`: where the model puts the point in the next image; compare with
 the training data's, e.g. 7 px for the Franka GR00T model). `OCCLUSION=1` adds
