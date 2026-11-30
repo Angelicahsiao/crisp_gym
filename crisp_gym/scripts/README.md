@@ -550,6 +550,71 @@ python3 check_policy_openloop.py \
     --occlusion outputs/occlusion --occlusion-frames 6
 ```
 
+### Checking a track model in a new scene
+
+A model trained with point tracks predicts where the points (button, door) are.
+If those predictions go wrong in a new scene — a new background, distractors,
+lighting, another device — its perception does not carry over, and the actions
+are unlikely to. That makes the points a cheap first check before running the
+robot. It checks **perception only**: a scene can pass and still fail for
+other reasons (a start pose the training data never had, contact, timing).
+
+Record 2–3 short episodes in the new scene (teleoperate an approach to the
+button, or use a rollout), then use either route — or both.
+
+**1. The score — no tracker, one command** (`--track-score`, works with or
+without recorded tracks):
+
+```bash
+python3 check_policy_openloop.py \
+    --path outputs/train/<run>/checkpoints/<step>/pretrained_model \
+    --repo-id datasets/new_scene/lerobot \
+    --episodes 0 1 2 --stride 5 --max-frames 1000 \
+    --track-score --track-score-json outputs/scene_checks/new_scene.json \
+    --track-sheets outputs/scene_checks/new_scene_sheets
+```
+
+Per point it reports:
+
+| measure | what it is | a confused model |
+|---|---|---|
+| self-consistency | two chunks predicted d frames apart both say where the point is in the **same** image; the distance between them (median and 90th percentile) | disagrees with itself: large |
+| seed spread | how far the next-image position moves across `--track-score-seeds` random seeds (on `--track-score-frames` frames) | large |
+| vis flips | share of consecutive evaluated frames whose predicted visibility changes | flickers: high (a real appearance/disappearance is one flip) |
+
+Run the **same command on the training data** for the reference: similar
+numbers mean the model places the points as steadily as where it was trained.
+
+**2. The tracker route — a measured error** (`scripts/scene_track_check.sh`):
+RoboTracker labels the new episodes (starting points carried over from your
+clicked reference dataset, no clicking), and the model is compared with it.
+
+```bash
+DATASET=/workspace/datasets/new_scene/lerobot \
+CKPT=/workspace/team/anglica/outputs/train/<run>/checkpoints/last/pretrained_model \
+REF_DATASET=/workspace/datasets/franka_electricbox/lerobot \
+REF_QUERIES=/workspace/datasets/franka_electricbox/track_queries.json \
+ROBOTRACK=/workspace/team/anglica/robotrack \
+    bash scripts/scene_track_check.sh
+```
+
+It runs `prefill_track_points.py` → `track_points.py` → `build_track_dataset.py`
+→ `check_policy_openloop.py` (with `--track-score`) into `OUT` (default: beside
+the dataset folder, `<scene>_scene_check`; never inside it), skipping every step
+whose output exists. Look at `OUT/tracks/preview_*.png` first — the comparison
+is only as good as the carried-over starting points. Then `OUT/score.json`
+holds, per point, the score **and** the error against RoboTracker
+(`err_step0_px`: where the model puts the point in the next image; compare with
+the training data's, e.g. 7 px for the Franka GR00T model). `OCCLUSION=1` adds
+occlusion maps; `DRY_RUN=1` prints the commands; extra arguments go to the
+check (e.g. `--num-inference-steps 10`). Needs a GPU (RoboTracker and the model).
+
+**Setting limits.** Keep one `score.json` per scene together with the robot's
+result (worked / failed). With a few scenes of each, the numbers that separate
+them become your limits. Two reference points so far for the Franka GR00T track
+model: its training scene (step-0 error 7 px, actions good) and the UMI data
+(59 px, actions failed).
+
 ## Point-track labels
 
 ### `click_track_points.py` (GPU PC, where the dataset is)

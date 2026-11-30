@@ -76,6 +76,14 @@ says how often the model predicts each point visible, and --track-sheets draws
 the predicted paths alone. A checkpoint without tracks runs exactly as before;
 --track-sheets is then ignored with a warning.
 
+--track-score (track models, with or without recorded tracks) is a label-free
+check of how sure the model is where the points are: whether two chunks agree
+about the points in the same image, how far the next-image positions move
+across random seeds, and how often the predicted visibility flips between
+frames. --track-score-json keeps it, plus the tracker comparison on a track
+copy, as one record per run, to compare scenes. scripts/scene_track_check.sh
+runs the whole tracker route on a new scene's recordings.
+
 --occlusion DIR maps which parts of the camera image the prediction depends
 on, for any policy type (GR00T included) and offline: for a few frames per
 episode it covers one cell of a grid at a time with the frame's mean colour,
@@ -895,6 +903,165 @@ def log_predicted_tracks(preds: list, layout: dict, exec_steps: int) -> None:
     logger.info("  --track-sheets DIR draws where it puts them in the images.")
 
 
+# ── --track-score: is the model sure where the points are? (no tracker needed) ─
+# Nothing below runs without --track-score.
+
+
+def self_consistency(entries: list, layout: dict) -> np.ndarray:
+    """Per pair of consecutive evaluated frames: where two chunks put each point in the SAME image.
+
+    ``entries`` are (episode, dataset row, chunk) in evaluation order. A chunk
+    predicted at row r has, at step k, the point positions of the image that
+    the chunk predicted at row r + k has at step 0 (both are action row r + k
+    of the track copy's layout). For two frames of one episode d rows apart
+    (0 < d < chunk length), the distance between the earlier chunk's step d and
+    the later chunk's step 0 is how much the model disagrees with itself about
+    one image. Returns [pairs, N] pixels, NaN where either says the point is
+    hidden.
+    """
+    out = []
+    for (ep_a, row_a, a), (ep_b, row_b, b) in zip(entries, entries[1:]):
+        d = int(row_b) - int(row_a)
+        if ep_a != ep_b or d <= 0 or d >= len(a):
+            continue
+        xy_a, vis_a = track_pixels(np.asarray(a, dtype=float)[d], layout)
+        xy_b, vis_b = track_pixels(np.asarray(b, dtype=float)[0], layout)
+        both = (vis_a >= TRACK_VISIBLE_THRESHOLD) & (vis_b >= TRACK_VISIBLE_THRESHOLD)
+        out.append(np.where(both, np.linalg.norm(xy_a - xy_b, axis=-1), np.nan))
+    return np.asarray(out, dtype=float).reshape(-1, len(layout["points"]))
+
+
+def visibility_flips(entries: list, layout: dict) -> np.ndarray:
+    """Per pair of consecutive evaluated frames of one episode: 1 where the step-0 visibility changes ([pairs, N])."""
+    out = []
+    for (ep_a, _, a), (ep_b, _, b) in zip(entries, entries[1:]):
+        if ep_a != ep_b:
+            continue
+        _, vis_a = track_pixels(np.asarray(a, dtype=float)[0], layout)
+        _, vis_b = track_pixels(np.asarray(b, dtype=float)[0], layout)
+        out.append(((vis_a >= TRACK_VISIBLE_THRESHOLD) != (vis_b >= TRACK_VISIBLE_THRESHOLD)).astype(float))
+    return np.asarray(out, dtype=float).reshape(-1, len(layout["points"]))
+
+
+def seed_spread(chunks_by_seed: list, layout: dict) -> np.ndarray:
+    """How far the step-0 point positions of one frame move between random seeds ([N] pixels).
+
+    The mean distance of each seed's position from the seeds' average, counted
+    when every seed predicts the point visible; NaN otherwise.
+    """
+    xy, vis = zip(*(track_pixels(np.asarray(c, dtype=float)[0], layout) for c in chunks_by_seed))
+    xy, vis = np.stack(xy), np.stack(vis)  # [S, N, 2], [S, N]
+    spread = np.linalg.norm(xy - xy.mean(axis=0, keepdims=True), axis=-1).mean(axis=0)
+    return np.where((vis >= TRACK_VISIBLE_THRESHOLD).all(axis=0), spread, np.nan)
+
+
+def track_score_summary(entries: list, spreads: list, layout: dict) -> dict:
+    """Per point: the self-consistency median and 90th percentile, seed spread, visibility flips."""
+    cons = self_consistency(entries, layout)
+    flips = visibility_flips(entries, layout)
+    spread = np.asarray(spreads, dtype=float).reshape(-1, len(layout["points"]))
+    out = {}
+    for i, name in enumerate(layout["points"]):
+        c = cons[:, i][np.isfinite(cons[:, i])]
+        s = spread[:, i][np.isfinite(spread[:, i])]
+        out[name] = {
+            "self_consistency_median_px": float(np.median(c)) if c.size else None,
+            "self_consistency_p90_px": float(np.percentile(c, 90)) if c.size else None,
+            "self_consistency_pairs": int(c.size),
+            "seed_spread_px": float(s.mean()) if s.size else None,
+            "seed_spread_frames": int(s.size),
+            "visibility_flips": float(flips[:, i].mean()) if flips.size else None,
+        }
+    return out
+
+
+def log_track_score(summary: dict, seeds: int) -> None:
+    """Print the --track-score section."""
+    def f(v, spec):
+        return f"{v:{spec}}" if v is not None else "-"
+
+    width = max(8, *(len(p) for p in summary))
+    logger.info(
+        "\n[openloop] TRACK SCORE (no tracker needed): how sure is the model where the points are?\n"
+        "  self-consistency = distance between where two chunks put a point in the SAME image:\n"
+        "    the chunk predicted d frames earlier (its step d) and the one predicted at that\n"
+        "    frame (its step 0), counted where both say visible. A grounded model agrees with\n"
+        "    itself; a confused one does not.\n"
+        f"  seed spread = how far the next-image position moves across {seeds} random seeds.\n"
+        "  vis flips = share of consecutive evaluated frames whose predicted visibility\n"
+        "    changes (a real appearance or disappearance is one flip per event)."
+    )
+    logger.info(
+        f"    {'point':<{width}} | {'self-cons. median':>17} | {'90th %':>7} | {'pairs':>5} "
+        f"| {'seed spread':>11} | {'vis flips':>9}"
+    )
+    for name, s in summary.items():
+        flips = f"{100 * s['visibility_flips']:.1f}%" if s["visibility_flips"] is not None else "-"
+        logger.info(
+            f"    {name:<{width}} | {f(s['self_consistency_median_px'], '.1f') + ' px':>17} | "
+            f"{f(s['self_consistency_p90_px'], '.1f'):>7} | {s['self_consistency_pairs']:>5} | "
+            f"{f(s['seed_spread_px'], '.1f') + ' px':>11} | {flips:>9}"
+        )
+    logger.info(
+        "  Read these against the SAME check on the training data: similar numbers mean the\n"
+        "  model places the points as steadily as where it was trained; several times larger\n"
+        "  means it is unsure in this scene. Points the model calls hidden throughout have no\n"
+        "  numbers. Keep --track-score-json per scene with the robot's result to set limits."
+    )
+
+
+def _json_safe(value):
+    """NaN/inf -> None, numpy scalars -> Python, recursively (json would write invalid NaN)."""
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, (np.floating, float)):
+        return float(value) if np.isfinite(value) else None
+    if isinstance(value, np.integer):
+        return int(value)
+    return value
+
+
+def write_track_score_json(path, summary: dict, layout: dict, stacked: dict | None,
+                           exec_steps: int, **context) -> dict:
+    """One record per run: the score and, on a track copy, the tracker comparison per point.
+
+    ``stacked`` is stack_track_metrics() of the comparison with recorded
+    tracks, or None on a dataset without them. Returns the record written.
+    """
+    import json
+    from datetime import datetime
+    from pathlib import Path
+
+    record = {
+        "created": datetime.now().isoformat(timespec="seconds"),
+        **{k: (str(Path(v).resolve()) if k == "checkpoint" else v) for k, v in context.items()},
+        "exec_steps": int(exec_steps),
+        "score": summary,
+        "tracker": None,
+    }
+    if stacked is not None:
+        k = min(int(exec_steps), stacked["err"].shape[2]) - 1
+        tracker = {"reobs_step": k}
+        for i, name in enumerate(layout["points"]):
+            s0 = track_step_summary(stacked, 0, point=i)
+            sk = track_step_summary(stacked, k, point=i)
+            tracker[name] = {
+                "err_step0_px": s0["err"], "move_step0_px": s0["move"],
+                "err_reobs_px": sk["err"], "move_reobs_px": sk["move"],
+                "err_over_move_reobs": sk["ratio"],
+                "vis_agree_step0": s0["agree"], "seen_step0": s0["seen"],
+                "counted_step0": s0["counted"],
+            }
+        record["tracker"] = tracker
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(_json_safe(record), indent=2))
+    logger.info(f"[openloop] track score written to {out}")
+    return _json_safe(record)
+
+
 # ── --occlusion: which parts of the image the prediction depends on ──────────
 # Nothing below runs without --occlusion.
 
@@ -1192,6 +1359,22 @@ def main():
                    help="frames per episode on a --track-sheets PNG, spread over the "
                    "evaluated ones (the MP4 has all of them)")
     p.add_argument(
+        "--track-score", action="store_true",
+        help="Track models only: a label-free check of how sure the model is where the "
+        "points are (self-consistency between chunks, spread across random seeds, "
+        "visibility flips). Works with or without recorded tracks.",
+    )
+    p.add_argument("--track-score-seeds", type=int, default=3,
+                   help="random seeds per frame for the --track-score seed spread")
+    p.add_argument("--track-score-frames", type=int, default=16,
+                   help="frames (spread over the evaluated ones) for the seed spread; "
+                   "each costs --track-score-seeds model runs")
+    p.add_argument(
+        "--track-score-json", default=None, metavar="PATH",
+        help="also write the score (and, on a track copy, the tracker comparison) to "
+        "this JSON file; implies --track-score",
+    )
+    p.add_argument(
         "--occlusion", default=None, metavar="DIR",
         help="Which parts of the image the prediction depends on. For a few frames "
         "per episode, cover one grid cell of the camera image at a time with the "
@@ -1338,6 +1521,15 @@ def main():
             import cv2  # noqa: F401
         except ImportError as e:
             raise SystemExit("[openloop] --occlusion needs opencv (import cv2 failed)") from e
+    score_on = bool(args.track_score or args.track_score_json)
+    if score_on and track_actions is None and not track_predicted_only:
+        logger.warning(
+            "[openloop] --track-score ignored: "
+            + ("this checkpoint was not trained with point tracks" if track_layout is None
+               else "its track layout does not match the model (see above)")
+        )
+        score_on = False
+    score_entries: list = []  # --track-score: (episode, row, chunk) of every evaluated frame
     track_frames: list[dict] = []
     sheet_frames: list[dict] = []
     predicted_chunks: list[np.ndarray] = []  # predicted-only mode: every chunk, for the summary
@@ -1494,6 +1686,8 @@ def main():
                         "image": cv2.imencode(".png", bgr)[1].tobytes(),
                         "pred": np.asarray(pred), "rec": None, "now_xy": None, "now_vis": None,
                     })
+            if score_on:
+                score_entries.append((ep, idx, np.asarray(pred)))
 
     if not rows:
         logger.error("[openloop] no frames evaluated — check --repo-id/--root/--episodes")
@@ -1594,6 +1788,23 @@ def main():
             "grey x = a step predicted hidden.\n"
             "  The MP4 has every evaluated frame, at real-time speed for --stride."
         )
+
+    if score_on:
+        seeds = max(2, int(args.track_score_seeds))
+        picks = spread_evenly(evaluated_rows, args.track_score_frames)
+        spreads = []
+        for idx in picks:  # one fetch per frame: every seed sees the same item
+            item = wrapped[idx]
+            spreads.append(seed_spread([_predict_item(item, seed=s) for s in range(seeds)], track_layout))
+        summary = track_score_summary(score_entries, spreads, track_layout)
+        log_track_score(summary, seeds)
+        if args.track_score_json:
+            write_track_score_json(
+                args.track_score_json, summary, track_layout,
+                stack_track_metrics(track_frames) if track_frames else None, exec_steps,
+                checkpoint=args.path, dataset=args.repo_id, episodes=list(args.episodes),
+                stride=args.stride, frames=len(evaluated_rows), seeds=seeds,
+            )
 
     if args.occlusion:
         run_occlusion = _make_occlusion_runner(
