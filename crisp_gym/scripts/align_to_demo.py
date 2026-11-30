@@ -33,10 +33,10 @@ impedance controller's target one step in the gripper's own (TCP) frame.
             --robotrack-repo ~/robotrack
 
         The arm stays where you leave it when you quit. To start a policy
-        episode from the aligned pose instead, use deploy_policy.py
-        --align-target (it homes before every episode otherwise).
+        episode from the aligned pose instead, use deploy_policy_align.py
+        (deploy_policy.py homes before every episode, undoing an alignment).
 
-RECORDING (both optional, also in deploy_policy.py as --align-log-dir and
+RECORDING (both optional, also in deploy_policy_align.py as --align-log-dir and
 --align-record-repo-id)
     --log-dir DIR          an analysis log per session, DIR/<time>[_episode_N]/:
                            log.jsonl (the session, every tracker update with
@@ -870,7 +870,7 @@ def run_main(args) -> int:
 
 
 def add_jog_arguments(p: argparse.ArgumentParser, prefix: str = "") -> None:
-    """The jog and safety settings (shared with deploy_policy.py --align-*)."""
+    """The jog and safety settings."""
     p.add_argument(f"--{prefix}min-step-interval", type=float, default=0.12,
                    help="seconds; key presses closer together are ignored")
     p.add_argument(f"--{prefix}max-lead-mm", type=float, default=30.0,
@@ -882,7 +882,7 @@ def add_jog_arguments(p: argparse.ArgumentParser, prefix: str = "") -> None:
 
 
 def add_record_arguments(p: argparse.ArgumentParser, prefix: str = "") -> None:
-    """The recording settings (shared with deploy_policy.py --align-*)."""
+    """The recording settings (deploy_policy_align.py has them as --align-*)."""
     p.add_argument(f"--{prefix}log-dir", default=None,
                    help="write an analysis log per alignment session here (log.jsonl, frames, view.mp4)")
     p.add_argument(f"--{prefix}record-repo-id", default=None,

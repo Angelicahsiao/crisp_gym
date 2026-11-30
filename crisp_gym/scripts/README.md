@@ -669,12 +669,14 @@ python crisp_gym/scripts/align_to_demo.py run --target franka_ep0_start.npz \
     --env-config dric_oakcam_franka_deploy_groot_notactile --robotrack-repo ~/robotrack
 ```
 
-   Or **before every policy episode**, inside the deploy loop (which otherwise
-   homes before each episode and would undo the alignment): Enter in the window
-   starts the episode from the aligned pose.
+   Or **before every policy episode** with `deploy_policy_align.py` — a copy of
+   `deploy_policy.py` (same options) that opens the alignment view after homing,
+   before each episode; Enter in the window starts the episode from the aligned
+   pose. (`deploy_policy.py` itself is unchanged: it homes before each episode,
+   which would undo an alignment made beforehand.)
 
 ```bash
-python crisp_gym/scripts/deploy_policy.py --env-config ... --policy-config ... --path ... \
+python -m crisp_gym.scripts.deploy_policy_align --env-config ... --policy-config ... --path ... \
     --align-target franka_ep0_start.npz --align-robotrack-repo ~/robotrack \
     --align-log-dir ~/align_logs --align-record-repo-id local/franka_align
 ```
@@ -690,7 +692,7 @@ python crisp_gym/scripts/deploy_policy.py --env-config ... --policy-config ... -
 | Enter | log the pose and error (deploy: start the episode) |
 | `q`, Esc | quit (deploy: start the episode without further alignment) |
 
-**Recording the alignment** (both optional; in deploy as `--align-log-dir` and
+**Recording the alignment** (both optional; in `deploy_policy_align.py` as `--align-log-dir` and
 `--align-record-repo-id`):
 
 - `--log-dir DIR` — an analysis log per session in `DIR/<time>[_episode_N]/`:
