@@ -217,6 +217,13 @@ def main():
                         help="RoboTracker weights for --align-target")
     parser.add_argument("--align-camera", type=str, default="observation.images.oakw_cam",
                         help="image key the --align-target view tracks in")
+    parser.add_argument("--align-log-dir", type=str, default=None,
+                        help="--align-target: an analysis log per alignment (log.jsonl, frames, "
+                        "view.mp4), in a folder named after the episode number")
+    parser.add_argument("--align-record-repo-id", type=str, default=None,
+                        help="--align-target: also record each alignment as a LeRobot episode in "
+                        "this dataset (separate from --repo-id; only alignments confirmed with "
+                        "Enter are saved)")
 
     args = parser.parse_args()
     logger = logging.getLogger(__name__)
@@ -310,6 +317,7 @@ def main():
         evaluation_file = "evaluation_results.csv"
 
     policies = None
+    align_recorder = None  # --align-record-repo-id
     try:
         ctrl_type = "cartesian" if not args.joint_control else "joint"
         env = make_env(
@@ -399,14 +407,26 @@ def main():
             import numpy as np
             from crisp_py.utils.geometry import Pose
 
-            from crisp_gym.scripts.align_to_demo import AlignSession, AlignTarget
+            from crisp_gym.scripts.align_to_demo import (
+                AlignEpisodeRecorder,
+                AlignSession,
+                AlignTarget,
+            )
             from crisp_gym.scripts.track_points import load_tracker
 
+            if args.align_record_repo_id:
+                align_recorder = AlignEpisodeRecorder.open(
+                    env, args.align_record_repo_id,
+                    "align the wrist camera to the demonstration start", args.fps,
+                    robot_type=args.robot_type,
+                )
             aligner = AlignSession(
                 AlignTarget.load(args.align_target),
                 load_tracker(args.align_robotrack_repo, args.align_checkpoint),
                 camera_key=args.align_camera,
                 make_pose=lambda p, r: Pose(position=np.asarray(p, float), orientation=r),
+                log_dir=args.align_log_dir,
+                recorder=align_recorder,
             )
             logger.info(
                 "Alignment before every episode: jog in the window, Enter starts the episode."
@@ -415,7 +435,8 @@ def main():
         def on_start():
             """Hook function to be called when starting a new episode."""
             if aligner is not None:
-                if aligner.run(env, mode="deploy") == "quit":
+                label = f"episode_{recording_manager.episode_count:04d}"
+                if aligner.run(env, mode="deploy", label=label) == "quit":
                     logger.warning("Alignment left with q/Esc: the episode starts from here.")
             env.reset()
             active["policy"].reset()
@@ -464,6 +485,8 @@ def main():
         logger.info("Shutting down inference process(es).")
         for p in policies:
             p.shutdown()
+        if align_recorder is not None:
+            align_recorder.close()  # finishes writing the alignment dataset (finalize)
 
         logger.info("Homing robot.")
         env.home()
@@ -476,6 +499,8 @@ def main():
         logger.exception(e)
         for p in policies or []:
             p.shutdown()
+        if align_recorder is not None:
+            align_recorder.close()
 
 
 if __name__ == "__main__":

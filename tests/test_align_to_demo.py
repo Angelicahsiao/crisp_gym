@@ -342,6 +342,171 @@ def test_a_missing_camera_is_named():
         s.run(env)
 
 
+# ── recording: the analysis log ───────────────────────────────────────────────
+
+
+def _rows(log_dir):
+    import json
+
+    (session,) = [d for d in Path(log_dir).iterdir() if d.is_dir()]
+    return session, [json.loads(line) for line in (session / "log.jsonl").read_text().splitlines()]
+
+
+@needs_cv2
+def test_the_log_writes_rows_frames_and_the_view(tmp_path):
+    log = al.AlignLog(tmp_path, label="episode_0003")
+    log.row("track", xy=np.array([[1.0, np.nan]]), visible=np.array([True]), mean=float("nan"))
+    name = log.frame(7, np.zeros((H, W, 3), np.uint8))
+    for _ in range(3):
+        log.view(np.zeros((100, 200, 3), np.uint8))
+    log.close()
+    session, rows = _rows(tmp_path)
+    assert session.name.endswith("_episode_0003")
+    assert rows[0]["xy"] == [[1.0, None]] and rows[0]["mean"] is None and rows[0]["type"] == "track"
+    assert (session / name).exists() and name == "frames/000007.jpg"
+    assert (session / "view.mp4").stat().st_size > 0
+
+
+# ── recording: LeRobot episodes ───────────────────────────────────────────────
+
+
+def _obs(k, size=8):
+    return {"observation.state.cartesian": np.array([0.001 * k, 0, 0, 1, 0, 0, 0, 1, 0], np.float32),
+            "observation.state.gripper": np.array([0.5], np.float32),
+            "observation.images.cam": np.full((size, size, 3), k % 255, np.uint8)}
+
+
+def _counting_obs(size=8):
+    state = {"k": 0}
+
+    def get_obs():
+        state["k"] += 1
+        return _obs(state["k"], size)
+
+    return get_obs
+
+
+def _until(cond, timeout=10.0):
+    end = time.monotonic() + timeout
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.01)
+
+
+def test_recorded_actions_are_the_next_samples_pose():
+    msgs = []
+    rec = al.AlignEpisodeRecorder(msgs.append, _counting_obs(), task="align", fps=200)
+    rec.begin()
+    _until(lambda: rec.frames >= 6)
+    saved, n = rec.end(save=True)
+    assert saved and n == len([m for m in msgs if m["type"] == "FRAME"]) >= 6
+    frames = [m["data"] for m in msgs if m["type"] == "FRAME"]
+    for obs, action, task in frames:
+        assert task == "align"
+        np.testing.assert_allclose(action[0], obs["observation.state.cartesian"][0] + 0.001, atol=1e-6)
+        assert action.shape == (10,) and action[-1] == pytest.approx(0.5)
+    assert msgs[-1] == {"type": "SAVE_EPISODE"}
+
+
+def test_unconfirmed_or_too_short_episodes_are_dropped():
+    msgs = []
+    rec = al.AlignEpisodeRecorder(msgs.append, _counting_obs(), task="align", fps=200, min_frames=10_000)
+    rec.begin()
+    _until(lambda: rec.frames >= 3)
+    assert rec.end(save=True)[0] is False and msgs[-1] == {"type": "DELETE_EPISODE"}
+    assert rec.end(save=True) == (False, 0)  # nothing running
+    closed = []
+    rec2 = al.AlignEpisodeRecorder(msgs.append, _counting_obs(), task="a", fps=200, close=lambda: closed.append(1))
+    rec2.begin()
+    rec2.close()
+    assert closed == [1] and not rec2.active
+
+
+class FakeRecorder:
+    def __init__(self):
+        self.calls, self.active = [], False
+
+    def begin(self):
+        self.calls.append("begin")
+        self.active = True
+
+    def end(self, save):
+        self.calls.append(f"end({save})")
+        self.active = False
+        return save, 5
+
+
+@needs_cv2
+def test_deploy_saves_the_confirmed_alignment_and_logs_the_session(tmp_path):
+    env = FakeEnv(_target().image)
+    rec = FakeRecorder()
+    s, _ = _session([None, None, "w", None, None, "enter"], log_dir=tmp_path, recorder=rec)
+    assert s.run(env, mode="deploy", label="episode_0002") == "start"
+    assert rec.calls == ["begin", "end(True)"]
+    session, rows = _rows(tmp_path)
+    types_ = [r["type"] for r in rows]
+    assert types_[0] == "session" and types_[-1] == "end" and "track" in types_
+    assert [r["key"] for r in rows if r["type"] == "key"] == ["w", "enter"]
+    assert rows[-1]["reason"] == "start"
+    assert [r for r in rows if r["type"] == "episode"][0]["saved"] is True
+    track = [r for r in rows if r["type"] == "track"][0]
+    assert (session / track["frame"]).exists() and len(track["xy"]) == 4
+    assert set(track["measured"]) == {"position", "quat_xyzw"}
+    assert (session / "view.mp4").exists()
+
+
+@needs_cv2
+def test_standalone_episodes_follow_enter_home_and_quit():
+    env = FakeEnv(_target().image)
+    rec = FakeRecorder()
+    s, _ = _session(["w", "enter", "w", "h", "y", "w", "q"], recorder=rec)
+    assert s.run(env, mode="standalone") == "quit"
+    # Enter saves and starts a new one; homing drops it and starts again; q drops the last
+    assert rec.calls == ["begin", "end(True)", "begin", "end(False)", "begin", "end(False)"]
+
+
+@pytest.mark.skipif(importlib.util.find_spec("lerobot") is None, reason="needs lerobot")
+def test_the_episodes_reach_crisp_gyms_dataset_writer(tmp_path, monkeypatch):
+    """The real writer process: frames, save, discard, finalize; read back with lerobot."""
+    for name in ("rclpy", "rclpy.executors", "std_msgs", "std_msgs.msg"):  # ROS is not needed to write
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    sys.modules["rclpy.executors"].SingleThreadedExecutor = object
+    sys.modules["std_msgs.msg"].String = object
+    if str(REPO) not in sys.path:
+        monkeypatch.syspath_prepend(str(REPO))
+    import lerobot.datasets.dataset_metadata as dm
+
+    import crisp_gym.record.recording_manager as rm
+
+    monkeypatch.setattr(dm, "HF_LEROBOT_HOME", tmp_path)  # where lerobot creates datasets
+    monkeypatch.setattr(rm, "HF_LEROBOT_HOME", tmp_path)  # the forked writer inherits both
+    cn = ["x", "y", "z"] + [f"rot6d_{i}" for i in range(6)]
+    features = {
+        "observation.images.cam": {"dtype": "video", "shape": (64, 64, 3), "names": ["height", "width", "channels"]},
+        "observation.state.cartesian": {"dtype": "float32", "shape": (9,), "names": cn},
+        "observation.state.gripper": {"dtype": "float32", "shape": (1,), "names": ["gripper"]},
+        "observation.state": {"dtype": "float32", "shape": (10,), "names": cn + ["gripper"]},
+        "action": {"dtype": "float32", "shape": (10,), "names": cn + ["gripper"]},
+    }
+    root = tmp_path / "local" / "align_ds"
+    rec = al.AlignEpisodeRecorder.open_writer(features, "local/align_ds", "align", 30.0, _counting_obs(64),
+                                              writer_start_method="fork", writer_startup_timeout=120.0,
+                                              vcodec="libsvtav1")  # the recording default is h264_nvenc (GPU)
+    rec.begin()
+    _until(lambda: rec.frames >= 12)
+    saved, n = rec.end(save=True)
+    rec.begin()
+    _until(lambda: rec.frames >= 4)
+    rec.end(save=False)  # discarded
+    rec.close()
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    ds = LeRobotDataset("local/align_ds", root=root)
+    assert saved and ds.meta.total_episodes == 1 and len(ds) == n
+    state = np.stack([np.asarray(ds[i]["observation.state"]) for i in range(len(ds))])
+    action = np.stack([np.asarray(ds[i]["action"]) for i in range(len(ds))])
+    np.testing.assert_allclose(action[:-1, 0], state[1:, 0], atol=1e-6)  # action[t] = pose[t+1]
+
+
 # ── export ────────────────────────────────────────────────────────────────────
 
 

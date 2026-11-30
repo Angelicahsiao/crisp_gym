@@ -675,7 +675,8 @@ python crisp_gym/scripts/align_to_demo.py run --target franka_ep0_start.npz \
 
 ```bash
 python crisp_gym/scripts/deploy_policy.py --env-config ... --policy-config ... --path ... \
-    --align-target franka_ep0_start.npz --align-robotrack-repo ~/robotrack
+    --align-target franka_ep0_start.npz --align-robotrack-repo ~/robotrack \
+    --align-log-dir ~/align_logs --align-record-repo-id local/franka_align
 ```
 
 | key | |
@@ -688,6 +689,25 @@ python crisp_gym/scripts/deploy_policy.py --env-config ... --policy-config ... -
 | `h`, then `y` | home |
 | Enter | log the pose and error (deploy: start the episode) |
 | `q`, Esc | quit (deploy: start the episode without further alignment) |
+
+**Recording the alignment** (both optional; in deploy as `--align-log-dir` and
+`--align-record-repo-id`):
+
+- `--log-dir DIR` — an analysis log per session in `DIR/<time>[_episode_N]/`:
+  `log.jsonl` (one JSON line per event: the session settings and target, every
+  tracker update with the points, errors, fit and the measured and commanded
+  pose, every key press, saved/dropped episodes, the end), `frames/*.jpg` (the
+  camera frames the tracker matched) and `view.mp4` (the window as you saw it).
+  Deploy names each folder after its episode number, so the start error can be
+  matched with the rollout's result. Read it with
+  `pandas.read_json("log.jsonl", lines=True)`.
+- `--record-repo-id REPO` — the alignment phase as **LeRobot episodes**, written
+  by crisp_gym's own dataset writer (same features and video encoding as the
+  rollouts; under `HF_LEROBOT_HOME`, appended if `REPO` exists). The action
+  follows the recording contract of the training data (`action[t]` = pose and
+  gripper at t+1), sampled at the env's control rate. An episode runs from the
+  session start (and from each Enter or homing) and is **kept only when Enter
+  confirms the alignment**; quitting or homing drops it.
 
 Safety: one step per press; presses closer than `--min-step-interval` (0.12 s)
 are ignored; the target may not run more than `--max-lead-mm` (30) /

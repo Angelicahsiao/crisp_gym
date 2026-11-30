@@ -36,6 +36,21 @@ impedance controller's target one step in the gripper's own (TCP) frame.
         episode from the aligned pose instead, use deploy_policy.py
         --align-target (it homes before every episode otherwise).
 
+RECORDING (both optional, also in deploy_policy.py as --align-log-dir and
+--align-record-repo-id)
+    --log-dir DIR          an analysis log per session, DIR/<time>[_episode_N]/:
+                           log.jsonl (the session, every tracker update with
+                           its points, errors and the measured and commanded
+                           pose, every key, episodes, the end), frames/*.jpg
+                           (the matched camera frames) and view.mp4 (the window)
+    --record-repo-id REPO  the alignment phase as LeRobot episodes, through
+                           crisp_gym's own dataset writer (the rollouts' features
+                           and encoding; appended if REPO exists). The action is
+                           the recording contract's: pose and gripper at t+1.
+                           An episode runs from the start (and from each Enter or
+                           homing) and is kept only when Enter confirms it;
+                           quitting or homing drops it. The log keeps everything.
+
 KEYS (in the window)
     w / s   forward / back   along TCP +z / -z (the approach axis)
     a / d   along TCP -y / +y
@@ -335,7 +350,7 @@ class TrackerWorker(threading.Thread):
         ms = (time.monotonic() - t0) * 1000.0
         xy[self._idx] = scale_xy(np.asarray(pos, np.float64)[1], TRACK_SIZE, frame_rgb.shape[:2])
         vis[self._idx] = np.asarray(v, np.float64)[1] >= self.min_visibility
-        return {"xy": xy, "visible": vis, "ms": ms, "error": None}
+        return {"xy": xy, "visible": vis, "ms": ms, "error": None, "frame": frame_rgb}
 
     def run(self) -> None:
         while True:
@@ -407,6 +422,184 @@ def draw_view(live_rgb: np.ndarray, target: AlignTarget, result: dict | None, su
     return np.concatenate([top, bar], axis=0)
 
 
+# ── recording: an analysis log, and LeRobot episodes ──────────────────────────
+
+
+def _jsonable(value):
+    """numpy -> lists, NaN -> None, recursively, for one JSON line."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return _jsonable(value.tolist())
+    if isinstance(value, (np.floating, float)):
+        return float(value) if np.isfinite(value) else None
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, np.bool_):
+        return bool(value)
+    return value
+
+
+def pose_record(position, rotation: Rotation) -> dict:
+    return {"position": np.asarray(position, float).round(6).tolist(),
+            "quat_xyzw": rotation.as_quat().round(6).tolist()}
+
+
+class AlignLog:
+    """One alignment session on disk: log.jsonl, the matched frames, and the window as view.mp4.
+
+    log.jsonl has one JSON object per line, each with ``type`` and ``t``
+    (seconds since the session started):
+      session  the target, the points, the settings, the start pose
+      track    every new tracker result: points, visibility, errors, the fit,
+               the measured and commanded pose, and its frame (frames/*.jpg)
+      key      every key press: accepted or not, the message, the new target
+      episode  a LeRobot episode saved or discarded (with --record-repo-id)
+      end      why the session ended, the final pose and error
+    """
+
+    def __init__(self, root, label: str | None = None, view_fps: float = 30.0, clock=time.monotonic):
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        self.dir = Path(root) / (f"{stamp}_{label}" if label else stamp)
+        (self.dir / "frames").mkdir(parents=True, exist_ok=True)
+        self._file = open(self.dir / "log.jsonl", "a")
+        self._clock, self._t0 = clock, clock()
+        self._view_fps, self._video, self._video_hw = float(view_fps), None, None
+
+    def row(self, type_: str, **data) -> None:
+        data = {"type": type_, "t": round(self._clock() - self._t0, 4), **data}
+        import json
+
+        self._file.write(json.dumps(_jsonable(data)) + "\n")
+        self._file.flush()
+
+    def frame(self, seq: int, rgb: np.ndarray) -> str:
+        import cv2
+
+        name = f"frames/{int(seq):06d}.jpg"
+        cv2.imwrite(str(self.dir / name), cv2.cvtColor(np.asarray(rgb, np.uint8), cv2.COLOR_RGB2BGR),
+                    [cv2.IMWRITE_JPEG_QUALITY, 90])
+        return name
+
+    def view(self, bgr: np.ndarray) -> None:
+        import cv2
+
+        if self._video is None:
+            self._video_hw = bgr.shape[:2]
+            self._video = cv2.VideoWriter(str(self.dir / "view.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
+                                          self._view_fps, (bgr.shape[1], bgr.shape[0]))
+        if bgr.shape[:2] != self._video_hw:
+            bgr = cv2.resize(bgr, (self._video_hw[1], self._video_hw[0]))
+        self._video.write(bgr)
+
+    def close(self) -> None:
+        self._file.close()
+        if self._video is not None:
+            self._video.release()
+
+
+class AlignEpisodeRecorder:
+    """The alignment phase as LeRobot episodes, through crisp_gym's dataset writer.
+
+    A sampler thread reads ``env.get_obs()`` at ``fps`` and hands frames to the
+    same writer process deploy_policy.py records rollouts with (same features,
+    same video encoding). The action follows the recording contract of the
+    training data, action[t] = pose and gripper at t+1, so each sample is sent
+    one tick late, paired with the next one's pose. Only episodes ended with
+    ``end(save=True)`` are kept.
+
+    ``put(msg)`` and ``get_obs()`` are injectable for tests; by default they
+    are a writer process created by ``open()`` and ``env.get_obs``.
+    """
+
+    CART, GRIP = "observation.state.cartesian", "observation.state.gripper"
+
+    def __init__(self, put, get_obs, task: str, fps: float, close=None, min_frames: int = 2):
+        self._put, self._get_obs, self.task = put, get_obs, task
+        self.fps, self.min_frames, self._close = float(fps), int(min_frames), close
+        self._thread, self._stop, self.frames = None, threading.Event(), 0
+
+    @classmethod
+    def open(cls, env, repo_id: str, task: str, fps: float, robot_type: str = "Franka"):
+        """A writer for ``repo_id`` with the env's features (as deploy_policy.py's rollouts)."""
+        from crisp_gym.util.lerobot_features import get_features
+
+        return cls.open_writer(get_features(env), repo_id, task, fps, env.get_obs, robot_type=robot_type)
+
+    @classmethod
+    def open_writer(cls, features: dict, repo_id: str, task: str, fps: float, get_obs,
+                    robot_type: str = "Franka", **manager_kwargs):
+        """crisp_gym's dataset writer process for ``repo_id`` (under HF_LEROBOT_HOME; appends if it exists)."""
+        from crisp_gym.record.recording_manager import HF_LEROBOT_HOME, RecordingManager
+
+        class _Manager(RecordingManager):
+            def get_instructions(self) -> str:
+                return "Alignment episodes: written by align_to_demo.py (Enter saves one)."
+
+        resume = (Path(HF_LEROBOT_HOME) / repo_id).exists()
+        manager = _Manager(features=features, repo_id=repo_id, robot_type=robot_type,
+                           num_episodes=1_000_000, fps=int(round(fps)), resume=resume,
+                           push_to_hub=False, use_sound=False, **manager_kwargs)
+        manager.wait_until_ready()
+        logger.info("[align] alignment episodes go to %s (%s)", manager.dataset_directory,
+                    "appending" if resume else "new")
+        return cls(put=lambda msg: manager._put_blocking(msg), get_obs=get_obs, task=task, fps=fps,
+                   close=lambda: manager.__exit__(None, None, None))
+
+    def _action(self, obs) -> np.ndarray:
+        return np.concatenate([np.asarray(obs[self.CART], np.float32).reshape(-1),
+                               np.asarray(obs[self.GRIP], np.float32).reshape(-1)])
+
+    def _sample(self) -> None:
+        period, prev = 1.0 / self.fps, None
+        deadline = time.monotonic()
+        while not self._stop.is_set():
+            obs = self._get_obs()
+            if prev is not None:
+                self._put({"type": "FRAME", "data": (prev, self._action(obs), self.task)})
+                self.frames += 1
+            prev = obs
+            deadline += period
+            delay = deadline - time.monotonic()
+            if delay < -period:  # fell a period behind: resync instead of bursting
+                deadline = time.monotonic()
+            elif delay > 0:
+                self._stop.wait(delay)
+
+    def begin(self) -> None:
+        if self._thread is not None:
+            self.end(save=False)
+        self._stop.clear()
+        self.frames = 0
+        self._thread = threading.Thread(target=self._sample, daemon=True, name="align_sampler")
+        self._thread.start()
+
+    @property
+    def active(self) -> bool:
+        return self._thread is not None
+
+    def end(self, save: bool) -> tuple[bool, int]:
+        """Stop sampling; save the episode (if asked and long enough) or drop it. Returns (saved, frames)."""
+        if self._thread is None:
+            return False, 0
+        self._stop.set()
+        self._thread.join()
+        self._thread = None
+        saved = save and self.frames >= self.min_frames
+        if saved:
+            self._put({"type": "SAVE_EPISODE"})
+        elif self.frames:
+            self._put({"type": "DELETE_EPISODE"})
+        return saved, self.frames
+
+    def close(self) -> None:
+        self.end(save=False)
+        if self._close is not None:
+            self._close()
+
+
 # ── the session ───────────────────────────────────────────────────────────────
 
 
@@ -420,15 +613,23 @@ class AlignSession:
     The robot, camera, window and keyboard are reached only through ``env``,
     ``show`` and ``read_key``, so the loop runs in tests without ROS or a
     display. ``make_pose(position, rotation)`` builds crisp_py's Pose.
+
+    Recording (both optional): ``log_dir`` writes an AlignLog per session;
+    ``recorder`` (an AlignEpisodeRecorder) records LeRobot episodes. An
+    episode runs from the session start (and from each Enter or homing in
+    standalone mode) and is SAVED only when Enter confirms the alignment;
+    quitting or homing discards it. The log keeps everything.
     """
 
     def __init__(self, target: AlignTarget, track_fn, *, camera_key: str, make_pose,
                  jog_kwargs: dict | None = None, min_visibility: float = VISIBLE,
-                 show=None, read_key=None, window: str = "align_to_demo", tick_ms: int = 30):
+                 show=None, read_key=None, window: str = "align_to_demo", tick_ms: int = 30,
+                 log_dir=None, recorder=None):
         self.target, self.track_fn, self.camera_key = target, track_fn, camera_key
         self.make_pose, self.jog_kwargs = make_pose, dict(jog_kwargs or {})
         self.min_visibility, self.window, self.tick_ms = min_visibility, window, int(tick_ms)
         self.show, self.read_key = show, read_key
+        self.log_dir, self.recorder = log_dir, recorder
 
     def _camera(self, env):
         for cam in env.cameras:
@@ -463,17 +664,40 @@ class AlignSession:
             cv2.destroyWindow(self.window)
             cv2.waitKey(1)
 
-    def run(self, env, mode: str = "standalone") -> str:
-        """Until q (standalone) or Enter / q (deploy). Returns "start" or "quit"."""
+    def run(self, env, mode: str = "standalone", label: str | None = None) -> str:
+        """Until q (standalone) or Enter / q (deploy). Returns "start" or "quit".
+
+        ``label`` names the log folder (deploy passes the episode number).
+        """
         show, read_key = self._io()
         cam = self._camera(env)
         env.reset()  # the impedance controller active, old targets cleared
         here = env.robot.end_effector_pose
         jog = Jogger(here.position, here.orientation, **self.jog_kwargs)
         env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
+        log = AlignLog(self.log_dir, label, view_fps=1000.0 / max(self.tick_ms, 1)) if self.log_dir else None
+        rec = self.recorder
+        if log:
+            log.row("session", mode=mode, label=label, camera=self.camera_key, points=self.target.points,
+                    target_xy=self.target.xy, target_visible=self.target.visible,
+                    target_source=self.target.source, jog=self.jog_kwargs,
+                    start=pose_record(here.position, here.orientation))
+
+        def end_episode(save: bool, why: str) -> None:
+            if rec is None:
+                return
+            saved, frames = rec.end(save=save)
+            if log:
+                log.row("episode", saved=saved, frames=frames, why=why)
+            if frames:
+                logger.info("[align] alignment episode %s (%d frames, %s)",
+                            "saved" if saved else "discarded", frames, why)
+
+        if rec is not None:
+            rec.begin()
         worker = TrackerWorker(self.target, self.track_fn, self.min_visibility)
         worker.start()
-        message, armed_home, summary = "", False, None
+        message, armed_home, summary, logged_seq, reason = "", False, None, 0, "error"
         enter_word = "start the episode" if mode == "deploy" else "log pose"
         quit_word = "start without aligning" if mode == "deploy" else "quit"
         try:
@@ -482,9 +706,17 @@ class AlignSession:
                 if frame is not None:
                     worker.submit(np.asarray(frame))
                 result = worker.latest()
+                measured = env.robot.end_effector_pose
                 if result is not None and result.get("xy") is not None:
                     summary = alignment_summary(result["xy"], result["visible"], self.target)
-                measured = env.robot.end_effector_pose
+                    if log and result["seq"] != logged_seq:
+                        logged_seq = result["seq"]
+                        log.row("track", seq=logged_seq, ms=result["ms"], frame=log.frame(logged_seq, result["frame"]),
+                                xy=result["xy"], visible=result["visible"], errors=summary["errors"],
+                                mean=summary["mean"], shift=summary["shift"], scale=summary["scale"],
+                                angle=summary["angle"], step=jog.step,
+                                measured=pose_record(measured.position, measured.orientation),
+                                target=pose_record(jog.pos, jog.rot))
                 off_m, off_deg = jog.offset()
                 step_m, step_deg = jog.step
                 status = [
@@ -492,19 +724,28 @@ class AlignSession:
                     else f"tracker: {result['error'] if result else 'starting...'}",
                     f"step {step_m * 1000:.0f} mm / {step_deg:g} deg   from start: {off_m * 1000:.0f} mm, "
                     f"{off_deg:.1f} deg   target ahead of arm: "
-                    f"{np.linalg.norm(jog.pos - measured.position) * 1000:.0f} mm",
+                    f"{np.linalg.norm(jog.pos - measured.position) * 1000:.0f} mm"
+                    + ("   REC" if rec is not None else ""),
                     HELP.format(enter=enter_word, quit=quit_word),
                 ]
                 if message:
                     status.append(message)
                 if frame is not None:
-                    show(draw_view(np.asarray(frame), self.target, result, summary, status))
+                    view = draw_view(np.asarray(frame), self.target, result, summary, status)
+                    show(view)
+                    if log:
+                        log.view(view)
                 key = read_key()
                 if key is None:
                     continue
+                accepted, message = self._handle_key(key, env, jog, measured, armed_home, message)
+                if log:
+                    log.row("key", key=key, accepted=accepted, message=message,
+                            target=pose_record(jog.pos, jog.rot))
                 if armed_home:
                     armed_home = False
                     if key == "y":
+                        end_episode(False, "homed")
                         message = "homing..."
                         env.home(blocking=True)
                         env.reset()
@@ -512,40 +753,60 @@ class AlignSession:
                         jog.restart(here.position, here.orientation)
                         env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
                         message = "homed: this is the new start"
+                        if rec is not None:
+                            rec.begin()
                     else:
                         message = "home cancelled"
                     continue
                 if key in ("q", "esc"):
+                    reason = "quit"
+                    end_episode(False, "quit without Enter")
                     return "quit"
                 if key == "enter":
                     line = (f"pose {np.round(measured.position, 4).tolist()} "
                             f"rotvec {np.round(measured.orientation.as_rotvec(), 4).tolist()}"
                             + (f"  error mean {summary['mean']:.1f} px" if summary else ""))
                     logger.info("[align] %s", line)
+                    end_episode(True, "confirmed with Enter")
                     if mode == "deploy":
+                        reason = "start"
                         return "start"
                     message = "logged: " + line
+                    if rec is not None:
+                        rec.begin()
                     continue
                 if key == "h":
                     armed_home, message = True, "home? press y to confirm, any other key cancels"
-                    continue
-                if key == "t":
-                    jog.sync(measured.position, measured.orientation)
-                    env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
-                    message = "target set to where the arm is"
-                    continue
-                new, note = jog.press(key, measured.position, measured.orientation)
-                if note:
-                    message = note
-                if new is not None:
-                    pos = np.asarray(env.clip_position_for_safety(new[0]), float)
-                    if not np.allclose(pos, new[0]):
-                        message = "clipped by the env's safety box"
-                        jog.pos = pos
-                    env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
         finally:
             worker.stop()
+            if rec is not None and rec.active:
+                end_episode(False, "session ended")
+            if log:
+                last = env.robot.end_effector_pose
+                log.row("end", reason=reason, final=pose_record(last.position, last.orientation),
+                        mean=summary["mean"] if summary else None,
+                        errors=summary["errors"] if summary else None)
+                log.close()
+                logger.info("[align] session log: %s", log.dir)
             self._close_window()
+
+    def _handle_key(self, key, env, jog, measured, armed_home, message):
+        """Jog, step size and re-sync keys. Returns (accepted, message); other keys pass through."""
+        if armed_home or key in ("q", "esc", "enter", "h"):
+            return True, message
+        if key == "t":
+            jog.sync(measured.position, measured.orientation)
+            env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
+            return True, "target set to where the arm is"
+        new, note = jog.press(key, measured.position, measured.orientation)
+        if new is None:
+            return (len(key) == 1 and key in "1234"), note or message
+        pos = np.asarray(env.clip_position_for_safety(new[0]), float)
+        if not np.allclose(pos, new[0]):
+            note = "clipped by the env's safety box"
+            jog.pos = pos
+        env.robot.set_target(pose=self.make_pose(jog.pos, jog.rot))
+        return True, note
 
 
 # ── command line ──────────────────────────────────────────────────────────────
@@ -585,17 +846,23 @@ def run_main(args) -> int:
     target = AlignTarget.load(args.target)
     track_fn = load_tracker(args.robotrack_repo, args.checkpoint)
     env = make_env(args.env_config, control_type="cartesian", namespace=args.env_namespace)
+    recorder = None
     try:
         if args.home:
             env.home(blocking=True)
+        if args.record_repo_id:
+            fps = args.record_fps or float(getattr(env.config, "control_frequency", 15.0))
+            recorder = AlignEpisodeRecorder.open(env, args.record_repo_id, args.record_task, fps)
         session = AlignSession(
             target, track_fn, camera_key=args.camera, min_visibility=args.min_visibility,
             make_pose=lambda p, r: Pose(position=np.asarray(p, float), orientation=r),
-            jog_kwargs=jog_kwargs_from(args),
+            jog_kwargs=jog_kwargs_from(args), log_dir=args.log_dir, recorder=recorder,
         )
         session.run(env, mode="standalone")
         logger.info("quit: the arm stays where it is")
     finally:
+        if recorder is not None:
+            recorder.close()  # finishes writing the dataset (finalize)
         env.close()
         if rclpy.ok():
             rclpy.shutdown()
@@ -612,6 +879,20 @@ def add_jog_arguments(p: argparse.ArgumentParser, prefix: str = "") -> None:
     p.add_argument(f"--{prefix}max-offset-mm", type=float, default=300.0,
                    help="how far from the session's start the target may go")
     p.add_argument(f"--{prefix}max-rot-deg", type=float, default=45.0)
+
+
+def add_record_arguments(p: argparse.ArgumentParser, prefix: str = "") -> None:
+    """The recording settings (shared with deploy_policy.py --align-*)."""
+    p.add_argument(f"--{prefix}log-dir", default=None,
+                   help="write an analysis log per alignment session here (log.jsonl, frames, view.mp4)")
+    p.add_argument(f"--{prefix}record-repo-id", default=None,
+                   help="also record the alignment phase as LeRobot episodes into this dataset "
+                   "(under HF_LEROBOT_HOME, like rollouts; appended if it exists). Only alignments "
+                   "confirmed with Enter are saved.")
+    p.add_argument(f"--{prefix}record-task", default="align the wrist camera to the demonstration start",
+                   help="task string of the recorded alignment episodes")
+    p.add_argument(f"--{prefix}record-fps", type=float, default=None,
+                   help="sampling rate of the recorded episodes (default: the env's control frequency)")
 
 
 def jog_kwargs_from(args, prefix: str = "") -> dict:
@@ -644,6 +925,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--checkpoint", default="robotracker")
     r.add_argument("--min-visibility", type=float, default=VISIBLE)
     r.add_argument("--home", action="store_true", help="home the arm first")
+    add_record_arguments(r)
     add_jog_arguments(r)
     p.add_argument("--log-level", default="INFO")
     return p
