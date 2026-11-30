@@ -965,11 +965,13 @@ def draw_occlusion_panel(image_rgb, boxes, grid, title: str, subtitle: str,
         colour = cv2.applyColorMap((heat * 255).astype(np.uint8), cv2.COLORMAP_JET)
         alpha = (0.15 + 0.5 * heat)[..., None]
         img = (img * (1 - alpha) + colour * alpha).astype(np.uint8)
-        for y0, y1, x0, x1 in boxes:  # faint grid
-            cv2.rectangle(img, (x0, y0), (x1 - 1, y1 - 1), (90, 90, 90), 1)
     scale = max(1.0, TRACK_TILE_MIN_WIDTH / w0)
     if scale > 1.0:
         img = cv2.resize(img, (int(round(w0 * scale)), int(round(h0 * scale))), interpolation=cv2.INTER_LINEAR)
+    if grid is not None:  # a faint grid, drawn at display size so it stays 1 px
+        for y0, y1, x0, x1 in boxes:
+            cv2.rectangle(img, (int(round(x0 * scale)), int(round(y0 * scale))),
+                          (int(round(x1 * scale)) - 1, int(round(y1 * scale)) - 1), (90, 90, 90), 1)
     if track_xy is not None and layout is not None:
         H, W = (int(v) for v in layout["image_size"])
         h, w = img.shape[:2]
