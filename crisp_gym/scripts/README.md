@@ -526,6 +526,30 @@ in the new images.
 A checkpoint without tracks runs exactly as before; `--track-sheets` is then
 ignored with a warning.
 
+**Which parts of the image the model uses** (`--occlusion DIR`, any policy
+type, offline, no robot). For `--occlusion-frames` frames per episode (default
+4) the script covers one cell of a grid (`--occlusion-grid`, default 8 × 6) at a
+time with the frame's mean colour, re-runs the model with the same random seed,
+and measures how far the prediction moves:
+
+- **motion** — the predicted gripper path over the executed steps, in mm;
+- **points** — for a track model, the predicted point positions, in pixels.
+
+Each frame gets one PNG (the frame, the motion map, the point map) and all maps
+go to `occlusion_maps.npz`. Each frame is also run again unchanged ("repeat")
+and with another seed ("other seed"): a cell well above "repeat" is a part of
+the image the model relies on; a cell below "other seed" moves the prediction
+less than the model's own sampling randomness. Cost: grid cells + 3 model runs
+per frame.
+
+```bash
+python3 check_policy_openloop.py \
+    --path outputs/train/<run>/checkpoints/<step>/pretrained_model \
+    --repo-id datasets/rollout_franka_groot/lerobot \
+    --episodes 0 --stride 5 --max-frames 200 \
+    --occlusion outputs/occlusion --occlusion-frames 6
+```
+
 ## Point-track labels
 
 ### `click_track_points.py` (GPU PC, where the dataset is)

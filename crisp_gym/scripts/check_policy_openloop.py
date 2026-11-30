@@ -76,6 +76,14 @@ says how often the model predicts each point visible, and --track-sheets draws
 the predicted paths alone. A checkpoint without tracks runs exactly as before;
 --track-sheets is then ignored with a warning.
 
+--occlusion DIR maps which parts of the camera image the prediction depends
+on, for any policy type (GR00T included) and offline: for a few frames per
+episode it covers one cell of a grid at a time with the frame's mean colour,
+re-runs the model with the same random seed, and measures how far the
+predicted gripper path (and, for a track model, the predicted points) moves.
+Each frame is also run again unchanged and with another seed, so the map can
+be read against the model's own run-to-run and sampling variation.
+
 Usage (GPU PC, training env, script next to lerobot_relative_pose.py):
     python3 check_policy_openloop.py \
         --path .../checkpoints/100000/pretrained_model \
@@ -887,6 +895,223 @@ def log_predicted_tracks(preds: list, layout: dict, exec_steps: int) -> None:
     logger.info("  --track-sheets DIR draws where it puts them in the images.")
 
 
+# ── --occlusion: which parts of the image the prediction depends on ──────────
+# Nothing below runs without --occlusion.
+
+
+def occlusion_boxes(height: int, width: int, cols: int, rows: int) -> list[tuple[int, int, int, int]]:
+    """(y0, y1, x0, x1) of every grid cell, row by row; together they tile the image exactly."""
+    ys = np.linspace(0, height, rows + 1).round().astype(int)
+    xs = np.linspace(0, width, cols + 1).round().astype(int)
+    return [(int(ys[r]), int(ys[r + 1]), int(xs[c]), int(xs[c + 1]))
+            for r in range(rows) for c in range(cols)]
+
+
+def occlude(value, box) -> np.ndarray:
+    """A copy of a camera value ([n_obs,] C, H, W) with ``box`` filled by each frame's mean colour.
+
+    Every frame of an observation window is covered at the same place. The
+    input is not changed; the copy keeps its dtype (uint8 stays uint8).
+    """
+    arr = np.array(value.numpy() if hasattr(value, "numpy") else value, copy=True)
+    y0, y1, x0, x1 = box
+    mean = arr.astype(np.float64).mean(axis=(-2, -1), keepdims=True)  # [..., C, 1, 1]
+    if is_uint8(arr):
+        mean = np.rint(mean)
+    arr[..., y0:y1, x0:x1] = mean.astype(arr.dtype)
+    return arr
+
+
+def chunk_change(base, other, layout: dict | None, steps: int) -> tuple[float, float]:
+    """How far chunk ``other`` departs from chunk ``base`` over their first ``steps`` steps.
+
+    Returns (position change in mm, the mean over those steps; track change in
+    camera pixels, the mean over the (point, step) pairs ``base`` predicts
+    visible). The track change is NaN for a model without tracks, or when
+    ``base`` predicts every point hidden.
+    """
+    base, other = np.asarray(base, dtype=float), np.asarray(other, dtype=float)
+    k = max(1, min(int(steps), len(base), len(other)))
+    pos = float(np.linalg.norm(other[:k, :3] - base[:k, :3], axis=-1).mean() * 1000.0)
+    if layout is None:
+        return pos, float("nan")
+    b_xy, b_vis = track_pixels(base[:k], layout)
+    o_xy, _ = track_pixels(other[:k], layout)
+    seen = b_vis >= TRACK_VISIBLE_THRESHOLD
+    if not seen.any():
+        return pos, float("nan")
+    return pos, float(np.linalg.norm(o_xy - b_xy, axis=-1)[seen].mean())
+
+
+def draw_occlusion_panel(image_rgb, boxes, grid, title: str, subtitle: str,
+                         track_xy=None, layout: dict | None = None):
+    """One panel (BGR): the frame with ``grid`` (one value per box) as a heat overlay.
+
+    The colour scale runs from 0 to the panel's largest value and the overlay
+    fades out where the change is small, so the image stays readable. ``grid``
+    None draws the plain frame. ``track_xy`` ([K, N, 2] camera pixels, NaN
+    where hidden) marks the model's predicted point path for reference.
+    """
+    import cv2
+
+    img = cv2.cvtColor(np.asarray(image_rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+    h0, w0 = img.shape[:2]
+    if grid is not None:
+        values = np.asarray(grid, dtype=float)
+        top = float(np.nanmax(values)) if np.isfinite(values).any() else 0.0
+        heat = np.zeros((h0, w0), np.float32)
+        for v, (y0, y1, x0, x1) in zip(values, boxes):
+            heat[y0:y1, x0:x1] = 0.0 if not np.isfinite(v) or top <= 0 else v / top
+        colour = cv2.applyColorMap((heat * 255).astype(np.uint8), cv2.COLORMAP_JET)
+        alpha = (0.15 + 0.5 * heat)[..., None]
+        img = (img * (1 - alpha) + colour * alpha).astype(np.uint8)
+        for y0, y1, x0, x1 in boxes:  # faint grid
+            cv2.rectangle(img, (x0, y0), (x1 - 1, y1 - 1), (90, 90, 90), 1)
+    scale = max(1.0, TRACK_TILE_MIN_WIDTH / w0)
+    if scale > 1.0:
+        img = cv2.resize(img, (int(round(w0 * scale)), int(round(h0 * scale))), interpolation=cv2.INTER_LINEAR)
+    if track_xy is not None and layout is not None:
+        H, W = (int(v) for v in layout["image_size"])
+        h, w = img.shape[:2]
+        to_img = np.array([(w - 1) / max(W - 1, 1), (h - 1) / max(H - 1, 1)])
+        for i in range(np.asarray(track_xy).shape[1]):
+            colour = TRACK_COLOURS[i % len(TRACK_COLOURS)]
+            for xy in np.asarray(track_xy)[:, i]:
+                if np.isfinite(xy).all():
+                    q = np.round(xy * to_img).astype(int)
+                    cv2.circle(img, (int(q[0]), int(q[1])), 4, (0, 0, 0), 2, cv2.LINE_AA)
+                    cv2.circle(img, (int(q[0]), int(q[1])), 4, colour, 1, cv2.LINE_AA)
+    h, w = img.shape[:2]
+    canvas = np.full((h + 40, w, 3), 32, np.uint8)
+    canvas[40:] = img
+    font, fs = cv2.FONT_HERSHEY_SIMPLEX, 0.45
+    cv2.putText(canvas, title, (6, 15), font, fs, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(canvas, subtitle, (6, 33), font, fs, (200, 200, 200), 1, cv2.LINE_AA)
+    return canvas
+
+
+def describe_cell(box) -> str:
+    y0, y1, x0, x1 = box
+    return f"x {x0}-{x1}, y {y0}-{y1} px"
+
+
+def _nanmax(values) -> float:
+    values = np.asarray(values, dtype=float)
+    return float(np.nanmax(values)) if np.isfinite(values).any() else float("nan")
+
+
+def _make_occlusion_runner(*, args, wrapped, predict_item, image_features, episode_ranges,
+                           evaluated_rows, exec_steps, layout):
+    """The --occlusion pass, run after the report (see --occlusion's help).
+
+    ``predict_item(item, seed)`` is the script's own predictor, so the model is
+    fed exactly as in the open-loop check. Each frame is fetched ONCE and every
+    run of it (baseline, repeats, occluded cells) shares that item and seed 0,
+    so a change can only come from the covered cell.
+    """
+
+    def run() -> None:
+        import time
+        from pathlib import Path
+
+        import cv2
+
+        cam = args.occlusion_camera or (image_features[0] if image_features else None)
+        if cam is None:
+            logger.warning("[occlusion] the policy has no camera input: nothing to occlude")
+            return
+        cols, rows = (int(v) for v in args.occlusion_grid)
+        out_dir = Path(args.occlusion)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        picks = []
+        for ep, lo, hi in episode_ranges:
+            ep_rows = [r for r in evaluated_rows if lo <= r < hi]
+            picks += [(ep, lo, r) for r in spread_evenly(ep_rows, args.occlusion_frames)]
+        logger.info(
+            f"\n[occlusion] {len(picks)} frames, {cols}x{rows} cells of {cam}: {cols * rows + 3} "
+            "model runs per frame (the cells, the frame itself, a repeat, another seed)"
+        )
+        saved: dict[str, np.ndarray] = {}
+        boxes: list = []
+        for n, (ep, lo, idx) in enumerate(picks, 1):
+            item = wrapped[idx]
+            if cam not in item:
+                logger.warning(f"[occlusion] the dataset items have no {cam}; stopping")
+                return
+            t0 = time.monotonic()
+            base = np.asarray(predict_item(item, seed=0))
+            repeat = chunk_change(base, predict_item(item, seed=0), layout, exec_steps)
+            other = chunk_change(base, predict_item(item, seed=1), layout, exec_steps)
+            h, w = (int(v) for v in tuple(item[cam].shape)[-2:])
+            boxes = occlusion_boxes(h, w, cols, rows)
+            motion, points = [], []
+            for box in boxes:
+                pred = predict_item({**item, cam: occlude(item[cam], box)}, seed=0)
+                m, p = chunk_change(base, pred, layout, exec_steps)
+                motion.append(m)
+                points.append(p)
+            motion, points = np.asarray(motion), np.asarray(points)
+            if n == 1 and len(picks) > 1:
+                secs = time.monotonic() - t0
+                logger.info(
+                    f"[occlusion] {secs:.0f} s per frame: about "
+                    f"{secs * (len(picks) - 1) / 60:.0f} min for the remaining {len(picks) - 1}"
+                )
+
+            image = frame_rgb_uint8(item[cam])
+            track_xy = None
+            if layout is not None:
+                k = max(1, min(exec_steps, len(base)))
+                xy, vis = track_pixels(base[:k], layout)
+                track_xy = np.where((vis >= TRACK_VISIBLE_THRESHOLD)[..., None], xy, np.nan)
+            frame = idx - lo
+            panels = [
+                draw_occlusion_panel(
+                    image, boxes, None, f"episode {ep}  frame {frame}  (row {idx})",
+                    "circles = predicted points (uncovered)" if track_xy is not None
+                    else "the frame as recorded", track_xy, layout,
+                ),
+                draw_occlusion_panel(
+                    image, boxes, motion, "motion change when covered (mm)",
+                    f"max {_nanmax(motion):.1f}   repeat {repeat[0]:.2f}   other seed {other[0]:.1f}",
+                ),
+            ]
+            if layout is not None:
+                panels.append(draw_occlusion_panel(
+                    image, boxes, points, "predicted-point change when covered (px)",
+                    f"max {_nanmax(points):.1f}   repeat {repeat[1]:.2f}   other seed {other[1]:.1f}",
+                ))
+            path = out_dir / f"occlusion_ep{int(ep):03d}_frame{frame:04d}.png"
+            cv2.imwrite(str(path), np.concatenate(panels, axis=1))
+
+            key = f"ep{int(ep):03d}_frame{frame:04d}"
+            saved[f"{key}_motion_mm"] = motion.reshape(rows, cols)
+            saved[f"{key}_points_px"] = points.reshape(rows, cols)
+            saved[f"{key}_repeat"] = np.asarray(repeat)
+            saved[f"{key}_other_seed"] = np.asarray(other)
+            line = (f"  episode {ep} frame {frame}: motion up to {_nanmax(motion):.1f} mm, covering "
+                    f"{describe_cell(boxes[int(np.nanargmax(motion))])}")
+            if np.isfinite(points).any():
+                line += (f"; points up to {_nanmax(points):.1f} px, covering "
+                         f"{describe_cell(boxes[int(np.nanargmax(points))])}")
+            logger.info(line + f"   (repeat {repeat[0]:.2f} mm, other seed {other[0]:.1f} mm)")
+
+        np.savez(out_dir / "occlusion_maps.npz", boxes=np.asarray(boxes),
+                 grid_cols_rows=np.asarray([cols, rows]), **saved)
+        logger.info(
+            f"[occlusion] PNGs and occlusion_maps.npz in {out_dir}\n"
+            "  Each cell: how much the prediction changes when that part of the image is\n"
+            "  covered with its mean colour. motion = the predicted gripper path over the\n"
+            f"  first {exec_steps} steps (mm); points = the predicted point positions (px).\n"
+            "  repeat = the same frame and seed again (change from the computation itself);\n"
+            "  other seed = another random seed (how much the prediction varies by sampling\n"
+            "  alone). Cells well above 'repeat' are parts of the image the model uses; a\n"
+            "  cell below 'other seed' changes the prediction less than its own randomness."
+        )
+
+    return run
+
+
 def dataset_track_stamp(ds) -> dict | None:
     """The evaluated dataset's meta/track_targets.json (build_track_dataset.py), or None."""
     import json
@@ -964,6 +1189,21 @@ def main():
     p.add_argument("--track-sheet-frames", type=int, default=8,
                    help="frames per episode on a --track-sheets PNG, spread over the "
                    "evaluated ones (the MP4 has all of them)")
+    p.add_argument(
+        "--occlusion", default=None, metavar="DIR",
+        help="Which parts of the image the prediction depends on. For a few frames "
+        "per episode, cover one grid cell of the camera image at a time with the "
+        "frame's mean colour, re-run the model with the same random seed, and map "
+        "how much the predicted motion (and, for a track model, the predicted "
+        "points) change. Writes one PNG per frame and occlusion_maps.npz into DIR. "
+        "Needs opencv. Offline: no robot.",
+    )
+    p.add_argument("--occlusion-frames", type=int, default=4,
+                   help="--occlusion frames per episode, spread over the evaluated ones")
+    p.add_argument("--occlusion-grid", type=int, nargs=2, default=[8, 6], metavar=("COLS", "ROWS"),
+                   help="--occlusion grid; each cell costs one model run per frame")
+    p.add_argument("--occlusion-camera", default=None,
+                   help="image key to occlude (default: the policy's first camera)")
     args = p.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -1091,6 +1331,11 @@ def main():
             elif wanted and wanted != track_camera:
                 logger.warning(f"[openloop] the tracks were clicked on {wanted}, which this dataset "
                                f"does not have; drawing on {track_camera}")
+    if args.occlusion:
+        try:
+            import cv2  # noqa: F401
+        except ImportError as e:
+            raise SystemExit("[openloop] --occlusion needs opencv (import cv2 failed)") from e
     track_frames: list[dict] = []
     sheet_frames: list[dict] = []
     predicted_chunks: list[np.ndarray] = []  # predicted-only mode: every chunk, for the summary
@@ -1347,6 +1592,15 @@ def main():
             "grey x = a step predicted hidden.\n"
             "  The MP4 has every evaluated frame, at real-time speed for --stride."
         )
+
+    if args.occlusion:
+        run_occlusion = _make_occlusion_runner(
+            args=args, wrapped=wrapped, predict_item=_predict_item,
+            image_features=image_features, episode_ranges=episode_ranges,
+            evaluated_rows=evaluated_rows, exec_steps=exec_steps,
+            layout=track_layout if (track_actions is not None or track_predicted_only) else None,
+        )
+        run_occlusion()
 
     if not args.diagnose:
         return
