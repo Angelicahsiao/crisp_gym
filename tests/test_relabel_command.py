@@ -32,10 +32,12 @@ def _vec(name, n):
     return {"dtype": "float32", "shape": [n], "names": [f"{name}_{i}" for i in range(n)]}
 
 
-def _write_dataset(root, episodes=6, frames=12, seed=0):
+def _write_dataset(root, episodes=6, frames=12, seed=0, command=True, contact_force=False):
     """A v3.0-style dataset whose command leads the pose by force / K along the TCP's z.
 
     The force is the left skin's summed reading, so the law is exactly learnable.
+    `command=False` leaves the command out, as in handheld data; `contact_force`
+    adds the true force ON the fingertips (base frame), as the simulation records.
     """
     rng = np.random.default_rng(seed)
     rows = []
@@ -46,20 +48,25 @@ def _write_dataset(root, episodes=6, frames=12, seed=0):
             right = rng.uniform(0, 0.1, 72) * (f % 2 == 0)
             force = left.sum()  # N, along the TCP's +z = base -z
             cmd = pos + np.array([0.0, 0.0, -force / K])
-            rows.append(
-                {
-                    "observation.state.cartesian": np.r_[pos, TCP_ROT6D].astype(np.float32),
-                    "extra.target_cartesian": np.r_[cmd, TCP_ROT6D].astype(np.float32),
-                    "extra.tactile.left": left.astype(np.float32),
-                    "extra.tactile.right": right.astype(np.float32),
-                    "action": np.r_[pos, TCP_ROT6D, 0.0].astype(np.float32),
-                    "timestamp": np.float32(f / 15),
-                    "frame_index": f,
-                    "episode_index": e,
-                    "index": len(rows),
-                    "task_index": 0,
-                }
-            )
+            row = {
+                "observation.state.cartesian": np.r_[pos, TCP_ROT6D].astype(np.float32),
+                "extra.target_cartesian": np.r_[cmd, TCP_ROT6D].astype(np.float32),
+                "extra.tactile.left": left.astype(np.float32),
+                "extra.tactile.right": right.astype(np.float32),
+                # the surface pushes back up, along base +z
+                "extra.contact_force": np.array([0.0, 0.0, force], dtype=np.float32),
+                "action": np.r_[pos, TCP_ROT6D, 0.0].astype(np.float32),
+                "timestamp": np.float32(f / 15),
+                "frame_index": f,
+                "episode_index": e,
+                "index": len(rows),
+                "task_index": 0,
+            }
+            if not command:
+                del row["extra.target_cartesian"]
+            if not contact_force:
+                del row["extra.contact_force"]
+            rows.append(row)
     df = pd.DataFrame(rows)
     (root / "data" / "chunk-000").mkdir(parents=True)
     df.to_parquet(root / "data" / "chunk-000" / "file-000.parquet", index=False)
@@ -70,26 +77,30 @@ def _write_dataset(root, episodes=6, frames=12, seed=0):
         "extra.target_cartesian": _vec("target", 9),
         "extra.tactile.left": _vec("left", 72),
         "extra.tactile.right": _vec("right", 72),
+        "extra.contact_force": _vec("force", 3),
         "action": _vec("action", 10),
     }
+    features = {k: v for k, v in features.items() if k in df.columns}
     (meta / "info.json").write_text(json.dumps({"fps": 15, "features": features}))
-    tc = np.stack(df["extra.target_cartesian"].to_numpy())
+    with_stats = [k for k in ("observation.state.cartesian", "extra.target_cartesian") if k in df]
     (meta / "stats.json").write_text(
-        json.dumps({"extra.target_cartesian": {s: [0.0] * 9 for s in STATS}})
+        json.dumps({k: {s: [0.0] * 9 for s in STATS} for k in with_stats})
     )
     ep_rows = []
     for e in range(episodes):
-        seg = tc[df["episode_index"].to_numpy() == e]
-        ep_rows.append(
-            {
-                "episode_index": e,
-                "stats/extra.target_cartesian/min": seg.min(0),
-                "stats/extra.target_cartesian/max": seg.max(0),
-                "stats/extra.target_cartesian/mean": seg.mean(0),
-                "stats/extra.target_cartesian/std": seg.std(0),
-                "stats/extra.target_cartesian/count": np.array([len(seg)]),
-            }
-        )
+        row = {"episode_index": e}
+        for key in with_stats:
+            seg = np.stack(df[key].to_numpy())[df["episode_index"].to_numpy() == e]
+            row.update(
+                {
+                    f"stats/{key}/min": seg.min(0),
+                    f"stats/{key}/max": seg.max(0),
+                    f"stats/{key}/mean": seg.mean(0),
+                    f"stats/{key}/std": seg.std(0),
+                    f"stats/{key}/count": np.array([len(seg)]),
+                }
+            )
+        ep_rows.append(row)
     pd.DataFrame(ep_rows).to_parquet(meta / "episodes" / "chunk-000" / "file-000.parquet")
     return root
 
@@ -200,6 +211,53 @@ def test_it_refuses_an_existing_output_and_a_missing_column(dataset, tmp_path):
     with pytest.raises(KeyError, match="extra.target_cartesian"):
         _relabel(dataset, tmp_path / "out2")
     assert not (tmp_path / "out2").exists()
+
+
+def test_fit_on_one_dataset_and_label_another_that_has_no_command(tmp_path):
+    robot = _write_dataset(tmp_path / "robot", seed=0)
+    handheld = _write_dataset(tmp_path / "handheld", seed=1, command=False)
+    truth = _write_dataset(tmp_path / "truth", seed=1)  # the same frames, command kept
+    out = tmp_path / "out"
+    meta = _relabel(handheld, out, fit_on=robot)
+    assert meta["fit_on"] == str(robot) and meta["source"] == str(handheld)
+    assert meta["scores"]["linear"]["contact"]["r2"] > 0.99  # held-out episodes of the robot data
+    new = pd.read_parquet(out / "data" / "chunk-000" / "file-000.parquet")
+    true = pd.read_parquet(truth / "data" / "chunk-000" / "file-000.parquet")
+    label = np.stack(new[rc.RELABEL_KEY].to_numpy())
+    np.testing.assert_allclose(
+        label[:, :3], np.stack(true["extra.target_cartesian"].to_numpy())[:, :3], atol=2e-5
+    )
+    # declared, with stats shaped like the measured pose's (there is no command column)
+    info = json.loads((out / "meta" / "info.json").read_text())
+    assert info["features"][rc.RELABEL_KEY]["shape"] == [9]
+    episodes = pd.read_parquet(out / "meta" / "episodes" / "chunk-000" / "file-000.parquet")
+    assert f"stats/{rc.RELABEL_KEY}/mean" in episodes.columns
+
+
+def test_the_labelled_dataset_is_scored_against_its_true_contact_force(tmp_path):
+    robot = _write_dataset(tmp_path / "robot", seed=0)
+    handheld = _write_dataset(tmp_path / "handheld", seed=1, command=False, contact_force=True)
+    meta = _relabel(handheld, tmp_path / "out", fit_on=robot, true_force_key="extra.contact_force")
+    vs_truth = meta["scores_vs_true_force"]
+    assert vs_truth["linear"]["contact"]["r2"] > 0.99
+    assert vs_truth["measured"]["contact"]["rmse_n"] > 1.0  # no correction misses the push
+    # free motion is not scored: there the robot's push is its lag, not a contact force
+    assert set(vs_truth["linear"]) == {"contact"}
+
+
+def test_fit_on_needs_the_command_there_and_the_skins_in_both(tmp_path):
+    robot = _write_dataset(tmp_path / "robot", seed=0)
+    no_command = _write_dataset(tmp_path / "no_command", seed=1, command=False)
+    with pytest.raises(KeyError, match="extra.target_cartesian"):
+        _relabel(robot, tmp_path / "out1", fit_on=no_command)
+    with pytest.raises(KeyError, match="extra.tactile.missing"):
+        _relabel(
+            no_command,
+            tmp_path / "out2",
+            fit_on=robot,
+            tactile_keys=("extra.tactile.left", "extra.tactile.missing"),
+        )
+    assert not (tmp_path / "out1").exists() and not (tmp_path / "out2").exists()
 
 
 @pytest.mark.lerobot

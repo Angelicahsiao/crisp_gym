@@ -1958,3 +1958,28 @@ CPU) the predicted command was 0.7 mm from the true one on contact frames
 with no correction; in free motion 0.5, 1.0 and 7.8 mm. On robot data the
 inputs stay the skins and the motion: joint torque would fit better, but a
 handheld device has none.
+
+**Fit on robot data, label other data (`--fit-on`).** The real use: robot
+teleoperation (command known) teaches the model, handheld data (no command) is
+labelled. `--fit-on ROBOT_DATASET --input OTHER_DATASET` fits on the first, on
+all of it after a cross-validated score on its held-out episodes, and labels
+the second from its motion and skins only; the second's own command column, if
+it has one, is never read. In simulation, `--true-force-key extra.contact_force`
+also scores the labels against the true contact force, on contact frames (in
+free motion the robot's push is its lag, which a contact force does not hold).
+RUN_SHEETS sheet 9 does it with demonstrations held by a 2000 N/m "hand".
+
+```bash
+python crisp_gym/scripts/relabel_command.py --fit-on /path/to/datasets/sim_button_k400/lerobot \
+    --input /path/to/datasets/sim_button_hand2000/lerobot \
+    --output /path/to/datasets/sim_button_hand2000_relabelled/lerobot \
+    --stiffness 400 --model linear --true-force-key extra.contact_force
+```
+
+There (cloud session, 2026-12-01), fitted on the 400 N/m robot set: the linear
+model's label was 2.9 mm from what the true contact force asks of the robot
+(R² 0.90), the encoder's 4.5 mm (R² 0.75), no correction's 15.8 mm. The encoder
+is the better one on held-out ROBOT episodes (0.7 against 2.0 mm) but carries
+less over to data held differently; shorter training or keeping the motion out
+of its network (R² 0.88) did not close the gap. Use `--model linear` for data
+that a different holder produced; `best` picks by the robot data's score alone.

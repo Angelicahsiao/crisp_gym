@@ -155,6 +155,8 @@ python relabel_command.py --input datasets/sim_button_k400/lerobot \
 | `--folds` | cross-fitting folds (default 2) |
 | `--tactile-keys`, `--tactile-shape` | the two skin columns and their grid, rows × columns (default the simulation's 12 × 6) |
 | `--epochs`, `--seed` | the encoder's training |
+| `--fit-on` | fit on THIS dataset (command known, e.g. robot teleoperation) and label `--input`, whose command is never read (handheld data). Use `--model linear` there: it carries over better (USAGE §15) |
+| `--true-force-key` | simulation only: also score the labels of `--input` against this true contact force column, on contact frames |
 
 ---
 

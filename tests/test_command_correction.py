@@ -111,16 +111,16 @@ def test_scores_are_given_for_contact_and_free_frames_separately():
     assert s["free"]["r2"] == pytest.approx(1.0)
 
 
-def _simulated_frames(n_episodes, stiffness=400.0):
+def _simulated_frames(n_episodes, stiffness=400.0, seed=0):
     pytest.importorskip("mujoco")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from crisp_gym.sim import button_task as bt
     from crisp_gym.util.rot6d import rot6d_to_mat
 
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
-    parts = {k: [] for k in ("pos", "rot", "cmd", "left", "right", "episode")}
+    parts = {k: [] for k in ("pos", "rot", "cmd", "left", "right", "episode", "force")}
     for i in range(n_episodes):
-        c = bt.run_episode(cfg, bt.sample_params(np.random.default_rng([0, i]))).columns
+        c = bt.run_episode(cfg, bt.sample_params(np.random.default_rng([seed, i]))).columns
         cart = c["observation.state.cartesian"].astype(np.float64)
         parts["pos"].append(cart[:, :3])
         parts["rot"].append(rot6d_to_mat(cart[:, 3:9]))
@@ -128,6 +128,7 @@ def _simulated_frames(n_episodes, stiffness=400.0):
         parts["left"].append(c["extra.tactile.left"].astype(np.float64))
         parts["right"].append(c["extra.tactile.right"].astype(np.float64))
         parts["episode"].append(np.full(len(cart), i))
+        parts["force"].append(c["extra.contact_force"].astype(np.float64))
     return {k: np.concatenate(v) for k, v in parts.items()}
 
 
@@ -165,3 +166,24 @@ def test_the_tactile_encoder_learns_from_the_grids():
     # deterministic for a seed
     again = cc.TactileEncoder(grid_shape=(12, 6), epochs=60, seed=0).fit(inputs, target)
     np.testing.assert_allclose(again.predict(inputs), pred, rtol=1e-4, atol=1e-4)
+
+
+def test_a_model_fitted_on_robot_data_predicts_the_push_of_hand_held_data():
+    # ROADMAP F8: robot demonstrations (400 N/m controller, command known) teach the
+    # model; demonstrations held by a stiffer "hand" (2000 N/m, new episodes) are
+    # labelled. Their own command is the hand's, wrong for the robot, so the check
+    # is against the simulator's true contact force: what the robot must push.
+    robot = _simulated_frames(16, 400.0)
+    hand = _simulated_frames(8, 2000.0, seed=4)
+    target = cc.contact_force(robot["pos"], robot["rot"], robot["cmd"], 400.0)
+    inputs = cc.build_inputs(
+        robot["pos"], robot["rot"], robot["episode"], robot["left"], robot["right"]
+    )
+    model = cc.LinearModel().fit(inputs, target)
+    hand_inputs = cc.build_inputs(
+        hand["pos"], hand["rot"], hand["episode"], hand["left"], hand["right"]
+    )
+    truth = cc.to_tcp(hand["rot"], -hand["force"])  # the push that balances the contact
+    contact = cc.contact_frames(hand["left"], hand["right"])
+    s = cc.score(model.predict(hand_inputs), truth, contact, 400.0)["contact"]
+    assert s["r2"] > 0.85, s

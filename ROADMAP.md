@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 N/m: command label 72 % clicks, measured 0 % (2026-11-29) | the pair at 200 and 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 (F8-lite) REAL in simulation: a DiT on the predicted command clicks 72 %, true command 80 %, measured 0 % (sheet 8, 2026-12-01) | kinematic handheld-like episodes; fit on one dataset, label another; robot data; handheld data | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 (F8-lite) REAL in simulation: a DiT on the predicted command clicks 72 %, true command 80 %, measured 0 % (sheet 8, 2026-12-01) | the hand-held rollout (sheet 9); robot data; handheld data | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -478,9 +478,13 @@ with their command hidden from the model, not yet kinematically moved
 in the motion window. **Rolled out 2026-12-01 (owner, sheet 8):** the DiT on
 the predicted command clicked 72 % of 50 setups, the true-command model 80 %
 (72 % in sheet 7), the measured one 0 %. Still to do for step 1: episodes moved
-kinematically. For steps 2-3, `relabel_command.py` needs a mode that fits on
-one dataset (robot, command known) and labels another (handheld); today it
-fits and labels the same dataset, cross-fitted.
+kinematically. **Built 2026-12-01:** `--fit-on ROBOT_DATASET` fits on one
+dataset and labels another without reading its command, which steps 2-3 need.
+The stand-in for kinematic episodes (owner's choice): the fingertips held by a
+2000 N/m "hand"; fitted on the 400 N/m robot set, the linear model's label is
+2.9 mm from the true push on contact frames (R² 0.90), the encoder's 4.5 mm
+(0.75): use linear for data from another holder. Its policy result:
+`RUN_SHEETS.md` sheet 9.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
