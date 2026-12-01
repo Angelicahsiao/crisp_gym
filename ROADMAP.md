@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 N/m: command label 72 % clicks, measured 0 % (2026-11-29) | the pair at 200 and 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | not started; F1's first answer (F7, 400 N/m) says it is needed | everything | research |
+| F8 | Residual model (relabel handheld data) | step 1 BUILT in simulation: `relabel_command.py`, predicted command 0.7 mm from the true one on contact frames (2026-12-01) | its rollout (sheet 8); robot data; handheld data | GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -466,9 +466,17 @@ task (the fixes are in `button_task.py`, the checks in its tests):
 **For.** Handheld demonstrations have tactile and motion but no command. If F1
 shows the command matters, predict it.
 
-**Not started.** F1 has a first answer in simulation (F7 step 4, 400 N/m):
-the measured label never pushes, so handheld data needs this. Step 1 next, on
-the owner's go.
+**Step 1 built (2026-12-01).** F1's first answer in simulation (F7 step 4,
+400 N/m): the measured label never pushes, so handheld data needs this.
+`crisp_gym/scripts/relabel_command.py` (model in `command_correction.py`) writes
+`extra.command_relabelled` into a copy, cross-fitted by episode; on the
+simulated 400 N/m set it is 0.7 mm from the true command on contact frames
+(small skin encoder; 2.0 mm with ridge on the summed skins; 15.9 mm with no
+correction). Owner's choices: F8-lite first, i.e. the robot-style demonstrations
+with their command hidden from the model, not yet kinematically moved
+"handheld-like" episodes; both models, the held-out score picks; future frames
+in the motion window. Next: train on it and roll it out (`RUN_SHEETS.md`
+sheet 8).
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

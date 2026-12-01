@@ -27,6 +27,10 @@ left as-is; a meta/action_repr.json marks what the column now means.
 REFUSES on FACTR/JIC data (target_cartesian constant per episode) — same guard
 as the online script.
 
+`--source <column>` takes the arm dims from another 9-D pose column instead,
+e.g. extra.command_relabelled, the command PREDICTED by relabel_command.py
+(ROADMAP F8). The marker then names that column.
+
 GPU-PC / preprocessing script: numpy + pandas + pyarrow, crisp-import-free.
 Reuses the stats helpers from migrate_euler_delta_to_rot6d.py (same directory).
 
@@ -89,13 +93,13 @@ def _col_to_2d(series, width: int | None = None) -> np.ndarray:
     return arr
 
 
-def _assert_features(info: dict) -> None:
+def _assert_features(info: dict, source: str = TARGET_KEY) -> None:
     features = info.get("features", {})
-    for key, dims in ((ACTION_KEY, ARM_DIMS + 1), (TARGET_KEY, ARM_DIMS)):
+    for key, dims in ((ACTION_KEY, ARM_DIMS + 1), (source, ARM_DIMS)):
         if key not in features:
             raise KeyError(
                 f"dataset has no '{key}' feature; need both '{ACTION_KEY}' and "
-                f"'{TARGET_KEY}'. present: {sorted(features)}"
+                f"'{source}'. present: {sorted(features)}"
             )
         d = int(np.prod(features[key]["shape"]))
         if d != dims:
@@ -105,12 +109,12 @@ def _assert_features(info: dict) -> None:
             )
 
 
-def _assert_target_varies(src: Path, atol: float) -> None:
+def _assert_target_varies(src: Path, atol: float, source: str = TARGET_KEY) -> None:
     """Refuse the FACTR/JIC dead-column case — target constant within episodes."""
     max_spread = 0.0
     for pf in data_parquet_files(src):
-        df = pd.read_parquet(pf, columns=[TARGET_KEY, "episode_index"])
-        tc = _col_to_2d(df[TARGET_KEY])
+        df = pd.read_parquet(pf, columns=[source, "episode_index"])
+        tc = _col_to_2d(df[source])
         ep = df["episode_index"].to_numpy()
         for e in np.unique(ep):
             seg = tc[ep == e]
@@ -118,14 +122,14 @@ def _assert_target_varies(src: Path, atol: float) -> None:
                 max_spread = max(max_spread, float(np.ptp(seg, axis=0).max()))
     if max_spread <= atol:
         raise ValueError(
-            f"'{TARGET_KEY}' is CONSTANT within every episode (max per-episode "
+            f"'{source}' is CONSTANT within every episode (max per-episode "
             f"spread {max_spread:.2e} <= {atol:.0e}). This is the FACTR/JIC "
             "signature: robot._target_pose is only written by Cartesian control, "
             "so on joint-driven data it is the post-home pose frozen per episode. "
             "Nothing to swap. Use a Cartesian-driven dataset, or train the "
             "recorded action with train_absolute_next_pose.py."
         )
-    logger.info("%s varies (max per-episode spread %.3g) — OK.", TARGET_KEY, max_spread)
+    logger.info("%s varies (max per-episode spread %.3g) — OK.", source, max_spread)
 
 
 def run(args) -> int:
@@ -136,8 +140,9 @@ def run(args) -> int:
         return 2
 
     info = load_info(src)
-    _assert_features(info)
-    _assert_target_varies(src, args.atol)
+    source = getattr(args, "source", TARGET_KEY)
+    _assert_features(info, source)
+    _assert_target_varies(src, args.atol, source)
 
     if args.dry_run:
         logger.info("--dry-run: features OK, target varies. No data written.")
@@ -154,7 +159,7 @@ def run(args) -> int:
     for pf in data_parquet_files(out):
         df = pd.read_parquet(pf).reset_index(drop=True)
         act = _col_to_2d(df[ACTION_KEY], ARM_DIMS + 1)
-        tc = _col_to_2d(df[TARGET_KEY], ARM_DIMS)
+        tc = _col_to_2d(df[source], ARM_DIMS)
         new_act = swap_arm(act, tc)
         df[ACTION_KEY] = list(new_act)
         df.to_parquet(pf, index=False)
@@ -177,12 +182,13 @@ def run(args) -> int:
         json.dumps(
             {
                 "action": {
-                    "source": TARGET_KEY,
+                    "source": source,
                     "pose_repr": "absolute",
                     "layout": "[x, y, z, rot6d(6), gripper]",
-                    "note": "ARM dims (0-8) are extra.target_cartesian (pose COMMANDED to "
-                    "the CIC); gripper (dim 9) is the recorded next_tcp_pose "
-                    "gripper. Same-frame swap. Observations unchanged.",
+                    "note": f"ARM dims (0-8) are {source} (the pose COMMANDED to "
+                    "the CIC, or its prediction for extra.command_relabelled); "
+                    "gripper (dim 9) is the recorded next_tcp_pose gripper. "
+                    "Same-frame swap. Observations unchanged.",
                 },
                 "derived_from": str(src),
             },
@@ -203,6 +209,12 @@ def main():
     )
     p.add_argument("--input", required=True, help="Source dataset root (has data/ and meta/).")
     p.add_argument("--output", required=True, help="Destination dataset root (must not exist).")
+    p.add_argument(
+        "--source",
+        default=TARGET_KEY,
+        help="9-D pose column whose values become the action's arm dims "
+        "(default extra.target_cartesian; extra.command_relabelled for a relabelled copy).",
+    )
     p.add_argument(
         "--atol",
         type=float,

@@ -11,7 +11,7 @@ Not covered, on purpose:
     train_action_from_target_cartesian) and check_relative_pose: they have no
     argument parser of their own and hand `--help` on to lerobot;
   * check_available_policies: it takes no arguments;
-  * memory_dataset: a module lerobot_relative_pose imports, not a script.
+  * memory_dataset, command_correction: modules other scripts import, not scripts.
 """
 
 import subprocess
@@ -37,6 +37,7 @@ ROS_FREE = [
     SCRIPTS / "viz_encoder_attention.py",
     SCRIPTS / "groot_preflight.py",
     SCRIPTS / "deploy_preflight.py",
+    SCRIPTS / "relabel_command.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),
@@ -86,8 +87,9 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "train_action_from_target_cartesian.py",
         "check_relative_pose.py",
         "check_available_policies.py",
-        # a module the trainer imports, with no command line
+        # modules other scripts import, with no command line
         "memory_dataset.py",
+        "command_correction.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

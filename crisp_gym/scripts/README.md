@@ -132,6 +132,29 @@ python swap_action_offline.py \
 | `--input` / `--output` | source dataset root / destination (must not exist) |
 | `--atol` | per-episode spread below which `target_cartesian` is "constant" → refuse (default 1e-4) |
 | `--dry-run` | validate + variance-check only, write nothing |
+| `--source` | the 9-D pose column to put into `action` (default `extra.target_cartesian`; `extra.command_relabelled` for a copy made by `relabel_command.py`) |
+
+### `relabel_command.py` — a predicted command column (ROADMAP F8)
+
+Writes a **copy** with `extra.command_relabelled`: the command predicted from
+the measured motion and both skins by a correction model fitted, cross-fitted,
+on the dataset's own known command (`command_correction.py` beside it).
+`action` is untouched; `meta/command_relabel.json` records the model and its
+held-out scores. Then `swap_action_offline.py --source extra.command_relabelled`.
+USAGE §15, RUN_SHEETS sheet 8.
+
+```bash
+python relabel_command.py --input datasets/sim_button_k400/lerobot \
+    --output datasets/sim_button_k400_relabelled/lerobot --stiffness 400
+```
+
+| flag | meaning |
+|---|---|
+| `--stiffness` | the controller stiffness the data was recorded with, N/m (turns the gap into force and back) |
+| `--model` | `linear`, `encoder` (torch) or `best` (default: both, the lower contact-frame error writes the label) |
+| `--folds` | cross-fitting folds (default 2) |
+| `--tactile-keys`, `--tactile-shape` | the two skin columns and their grid, rows × columns (default the simulation's 12 × 6) |
+| `--epochs`, `--seed` | the encoder's training |
 
 ---
 

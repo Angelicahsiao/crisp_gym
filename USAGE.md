@@ -1924,3 +1924,37 @@ Not modelled: rotation, a soft skin, sensor noise, the arm's own friction, the
 real stack's timing, and a camera. Compare variants with it (measured against
 command label, stiffness against stiffness); do not carry its numbers to the
 robot.
+
+**Predict the command for handheld-style data (ROADMAP F8).** Handheld data
+records only the measured pose, and a policy trained on it does not push
+(HANDOFF §7). `relabel_command.py` fits a correction model on a dataset whose
+command is known: the contact force K × (command − measured), in the TCP frame,
+from the measured motion around each frame (2 frames back, 4 ahead: it is
+offline) and the two skins. It writes a COPY with the new column
+`extra.command_relabelled` = measured + predicted force / K, with the measured
+rotation. The fit is cross-fitted: half the episodes are labelled by a model
+fitted on the other half, so no label comes from a model that saw its own
+command. `--model best` (default) fits a ridge regression on the summed skins
+and a small convolutional encoder of the 12 × 6 grids (torch, CPU), and writes
+the one with the lower error on contact frames. `meta/command_relabel.json`
+holds both models' held-out scores and the error of no correction.
+`swap_action_offline.py --source extra.command_relabelled` then makes the
+training copy (stamped `command`, column `extra.command_relabelled`).
+RUN_SHEETS sheet 8 has the whole run.
+
+```bash
+python crisp_gym/scripts/relabel_command.py --input /path/to/datasets/sim_button_k400/lerobot \
+    --output /path/to/datasets/sim_button_k400_relabelled/lerobot --stiffness 400
+```
+
+```bash
+python crisp_gym/scripts/swap_action_offline.py --input /path/to/datasets/sim_button_k400_relabelled/lerobot \
+    --output /path/to/datasets/sim_button_k400_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+On the simulated 400 N/m set (200 demonstrations, a cloud session, 20 s on a
+CPU) the predicted command was 0.7 mm from the true one on contact frames
+(encoder, R² 0.99), 2.0 mm with the linear model (R² 0.96), against 15.9 mm
+with no correction; in free motion 0.5, 1.0 and 7.8 mm. On robot data the
+inputs stay the skins and the motion: joint torque would fit better, but a
+handheld device has none.

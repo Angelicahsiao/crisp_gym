@@ -99,6 +99,23 @@ def test_features_guard_accepts_valid():
     )
 
 
+def test_features_guard_checks_the_chosen_source_column():
+    # --source extra.command_relabelled (relabel_command.py's column, ROADMAP F8)
+    m = _load()
+    source = "extra.command_relabelled"
+    try:
+        m._assert_features(
+            {"features": {"action": {"shape": [10]}, "extra.target_cartesian": {"shape": [9]}}},
+            source=source,
+        )
+        raise AssertionError("missing source column not rejected")
+    except KeyError as e:
+        assert source in str(e)
+    m._assert_features(
+        {"features": {"action": {"shape": [10]}, source: {"shape": [9]}}}, source=source
+    )
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
