@@ -842,4 +842,20 @@ correction does its job here.
 **Paste back:** the table of step 2, the two lines of step 5, and the table of
 step 6.
 
-**Result:** not run yet.
+**Result (2026-12-01, owner).** Open loop against the held-out demonstrations'
+TRUE command: err/move 0.48 PARTIAL (the true-command model: 0.41). Rollouts,
+50 setups of seed 2:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 2.63 s | 1.03 | 14.9 N | 0 |
+| measured, 3e-4 | 0 % | 0 % | – | – | 1.3 N | 0 |
+| true command, 3e-4 | 80 % | 78 % | 2.77 s | 1.29 | 14.9 N | 0 |
+| **predicted command, 3e-4** | **72 %** | **72 %** | 2.53 s | 1.34 | 14.6 N | 0 |
+
+The true-command checkpoint is sheet 7's: it clicked 72 % there and 80 % here,
+the rollouts' sampling spread (about ±6 points at 50 rollouts). The predicted
+label is within it, and far from the measured label's 0 %. The relabel table of
+step 2 was not pasted; the cloud session's (same 200 demonstrations): 0.7 mm
+from the true command on contact frames (encoder), 2.0 mm (linear), 15.9 mm (no
+correction). HANDOFF §7.

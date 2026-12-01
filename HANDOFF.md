@@ -1199,6 +1199,19 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **A policy trained on the PREDICTED command presses like one trained on the
+  true command (2026-12-01, owner, RUN_SHEETS sheet 8).** At 400 N/m, the DiT
+  trained on `extra.command_relabelled` (predicted from the measured motion and
+  the skins, cross-fitted, never from the command) clicked 72 % of 50 new
+  setups; the true-command model 80 % in the same run (72 % in sheet 7: the
+  spread of 50 rollouts is about ±6 points); the measured-pose model 0 %. Open
+  loop against the held-out true command: 0.48 against 0.41. So, in
+  simulation, the push a measured label lacks is recoverable from tactile +
+  motion, which is ROADMAP F8's premise for handheld data. Not yet shown: on
+  episodes moved kinematically (as a hand does, F8 step 1's second half), at
+  other stiffnesses, and on robot data (step 2). Both command-label models
+  still push ~1.3x what a button needs and miss the hardest ones (no force
+  input).
 - **The command can be predicted from motion and tactile, in simulation
   (2026-12-01, cloud session, `relabel_command.py`).** On the 200
   demonstrations at 400 N/m, cross-fitted by episode, the predicted command is
