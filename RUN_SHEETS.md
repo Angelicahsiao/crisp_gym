@@ -859,3 +859,128 @@ label is within it, and far from the measured label's 0 %. The relabel table of
 step 2 was not pasted; the cloud session's (same 200 demonstrations): 0.7 mm
 from the true command on contact frames (encoder), 2.0 mm (linear), 15.9 mm (no
 correction). HANDOFF §7.
+
+---
+
+## Sheet 9 · Hand-held demonstrations, labelled by a model taught on robot data (ROADMAP F8, step 1)
+
+**Why.** Sheet 8 predicted the command for the same robot demonstrations it was
+fitted on (cross-fitted). Real handheld data differs: a hand, not the robot's
+controller, holds the fingertips, and nothing records the robot command. This
+sheet makes that case in simulation. 200 new demonstrations (seed 4) with the
+fingertips held by a stiff "hand", 2000 N/m instead of the robot's 400 N/m (a
+truly rigid hand cannot press a rigid panel in a physics engine; owner's choice,
+2026-12-01). Their recorded "command" is the hand's, wrong for the robot, and is
+never read. The correction model is fitted on the ROBOT data (`sim_button_k400`)
+and labels the hand-held data from its motion and skins. Then two DiTs are
+trained on the hand-held data, one on its measured pose and one on the predicted
+command, and rolled out on the ROBOT's 400 N/m controller beside sheet 7's
+true-command model.
+
+In a cloud session on the same seeds: the linear model's label was 2.9 mm from
+what the true contact force asks of the robot (R² 0.90, contact frames); the
+small encoder's 4.5 mm (R² 0.75), although it is the better one on held-out
+robot episodes. A sum of the taxels plus the motion transfers best to data held
+differently, so this sheet uses `--model linear`.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The hand-held demonstrations (a few minutes).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/sim/button_dataset.py --root /workspace/datasets/sim_button_hand2000/lerobot --stiffness 2000 --episodes 200 --seed 4
+```
+
+**Works:** `Done: 200 episodes, ... frames, 0 skipped without a click, at 2000 N/m`
+(14,631 frames in the cloud session).
+
+3. Label them with the model fitted on the robot data.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --fit-on /workspace/datasets/sim_button_k400/lerobot --input /workspace/datasets/sim_button_hand2000/lerobot --output /workspace/datasets/sim_button_hand2000_relabelled/lerobot --stiffness 400 --model linear --true-force-key extra.contact_force
+```
+
+**Works:** two tables close to the cloud session's:
+
+```
+held-out episodes of .../sim_button_k400/lerobot (against its command):
+                          contact frames               free motion
+                          RMSE N   label mm   R2      RMSE N   label mm   R2
+measured (no correction)    6.37       15.9   -1.82      3.11        7.8   -0.01
+linear                      0.79        2.0    0.96      0.41        1.0    0.98
+.../sim_button_hand2000/lerobot, labelled, against its true contact force (extra.contact_force; contact frames only):
+                          contact frames               free motion
+                          RMSE N   label mm   R2      RMSE N   label mm   R2
+measured (no correction)    6.34       15.8   -2.06         -          -       -
+linear                      1.16        2.9    0.90         -          -       -
+-> extra.command_relabelled written from the linear model
+```
+
+4. The training copy of the labelled data.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/sim_button_hand2000_relabelled/lerobot --output /workspace/datasets/sim_button_hand2000_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+5. Train both models, one after the other, in the background (about 1.5 h in
+   all): the hand-held measured pose as recorded, then the predicted command.
+
+```bash
+cd /workspace/team/anglica && nohup sh -c 'SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_hand2000/lerobot DATASET_NAME=sim_button_hand2000 OUT=/workspace/team/anglica/outputs/train/sim_dit_hand2000_measured_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4; SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_hand2000_relabelled_cmd/lerobot DATASET_NAME=sim_button_hand2000_relabelled_cmd OUT=/workspace/team/anglica/outputs/train/sim_dit_hand2000_relabelled_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4' > /dev/null 2>&1 &
+```
+
+To follow them (the second log appears when the first run ends):
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_hand2000_measured_lr3e-4.log
+```
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_hand2000_relabelled_lr3e-4.log
+```
+
+**Works:** each ends with `==> Finished.` The hand-held set has fewer frames,
+so the 200-epoch checkpoint is near step 9145, not 12570; step 6 reads it
+from each log.
+
+6. Print the open-loop and rollout commands with each run's 200-epoch
+   checkpoint.
+
+```bash
+cd /workspace/team/anglica && python -c "
+import glob, re
+def ckpt(run):
+    out = '/workspace/team/anglica/outputs/train/' + run
+    step = int(re.findall(r'target checkpoint at step (\d+)', open(out + '/train.log').read())[0])
+    return [d for d in glob.glob(out + '/checkpoints/*') if d.split('/')[-1].isdigit() and int(d.split('/')[-1]) == step][0] + '/pretrained_model'
+m, r = ckpt('sim_dit_hand2000_measured_lr3e-4'), ckpt('sim_dit_hand2000_relabelled_lr3e-4')
+c = '/workspace/team/anglica/outputs/train/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model'
+print('python crisp_gym/crisp_gym/scripts/check_policy_openloop.py --path ' + r + ' --repo-id sim_button_k400_heldout_cmd --root /workspace/datasets/sim_button_k400_heldout_cmd/lerobot --episodes 0 1 2 3 4 2>&1 | grep -E \"re-observe after|verdict:\"')
+print('HF_HOME=/workspace/team/anglica/.home/.cache/huggingface python crisp_gym/crisp_gym/sim/button_rollout.py --stiffness 400 --checkpoint ' + m + ' --checkpoint ' + r + ' --checkpoint ' + c + ' --out /workspace/team/anglica/outputs/sim_rollouts_hand2000.json')
+"
+```
+
+**Works:** two lines; run each from `/workspace/team/anglica`.
+
+7. The first printed line: the predicted-command model against the held-out
+   ROBOT demonstrations' true command (sheet 7's true-command model: 0.41).
+
+8. The second: the rollouts on the robot's 400 N/m controller. `--stiffness 400`
+   is deliberate: the two hand-held checkpoints were trained on a 2000 N/m
+   dataset, so each gets a `WARNING: ... was trained at 2000 N/m, not 400`.
+   That is the experiment, not a mistake.
+
+**Works:** a table with the demonstrator and three models. If the predicted
+command, made from hand-held data the robot never produced, clicks close to the
+true command (72–80 % in sheets 7 and 8) while the hand-held measured pose stays
+near 0 %, the relabelling carries over to data held by something other than
+the robot.
+
+**Paste back:** the tables of step 3, the two lines of step 7, and the table
+of step 8.
+
+**Result:** not run yet.
