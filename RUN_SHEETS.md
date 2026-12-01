@@ -752,3 +752,94 @@ moves. The command model is on the cap in all 10 with 10.7–13.2 N and clicks
 9. By how hard the button is, in the 50 rollouts: 5–8 N 20 of 20 clicked,
 8–11 N 11 of 12, 11–13 N 4 of 11, 13–15 N 1 of 7. The command model pushes
 about 9–14 N whatever the button needs: it has no force input. HANDOFF §7.
+
+---
+
+## Sheet 8 · A command label for handheld-style data, in simulation (ROADMAP F8, step 1)
+
+**Why.** Sheet 7: at 400 N/m the model trained on the measured pose (what
+handheld data has) never clicks; the one trained on the true command clicks
+72 %. Handheld data has no command, so it has to be predicted. This sheet
+predicts it for the same 200 demonstrations, from what a handheld device also
+records (the measured motion and both skins), WITHOUT looking at their true
+command: each half of the episodes is labelled by a model fitted on the other
+half. Then it trains the same DiT on that label and rolls it out beside the two
+models of sheet 7. If the predicted label clicks about as often as the true
+command, the correction works in simulation. In a cloud session on the same 200
+demonstrations, the predicted label was 0.7 mm from the true command on contact
+frames (small tactile encoder; 2.0 mm with the linear model, 15.9 mm with no
+correction).
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The predicted label: a copy of the dataset with the new column
+   `extra.command_relabelled` (the original is not changed). Under a minute.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --input /workspace/datasets/sim_button_k400/lerobot --output /workspace/datasets/sim_button_k400_relabelled/lerobot --stiffness 400
+```
+
+**Works:** a table close to the cloud session's:
+
+```
+                          contact frames               free motion
+                          RMSE N   label mm   R2      RMSE N   label mm   R2
+measured (no correction)    6.37       15.9   -1.82      3.11        7.8   -0.01
+linear                      0.79        2.0    0.96      0.41        1.0    0.98
+encoder                     0.28        0.7    0.99      0.18        0.5    1.00
+-> extra.command_relabelled written from the encoder model
+```
+
+`label mm` is how far the predicted command is from the true one. The encoder
+trains on your GPU PC's torch, so its row may differ in the second decimal.
+
+3. The training copy: its action becomes the predicted command.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/sim_button_k400_relabelled/lerobot --output /workspace/datasets/sim_button_k400_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+**Works:** `Done: 20111 frames, 200 episodes.`
+
+4. Train it with sheet 7's settings, in the background (about 50 min).
+
+```bash
+cd /workspace/team/anglica && nohup env SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_k400_relabelled_cmd/lerobot DATASET_NAME=sim_button_k400_relabelled_cmd OUT=/workspace/team/anglica/outputs/train/sim_dit_k400_relabelled_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4 > /dev/null 2>&1 &
+```
+
+To follow it (Ctrl-C stops only the watching):
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_k400_relabelled_lr3e-4.log
+```
+
+**Works:** the log ends with `==> Finished.` and moves to
+`outputs/train/sim_dit_k400_relabelled_lr3e-4/train.log`.
+
+5. The open-loop check against the held-out demonstrations' TRUE command, the
+   same yardstick as sheet 7's command model (0.41 held-out).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/check_policy_openloop.py --path outputs/train/sim_dit_k400_relabelled_lr3e-4/checkpoints/012570/pretrained_model --repo-id sim_button_k400_heldout_cmd --root /workspace/datasets/sim_button_k400_heldout_cmd/lerobot --episodes 0 1 2 3 4 2>&1 | grep "re-observe after\|verdict:"
+```
+
+6. The rollouts of the three models: measured, true command, predicted command.
+
+```bash
+cd /workspace/team/anglica && HF_HOME=/workspace/team/anglica/.home/.cache/huggingface python crisp_gym/crisp_gym/sim/button_rollout.py --checkpoint /workspace/team/anglica/outputs/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model --checkpoint /workspace/team/anglica/outputs/train/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model --checkpoint /workspace/team/anglica/outputs/train/sim_dit_k400_relabelled_lr3e-4/checkpoints/012570/pretrained_model --out /workspace/team/anglica/outputs/sim_rollouts_k400_relabelled.json
+```
+
+**Works:** the third checkpoint's line reads `arm action = {'kind': 'command',
+'column': 'extra.command_relabelled', ...}`, then the table with four rows. The
+first two models are sampled anew, so expect about 0 % and 72 % again, not
+exactly. If the predicted label is close to the true command's row, the
+correction does its job here.
+
+**Paste back:** the table of step 2, the two lines of step 5, and the table of
+step 6.
+
+**Result:** not run yet.
