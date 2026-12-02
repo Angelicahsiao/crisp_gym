@@ -719,6 +719,21 @@ safety box clips it as well. A wrong match is possible (occlusion, plain
 surfaces) — read the points, not only the numbers, and keep the emergency stop
 at hand. The window needs a display on the robot PC (OpenCV).
 
+**Without a window** (over ssh, in a container without a display): `run --terminal`,
+`deploy_policy_align.py --align-terminal`, or `ALIGN_TERMINAL=1` in the environment.
+The same keys are typed in the terminal, without Enter (they are not echoed), and
+every second a line says the error per point and where the points must move in the
+image; after a jog key it also says what that key did, so the key-to-image mapping
+is learned on the spot:
+
+```
+[align] error 23 px (button_a 20, button_b 22, frame_a 27) | points must move: right 18 px, down 5 px, size x1.12 (closer), turn 3.0 deg clockwise | after 'a': points moved right 9 px, error 31 -> 23 px
+```
+
+With `--log-dir` the view is still written to `view.mp4` for a look afterwards. In
+`deploy_policy_align.py` the recording manager's own key reader is paused while
+aligning, so a jog key (`r`) is not also taken as a recording command.
+
 ## Point-track labels
 
 ### `click_track_points.py` (GPU PC, where the dataset is)

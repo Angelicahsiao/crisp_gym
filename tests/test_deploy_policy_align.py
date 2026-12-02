@@ -43,7 +43,16 @@ def test_the_aligned_copy_has_every_option_and_the_alignment_ones():
     original, aligned = options(ORIGINAL.read_text()), options(ALIGNED.read_text())
     assert original <= aligned
     assert {"--align-target", "--align-robotrack-repo", "--align-log-dir",
-            "--align-record-repo-id"} <= aligned - original
+            "--align-record-repo-id", "--align-terminal"} <= aligned - original
+
+
+def test_the_recording_managers_key_reader_is_paused_while_aligning():
+    # With --align-terminal both read the terminal; r jogs the arm but would also
+    # pause the recording. The alignment must run between pause and resume.
+    text = ALIGNED.read_text()
+    pause, run, resume = (text.index('"_pause_stdin"'), text.index("aligner.run("),
+                          text.index('"_resume_stdin"'))
+    assert pause < run < resume
 
 
 def test_deploy_policy_itself_has_no_alignment():

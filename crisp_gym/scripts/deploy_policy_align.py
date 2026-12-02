@@ -247,6 +247,9 @@ def main():
                         help="--align-target: also record each alignment as a LeRobot episode in "
                         "this dataset (separate from --repo-id; only alignments confirmed with "
                         "Enter are saved)")
+    parser.add_argument("--align-terminal", action="store_true",
+                        help="--align-target without a window (e.g. over ssh): the alignment reads "
+                        "its keys from this terminal and prints where the points must move")
 
     args = parser.parse_args()
     logger = logging.getLogger(__name__)
@@ -450,6 +453,7 @@ def main():
                 make_pose=lambda p, r: Pose(position=np.asarray(p, float), orientation=r),
                 log_dir=args.align_log_dir,
                 recorder=align_recorder,
+                terminal=args.align_terminal,
             )
             logger.info(
                 "Alignment before every episode: jog in the window, Enter starts the episode."
@@ -459,7 +463,14 @@ def main():
             """Hook function to be called when starting a new episode."""
             if aligner is not None:
                 label = f"episode_{recording_manager.episode_count:04d}"
-                if aligner.run(env, mode="deploy", label=label) == "quit":
+                # The recording manager may read keys from the terminal too; pause it so
+                # an alignment key (r jogs!) is not also taken as a recording command.
+                getattr(recording_manager, "_pause_stdin", lambda: None)()
+                try:
+                    outcome = aligner.run(env, mode="deploy", label=label)
+                finally:
+                    getattr(recording_manager, "_resume_stdin", lambda: None)()
+                if outcome == "quit":
                     logger.warning("Alignment left with q/Esc: the episode starts from here.")
             env.reset()
             active["policy"].reset()

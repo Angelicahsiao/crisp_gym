@@ -342,6 +342,99 @@ def test_a_missing_camera_is_named():
         s.run(env)
 
 
+# ── --terminal: no window ─────────────────────────────────────────────────────
+
+
+def test_terminal_keys_are_decoded():
+    assert al.decode_key(b"w") == al.decode_key(b"W") == "w"
+    assert al.decode_key(b"\r") == al.decode_key(b"\n") == "enter"
+    assert al.decode_key(b"\x1b") == "esc"
+    assert al.decode_key(b"\x1b[A") is None  # an arrow key neither quits nor jogs
+    assert al.decode_key(b"") is None
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "openpty"), reason="needs a pseudo-terminal")
+def test_terminal_keys_come_one_by_one_and_the_terminal_is_restored():
+    import os
+    import termios
+
+    master, slave = os.openpty()
+    try:
+        before = termios.tcgetattr(slave)
+        keys = al.TerminalKeys(tick_ms=20, fd=slave)
+        keys.open()
+        assert not termios.tcgetattr(slave)[3] & termios.ICANON  # no Enter needed
+        assert not termios.tcgetattr(slave)[3] & termios.ECHO  # keys are not echoed
+        assert keys.read() is None  # nothing typed: one tick, then None
+        os.write(master, b"d")
+        assert keys.read() == "d"
+        os.write(master, b"\x1b[A")
+        assert keys.read() is None
+        os.write(master, b"\x1b")
+        assert keys.read() == "esc"
+        os.write(master, b"\r")
+        assert keys.read() == "enter"
+        keys.close()
+        assert termios.tcgetattr(slave) == before
+        keys.close()  # twice is harmless
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_terminal_mode_needs_a_terminal(monkeypatch):
+    r, w = __import__("os").pipe()
+    try:
+        keys = al.TerminalKeys(fd=r)
+        with pytest.raises(SystemExit, match="stdin is not a terminal"):
+            keys.open()
+    finally:
+        __import__("os").close(r)
+        __import__("os").close(w)
+
+
+def test_align_terminal_env_variable(monkeypatch):
+    kw = dict(camera_key="observation.images.oakw_cam", make_pose=lambda p, r: None)
+    monkeypatch.delenv("ALIGN_TERMINAL", raising=False)
+    assert not al.AlignSession(_target(), None, **kw).terminal
+    monkeypatch.setenv("ALIGN_TERMINAL", "1")
+    assert al.AlignSession(_target(), None, **kw).terminal
+    monkeypatch.setenv("ALIGN_TERMINAL", "0")
+    assert not al.AlignSession(_target(), None, **kw).terminal
+
+
+@needs_cv2
+def test_terminal_mode_says_where_the_points_must_move_and_what_a_key_did(monkeypatch):
+    monkeypatch.delenv("ALIGN_TERMINAL", raising=False)
+    env = FakeEnv(_target().image)
+    lines, views = [], []
+    keys = iter([None] * 15 + ["d"] + [None] * 25 + ["q"])
+
+    def read_key():
+        time.sleep(0.02)  # let the tracker thread run between ticks
+        return next(keys)
+
+    def track(frames, q, qf):
+        # The points follow the arm: 10 camera px right of the target at the start,
+        # and 2400 camera px per metre of world y (d = TCP +y = world -y moves them
+        # left). The tracker works at 384x512, the camera is 480x640: x 1.25.
+        q = np.asarray(q, np.float32)
+        dx = (10.0 + 2400.0 * float(env.robot.pose.position[1])) / 1.25
+        return np.stack([q, q + np.float32([dx, 0.0])]), np.full((2, len(q)), 0.9, np.float32)
+
+    s = al.AlignSession(_target(), track, camera_key="observation.images.oakw_cam",
+                        make_pose=lambda p, r: types.SimpleNamespace(position=np.asarray(p, float), orientation=r),
+                        jog_kwargs={"min_interval": 0.0, "preset": 2}, show=views.append, read_key=read_key,
+                        terminal=True, say=lines.append, print_every=0.0)
+    assert s.run(env, mode="standalone") == "quit"
+    text = "\n".join(lines)
+    assert "terminal mode" in text and "Enter = log pose, q = quit" in text
+    assert "error 10 px (button_a 10, button_b 10, door_a 10) | points must move: left 10 px" in text
+    assert "after 'd': points moved left 12 px, error 10 -> 2 px" in text
+    assert views == []  # no window, and no view drawn without a log
+    np.testing.assert_allclose(env.robot.targets[-1].position, [0.44, -0.005, 0.43], atol=1e-9)
+
+
 # ── recording: the analysis log ───────────────────────────────────────────────
 
 

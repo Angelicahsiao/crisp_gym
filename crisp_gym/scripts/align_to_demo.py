@@ -36,6 +36,14 @@ impedance controller's target one step in the gripper's own (TCP) frame.
         episode from the aligned pose instead, use deploy_policy_align.py
         (deploy_policy.py homes before every episode, undoing an alignment).
 
+        --terminal (or ALIGN_TERMINAL=1): no window, for a session over ssh.
+        The keys are read from the terminal (no Enter needed) and every
+        second it prints the error per point and where the points must move
+        in the image; after a jog key also how that key moved the points
+        (e.g. "after 'd': points moved left 12 px"), so you learn which key
+        moves them which way. With --log-dir the view is still saved as
+        view.mp4.
+
 RECORDING (both optional, also in deploy_policy_align.py as --align-log-dir and
 --align-record-repo-id)
     --log-dir DIR          an analysis log per session, DIR/<time>[_episode_N]/:
@@ -51,7 +59,7 @@ RECORDING (both optional, also in deploy_policy_align.py as --align-log-dir and
                            homing) and is kept only when Enter confirms it;
                            quitting or homing drops it. The log keeps everything.
 
-KEYS (in the window)
+KEYS (in the window, or in the terminal with --terminal)
     w / s   forward / back   along TCP +z / -z (the approach axis)
     a / d   along TCP -y / +y
     r / f   along TCP +x / -x
@@ -77,6 +85,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import select
 import sys
 import threading
 import time
@@ -332,6 +342,12 @@ class TrackerWorker(threading.Thread):
         with self._cond:
             self._frame, self._seq = frame_rgb, self._seq + 1
             self._cond.notify()
+
+    @property
+    def submitted(self) -> int:
+        """The number of the newest submitted frame (a result's ``seq`` is its frame's)."""
+        with self._cond:
+            return self._seq
 
     def latest(self):
         with self._cond:
@@ -600,6 +616,99 @@ class AlignEpisodeRecorder:
             self._close()
 
 
+# ── the terminal (--terminal: no window) ──────────────────────────────────────
+
+
+def decode_key(data: bytes) -> str | None:
+    """One read from the terminal -> the key name the session uses.
+
+    Enter -> "enter"; a lone Esc -> "esc"; an escape SEQUENCE (arrow and
+    function keys start with Esc too) -> None, so it never quits or jogs.
+    """
+    if not data:
+        return None
+    if data[:1] == b"\x1b":
+        return "esc" if len(data) == 1 else None
+    ch = data[:1].decode("latin-1")
+    return "enter" if ch in ("\r", "\n") else ch.lower()
+
+
+class TerminalKeys:
+    """Single key presses from the terminal, no Enter needed (cbreak mode).
+
+    ``open`` switches the terminal to cbreak (keys arrive one by one, not
+    echoed; Ctrl-C still interrupts), ``close`` drops keys typed after the
+    session and restores the terminal as it was.
+    """
+
+    def __init__(self, tick_ms: int = 30, fd: int | None = None):
+        self.tick = max(int(tick_ms), 1) / 1000.0
+        self.fd = sys.stdin.fileno() if fd is None else int(fd)
+        self._saved = None
+
+    def open(self) -> None:
+        import termios
+        import tty
+
+        if not os.isatty(self.fd):
+            raise SystemExit("--terminal reads the keys from the terminal, but stdin is not a terminal")
+        self._saved = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+
+    def close(self) -> None:
+        if self._saved is None:
+            return
+        import termios
+
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
+        self._saved = None
+
+    def read(self) -> str | None:
+        """The next key, or None after one tick without a key."""
+        if not select.select([self.fd], [], [], self.tick)[0]:
+            return None
+        data = os.read(self.fd, 1)
+        if data == b"\x1b":  # a lone Esc, or the start of an arrow / function key?
+            while select.select([self.fd], [], [], 0.03)[0]:
+                more = os.read(self.fd, 16)
+                if not more:
+                    break
+                data += more
+        return decode_key(data)
+
+
+def points_moved(xy0, vis0, xy1, vis1):
+    """Mean image motion (dx, dy) of the points seen in both results, or None."""
+    if xy0 is None or xy1 is None:
+        return None
+    both = np.asarray(vis0, bool) & np.asarray(vis1, bool)
+    if not both.any():
+        return None
+    return np.mean(np.asarray(xy1, float)[both] - np.asarray(xy0, float)[both], axis=0)
+
+
+def describe(result: dict, summary: dict | None, target: AlignTarget, since: dict | None = None) -> str:
+    """One terminal line: the error per point, where the points must move, and what the last key did."""
+    if result.get("error"):
+        return f"tracker error: {result['error']}"
+    if summary is None or summary["seen"] == 0:
+        return "no point found in both images: is the object in view?"
+    errs = ", ".join(f"{name} {e:.0f}" for name, e in zip(target.points, summary["errors"]) if np.isfinite(e))
+    text = f"error {summary['mean']:.0f} px ({errs}) | {guidance(summary)}"
+    if since is not None and result["seq"] > since["seq"]:
+        moved = points_moved(since["xy"], since["visible"], result["xy"], result["visible"])
+        if moved is not None:
+            dx, dy = moved
+            parts = ([f"{'right' if dx > 0 else 'left'} {abs(dx):.0f} px"] if abs(dx) >= 0.5 else []) + \
+                    ([f"{'down' if dy > 0 else 'up'} {abs(dy):.0f} px"] if abs(dy) >= 0.5 else [])
+            text += f" | after '{since['key']}': " + (
+                "points moved " + ", ".join(parts) if parts else "points did not move (yet)")
+            if np.isfinite(since["mean"]):
+                text += f", error {since['mean']:.0f} -> {summary['mean']:.0f} px"
+    return text
+
+
 # ── the session ───────────────────────────────────────────────────────────────
 
 
@@ -619,17 +728,27 @@ class AlignSession:
     episode runs from the session start (and from each Enter or homing in
     standalone mode) and is SAVED only when Enter confirms the alignment;
     quitting or homing discards it. The log keeps everything.
+
+    ``terminal`` (or the environment variable ALIGN_TERMINAL=1): no window;
+    keys come from the terminal and ``say`` (default: print) gets a line every
+    ``print_every`` seconds with the errors, where the points must move, and
+    how the last jog key moved them.
     """
 
     def __init__(self, target: AlignTarget, track_fn, *, camera_key: str, make_pose,
                  jog_kwargs: dict | None = None, min_visibility: float = VISIBLE,
                  show=None, read_key=None, window: str = "align_to_demo", tick_ms: int = 30,
-                 log_dir=None, recorder=None):
+                 log_dir=None, recorder=None, terminal: bool = False, say=None,
+                 print_every: float = 1.0):
         self.target, self.track_fn, self.camera_key = target, track_fn, camera_key
         self.make_pose, self.jog_kwargs = make_pose, dict(jog_kwargs or {})
         self.min_visibility, self.window, self.tick_ms = min_visibility, window, int(tick_ms)
         self.show, self.read_key = show, read_key
         self.log_dir, self.recorder = log_dir, recorder
+        self.terminal = bool(terminal) or os.environ.get("ALIGN_TERMINAL", "").strip() not in ("", "0")
+        self.say = say if say is not None else (lambda line: print(line, flush=True))
+        self.print_every = float(print_every)
+        self._keys = None
 
     def _camera(self, env):
         for cam in env.cameras:
@@ -641,6 +760,10 @@ class AlignSession:
     def _io(self):
         if self.show is not None and self.read_key is not None:
             return self.show, self.read_key
+        if self.terminal:
+            self._keys = TerminalKeys(self.tick_ms)
+            self._keys.open()
+            return (lambda img: None), self._keys.read
         import cv2
 
         cv2.namedWindow(self.window, cv2.WINDOW_NORMAL)
@@ -658,7 +781,10 @@ class AlignSession:
         return show, read_key
 
     def _close_window(self):
-        if self.show is None:
+        if self._keys is not None:  # --terminal: give the terminal back as it was
+            self._keys.close()
+            self._keys = None
+        elif self.show is None and not self.terminal:
             import cv2
 
             cv2.destroyWindow(self.window)
@@ -669,7 +795,6 @@ class AlignSession:
 
         ``label`` names the log folder (deploy passes the episode number).
         """
-        show, read_key = self._io()
         cam = self._camera(env)
         env.reset()  # the impedance controller active, old targets cleared
         here = env.robot.end_effector_pose
@@ -700,7 +825,15 @@ class AlignSession:
         message, armed_home, summary, logged_seq, reason = "", False, None, 0, "error"
         enter_word = "start the episode" if mode == "deploy" else "log pose"
         quit_word = "start without aligning" if mode == "deploy" else "quit"
+        said_seq, said_at, said_msg, since = 0, -1e9, "", None  # --terminal printing
         try:
+            show, read_key = self._io()
+            if self.terminal:
+                self.say(f"[align] terminal mode: type the keys here, no Enter needed. "
+                         f"Enter = {enter_word}, q = {quit_word}.")
+                self.say("[align] " + HELP.format(enter=enter_word, quit=quit_word))
+                self.say("[align] the lines say where the POINTS must move in the image; after a jog key "
+                         "they also say how that key moved them.")
             while True:
                 frame = cam.current_image
                 if frame is not None:
@@ -730,7 +863,15 @@ class AlignSession:
                 ]
                 if message:
                     status.append(message)
-                if frame is not None:
+                if self.terminal:
+                    if message and message != said_msg:
+                        self.say("[align] " + message)
+                    said_msg = message or ""
+                    if (result is not None and result.get("seq", 0) != said_seq
+                            and time.monotonic() - said_at >= self.print_every):
+                        said_seq, said_at = result.get("seq", 0), time.monotonic()
+                        self.say("[align] " + describe(result, summary, self.target, since))
+                if frame is not None and (not self.terminal or log):
                     view = draw_view(np.asarray(frame), self.target, result, summary, status)
                     show(view)
                     if log:
@@ -739,6 +880,11 @@ class AlignSession:
                 if key is None:
                     continue
                 accepted, message = self._handle_key(key, env, jog, measured, armed_home, message)
+                if (accepted and key in JOG_KEYS and result is not None
+                        and result.get("xy") is not None):
+                    since = {"key": key, "seq": worker.submitted, "xy": np.array(result["xy"]),
+                             "visible": np.array(result["visible"]),
+                             "mean": summary["mean"] if summary else float("nan")}
                 if log:
                     log.row("key", key=key, accepted=accepted, message=message,
                             target=pose_record(jog.pos, jog.rot))
@@ -746,7 +892,10 @@ class AlignSession:
                     armed_home = False
                     if key == "y":
                         end_episode(False, "homed")
-                        message = "homing..."
+                        message, since = "homing...", None
+                        if self.terminal:
+                            self.say("[align] homing...")
+                            said_msg = message
                         env.home(blocking=True)
                         env.reset()
                         here = env.robot.end_effector_pose
@@ -771,7 +920,7 @@ class AlignSession:
                     if mode == "deploy":
                         reason = "start"
                         return "start"
-                    message = "logged: " + line
+                    message, since = "logged: " + line, None
                     if rec is not None:
                         rec.begin()
                     continue
@@ -857,6 +1006,7 @@ def run_main(args) -> int:
             target, track_fn, camera_key=args.camera, min_visibility=args.min_visibility,
             make_pose=lambda p, r: Pose(position=np.asarray(p, float), orientation=r),
             jog_kwargs=jog_kwargs_from(args), log_dir=args.log_dir, recorder=recorder,
+            terminal=args.terminal,
         )
         session.run(env, mode="standalone")
         logger.info("quit: the arm stays where it is")
@@ -925,6 +1075,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--checkpoint", default="robotracker")
     r.add_argument("--min-visibility", type=float, default=VISIBLE)
     r.add_argument("--home", action="store_true", help="home the arm first")
+    r.add_argument("--terminal", action="store_true",
+                   help="no window (e.g. over ssh): read the keys from this terminal, no Enter needed, and "
+                   "print where the points must move every second (also: ALIGN_TERMINAL=1)")
     add_record_arguments(r)
     add_jog_arguments(r)
     p.add_argument("--log-level", default="INFO")
