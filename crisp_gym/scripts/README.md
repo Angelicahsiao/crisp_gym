@@ -734,6 +734,40 @@ With `--log-dir` the view is still written to `view.mp4` for a look afterwards. 
 `deploy_policy_align.py` the recording manager's own key reader is paused while
 aligning, so a jog key (`r`) is not also taken as a recording command.
 
+## Dataset checks
+
+### `check_dataset_timing.py` (GPU PC or wherever the dataset is; no GPU)
+
+Timing problems the training loader does not notice, in three checks:
+
+| check | episodes | what it looks for |
+|---|---|---|
+| `stamps` | all, no video decoding | `timestamp` starts at 0 and steps by 1/fps, `frame_index` runs 0..n-1, the episode's stretch of video is as long as its rows |
+| `ends` | all (or `--episodes`) | rows at an episode's end showing the **next** episode's image, or no image |
+| `lag` | 8 evenly spaced (or `--episodes` / `--all-episodes`) | how many frames the camera is ahead of (+) or behind (−) the pose, for the whole episode and each third; stretches where the image froze while the hand moved |
+
+```bash
+python crisp_gym/scripts/check_dataset_timing.py /workspace/datasets/umi_electricbox/lerobot \
+    --camera observation.images.oakw_cam
+
+# the lag along chosen episodes, in 6 s windows, with a picture each
+python crisp_gym/scripts/check_dataset_timing.py /workspace/datasets/umi_electricbox/lerobot \
+    --checks lag --episodes 41 96 69 27 --windows --out /workspace/team/anglica/lag_check
+```
+
+- LeRobot writes `timestamp` as `frame_index / fps`, so `stamps` checks the bookkeeping;
+  when the frames were really captured is what `lag` measures (or the recorder's
+  `--timing-csv-dir`).
+- The lag is the shift at which the image change between rows lines up best with the
+  pose speed, with `r` = how well. A steady value near 0 everywhere (e.g. +0.5) is a
+  constant offset under a frame. It needs the picture to change when the hand moves:
+  low `r`, or values jumping back and forth, mean it cannot tell, as in
+  umi_electricbox's door-pull phase, where the door moves with the camera. Look at the
+  picture (`--out`) before trimming data over a lag.
+- `--drop-last N` only changes how many bad end rows are counted as used for training
+  (diffusion's `drop_n_last_frames`).
+- Exit status 1 when `stamps` or `ends` find a problem; the lag is information only.
+
 ## Point-track labels
 
 ### `click_track_points.py` (GPU PC, where the dataset is)
