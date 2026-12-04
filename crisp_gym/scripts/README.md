@@ -30,6 +30,9 @@ record  ──►  (optional preprocess)  ──►  train  ──►  deploy
 | absolute **commanded** pose | swap offline → `train_absolute_next_pose.py` | `absolute_lerobot_policy` |
 | **GR00T N1.7** (dataset stays absolute) | `scripts/train_groot.sh` (flags) or `scripts/train_groot_server.sh` (env vars) | `groot_lerobot_policy` |
 
+Models that also predict point tracks (track dims in the action) add steps before training and
+an alignment before deploying: see the flow chart under [Point-track labels](#point-track-labels).
+
 ---
 
 ## Common lerobot-train flags
@@ -769,6 +772,13 @@ python crisp_gym/scripts/check_dataset_timing.py /workspace/datasets/umi_electri
 - Exit status 1 when `stamps` or `ends` find a problem; the lag is information only.
 
 ## Point-track labels
+
+![Point-track pipeline: from demonstrations to an aligned deploy](../../docs/diagrams/track_pipeline.png)
+
+The order of the scripts below, and the files passed between them. Source:
+[`docs/diagrams/track_pipeline.drawio`](../../docs/diagrams/track_pipeline.drawio); open it in
+draw.io (app.diagrams.net, or the draw.io extension of VS Code), and after an edit export it
+as PNG over `track_pipeline.png`.
 
 ### `click_track_points.py` (GPU PC, where the dataset is)
 
