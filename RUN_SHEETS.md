@@ -1003,3 +1003,69 @@ The hand-held demonstrations click sooner than the robot's (median 1.67 s
 against 2.6 s, cloud session): the policy keeps the hand's timing and adds the
 push the robot needs. The open-loop score is worse for the same reason: it is
 measured against the ROBOT demonstrations' motion. HANDOFF §7.
+
+---
+
+## Sheet 10 · The measured-vs-command pair at 200 N/m (ROADMAP F7, step 4)
+
+**Why.** Sheets 5–7 answered Q1 at 400 N/m: the command label clicks 72–80 %,
+the measured pose 0 %. 200 N/m is the stiffness of the UR7e deploy config
+(`control/ur_cartesian_impedance.yaml`), and there the gap is largest: a
+15 N button needs the command 75 mm past the fingertips, and replaying the
+measured pose pushes only 200 N/m × 2–4 mm of travel, 0.4–0.8 N. Sheet 4
+already wrote the 200 N/m demonstrations (seed 0) and their command copy; this
+sheet trains the pair with sheet 7's settings and rolls it out. The deploy step
+limit (30 mm) applies to the step from one command to the next, not to the lead
+over the fingertips, so the 75 mm lead can build up over a few frames.
+
+1. Get the newest code, and check that sheet 4's 200 N/m datasets are there.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+```bash
+ls -d /workspace/datasets/sim_button_k200/lerobot /workspace/datasets/sim_button_k200_cmd/lerobot
+```
+
+**Works:** both paths are listed. If one is missing, run sheet 4's command for
+it (the dataset at `--stiffness 200 --seed 0`, then `swap_action_offline.py`).
+
+2. Train both, one after the other, in the background (about 1.5–2 h).
+
+```bash
+cd /workspace/team/anglica && nohup sh -c 'SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_k200/lerobot DATASET_NAME=sim_button_k200 OUT=/workspace/team/anglica/outputs/train/sim_dit_k200_measured_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4; SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_k200_cmd/lerobot DATASET_NAME=sim_button_k200_cmd OUT=/workspace/team/anglica/outputs/train/sim_dit_k200_command_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4' > /dev/null 2>&1 &
+```
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_k200_measured_lr3e-4.log
+```
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_k200_command_lr3e-4.log
+```
+
+**Works:** each ends with `==> Finished.` The 200 N/m demonstrations have a
+different frame count from the 400 N/m ones, so step 3 reads each run's
+200-epoch checkpoint from its log.
+
+3. Print the rollout command with both 200-epoch checkpoints, then run it.
+
+```bash
+cd /workspace/team/anglica && python -c "
+import glob, re
+def ckpt(run):
+    out = '/workspace/team/anglica/outputs/train/' + run
+    step = int(re.findall(r'target checkpoint at step (\d+)', open(out + '/train.log').read())[0])
+    return [d for d in glob.glob(out + '/checkpoints/*') if d.split('/')[-1].isdigit() and int(d.split('/')[-1]) == step][0] + '/pretrained_model'
+print('HF_HOME=/workspace/team/anglica/.home/.cache/huggingface python crisp_gym/crisp_gym/sim/button_rollout.py --stiffness 200 --checkpoint ' + ckpt('sim_dit_k200_measured_lr3e-4') + ' --checkpoint ' + ckpt('sim_dit_k200_command_lr3e-4') + ' --out /workspace/team/anglica/outputs/sim_rollouts_k200.json')
+"
+```
+
+**Works:** one line starting `HF_HOME=`; run it from `/workspace/team/anglica`.
+The table's demonstrator row is at 200 N/m now. At 400 N/m the pair read 0 %
+and 72–80 %.
+
+**Paste back:** the rollout table.
+
+**Result:** not run yet.
