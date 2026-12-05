@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 N/m: command label 72 % clicks, measured 0 % (2026-11-29) | the pair at 200 and 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 (F8-lite) REAL in simulation: a DiT on the predicted command clicks 72 %, true command 80 %, measured 0 % (sheet 8, 2026-12-01) | the hand-held rollout (sheet 9); robot data; handheld data | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | robot data with tactile (step 2, tactile on hold: F9); handheld data (step 3) | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -483,8 +483,10 @@ dataset and labels another without reading its command, which steps 2-3 need.
 The stand-in for kinematic episodes (owner's choice): the fingertips held by a
 2000 N/m "hand"; fitted on the 400 N/m robot set, the linear model's label is
 2.9 mm from the true push on contact frames (R² 0.90), the encoder's 4.5 mm
-(0.75): use linear for data from another holder. Its policy result:
-`RUN_SHEETS.md` sheet 9.
+(0.75): use linear for data from another holder. **Step 1 done 2026-12-05
+(owner, sheet 9):** the DiT on the hand-held demonstrations' predicted command
+clicked 72 % on the robot's 400 N/m controller, on their measured pose 0 %; the
+robot data's true command gave 72 % and 80 % on the same setups.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

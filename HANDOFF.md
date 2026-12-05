@@ -1199,6 +1199,20 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **F8 step 1 done in simulation: hand-held demonstrations, relabelled by a
+  model taught on robot data, train a policy that presses (2026-12-05, owner,
+  RUN_SHEETS sheet 9).** 200 demonstrations held by a 2000 N/m "hand" (the
+  robot command never existed for them) were labelled by the linear
+  correction model fitted on the 400 N/m robot set (`--fit-on`). On the robot's
+  400 N/m controller, 50 setups: the DiT on their predicted command clicked
+  72 % (70 % then slid), the DiT on their measured pose 0 % (peak 2.1 N);
+  the true-command model of the robot data gave 72 % and 80 % on the same
+  setups. The policy keeps the hand's faster timing (click at 1.77 s; the
+  hand-held demonstrations 1.67 s, the robot's 2.6 s) and adds the push the
+  robot needs. Open loop against the robot's demonstrations 0.59 (the timing
+  again). Still a simulation: the "hand" is a stiff spring, the skins are
+  ideal, one task, one robot stiffness. Next on the robot side: F8 step 2,
+  the same fit on robot teleoperation with tactile (on hold, F9).
 - **Fitted on robot data, the correction carries over to data held by a
   stiffer "hand", the linear model better than the encoder (2026-12-01, cloud
   session, `relabel_command.py --fit-on`).** 200 demonstrations at 2000 N/m

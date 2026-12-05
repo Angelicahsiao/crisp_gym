@@ -983,4 +983,23 @@ the robot.
 **Paste back:** the tables of step 3, the two lines of step 7, and the table
 of step 8.
 
-**Result:** not run yet.
+**Result (2026-12-05, owner).** Step 2's dataset was already there from an
+earlier run, and complete (14,631 frames, 200 episodes); step 3's tables
+matched the cloud session's to the last digit. The true-command reference model
+of sheet 7 had been deleted, so step 6's helper was skipped and the rollout ran
+with the two hand-held models only; the reference's earlier rows on the same 50
+setups are 72 % (sheet 7) and 80 % (sheet 8). Open loop of the predicted-command
+model against the held-out ROBOT demonstrations' true command: err/move 0.59
+PARTIAL (true-command model 0.41). Rollouts on the robot's 400 N/m controller:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 2.63 s | 1.03 | 14.9 N | 0 |
+| hand-held, measured pose | 0 % | 0 % | – | – | 2.1 N | 0 |
+| **hand-held, predicted command** | **72 %** | **70 %** | 1.77 s | 1.28 | 14.6 N | 0 |
+| (true command, sheets 7 and 8) | 72 %, 80 % | 66 %, 78 % | 2.5–2.8 s | 1.29–1.31 | | |
+
+The hand-held demonstrations click sooner than the robot's (median 1.67 s
+against 2.6 s, cloud session): the policy keeps the hand's timing and adds the
+push the robot needs. The open-loop score is worse for the same reason: it is
+measured against the ROBOT demonstrations' motion. HANDOFF §7.
