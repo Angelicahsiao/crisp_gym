@@ -1068,4 +1068,17 @@ and 72–80 %.
 
 **Paste back:** the rollout table.
 
-**Result:** not run yet.
+**Result (2026-12-05, owner).** Both runs reached their 200-epoch checkpoint at
+step 16820 (the 200 N/m demonstrations are longer: about 26,900 frames).
+Rollouts, 50 setups of seed 2, at 200 N/m:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 3.73 s | 1.01 | 14.8 N | 0 |
+| measured, 3e-4 | **0 %** | 0 % | – | – | 0.7 N | 0 |
+| command, 3e-4 | **68 %** | 62 % | 4.00 s | 1.21 | 14.6 N | 0 |
+
+The measured model's largest push, 0.7 N, is what replaying the cap's travel
+gives at this stiffness (200 N/m × 2–4 mm = 0.4–0.8 N; 1.3–2.1 N at 400 N/m).
+The command label still clicks, within the rollouts' spread of 400 N/m's
+72–80 %. HANDOFF §7.

@@ -153,7 +153,7 @@ feature's section in the same commit.
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
-| F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 N/m: command label 72 % clicks, measured 0 % (2026-11-29) | the pair at 200 and 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
+| F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
 | F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | robot data with tactile (step 2, tactile on hold: F9); handheld data (step 3) | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
@@ -428,8 +428,9 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
    first the pair at 400 N/m, then 200 and 800 N/m. At 400 N/m, with 3e-4
    (sheet 7): command label 72 % clicks (66 % then slide), measured label 0 %;
    the measured model reaches the cap and never pushes over ~2 N. HANDOFF §7.
-   Still to run: the pairs at 200 and 800 N/m (`IN_MEMORY=1`, about 50 min a
-   model).
+   **200 N/m done 2026-12-05 (sheet 10):** command 68 %, measured 0 % (peak
+   0.7 N = 200 N/m × the cap's travel). Still to run: 800 N/m (`IN_MEMORY=1`,
+   about 50 min a model).
 5. [owner's PC] `tactile_envs` (a Robotiq 2F-85 with taxel pads); it could not
    be executed in a cloud session.
 6. [owner's PC] The real controller in MuJoCo (`FRANKA_FAKE_HARDWARE=true`).

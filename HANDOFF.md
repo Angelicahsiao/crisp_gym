@@ -1199,6 +1199,15 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **Q1 holds at the UR7e's stiffness, 200 N/m (2026-12-05, owner, RUN_SHEETS
+  sheet 10).** The same DiT pair trained on the 200 N/m demonstrations:
+  command label 68 % clicks (62 % then slid), measured pose 0 %; demonstrator
+  100 %. The measured model's peak push, 0.7 N, is 200 N/m × the cap's 2–4 mm
+  travel, half of what it reached at 400 N/m: a measured-pose label pushes
+  only as far as the surface gave, whatever the stiffness. Everything is
+  slower at 200 N/m (demonstrator click at 3.73 s against 2.63 s). Labels
+  relabelled for 400 N/m (sheet 9) are not for a 200 N/m controller: the
+  lead is force ÷ K, so relabel with a model fitted at the deploy stiffness.
 - **F8 step 1 done in simulation: hand-held demonstrations, relabelled by a
   model taught on robot data, train a policy that presses (2026-12-05, owner,
   RUN_SHEETS sheet 9).** 200 demonstrations held by a 2000 N/m "hand" (the
