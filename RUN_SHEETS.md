@@ -1082,3 +1082,152 @@ The measured model's largest push, 0.7 N, is what replaying the cap's travel
 gives at this stiffness (200 N/m × 2–4 mm = 0.4–0.8 N; 1.3–2.1 N at 400 N/m).
 The command label still clicks, within the rollouts' spread of 400 N/m's
 72–80 %. HANDOFF §7.
+
+---
+
+## Sheet 11 · F8 at 200 N/m in simulation, and a first look at the real datasets
+
+**Why.** Sheet 9 showed, at 400 N/m, that a correction model taught on robot
+data turns hand-held demonstrations into a command label that presses. The
+UR7e deploys at 200 N/m, and the label depends on the stiffness (the lead is
+force ÷ K), so Part A repeats it at 200 N/m: the same hand-held demonstrations
+(sheet 9), labelled by a model fitted on the 200 N/m robot demonstrations
+(sheet 4), one DiT, rolled out at 200 N/m beside sheet 10's command model (68 %).
+Part B is read-only: what the real Franka, UMI and UR datasets hold, to plan
+the same on real data (ROADMAP F8 steps 2–3).
+
+### Part A · Simulation
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Label the hand-held demonstrations for a 200 N/m controller.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --fit-on /workspace/datasets/sim_button_k200/lerobot --input /workspace/datasets/sim_button_hand2000/lerobot --output /workspace/datasets/sim_button_hand2000_relabelled_k200/lerobot --stiffness 200 --model linear --true-force-key extra.contact_force
+```
+
+**Works:** tables close to the cloud session's:
+
+```
+held-out episodes of .../sim_button_k200/lerobot (against its command):
+                          contact frames               free motion
+                          RMSE N   label mm   R2      RMSE N   label mm   R2
+measured (no correction)    6.17       30.8   -2.00      2.05       10.3   -0.02
+linear                      0.58        2.9    0.97      0.36        1.8    0.97
+.../sim_button_hand2000/lerobot, labelled, against its true contact force (extra.contact_force; contact frames only):
+                          contact frames               free motion
+                          RMSE N   label mm   R2      RMSE N   label mm   R2
+measured (no correction)    6.34       31.7   -2.06         -          -       -
+linear                      1.00        5.0    0.92         -          -       -
+-> extra.command_relabelled written from the linear model
+```
+
+The force error is the same as at 400 N/m (1.0 N); in mm it is twice as much,
+because each newton is twice the lead on a spring half as stiff.
+
+3. The training copy.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/sim_button_hand2000_relabelled_k200/lerobot --output /workspace/datasets/sim_button_hand2000_relabelled_k200_cmd/lerobot --source extra.command_relabelled
+```
+
+**Works:** `Done: 14631 frames, 200 episodes.`
+
+4. Train it in the background (about 45 min).
+
+```bash
+cd /workspace/team/anglica && nohup env SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=/workspace/datasets/sim_button_hand2000_relabelled_k200_cmd/lerobot DATASET_NAME=sim_button_hand2000_relabelled_k200_cmd OUT=/workspace/team/anglica/outputs/train/sim_dit_hand2000_relabelled_k200_lr3e-4 ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4 > /dev/null 2>&1 &
+```
+
+```bash
+tail -f /workspace/team/anglica/outputs/train/sim_dit_hand2000_relabelled_k200_lr3e-4.log
+```
+
+**Works:** the log ends with `==> Finished.`
+
+5. Print the rollout command (three models at 200 N/m: the hand-held measured
+   pose of sheet 9, the new label, and sheet 10's command model as the
+   reference), then run the printed line from `/workspace/team/anglica`.
+
+```bash
+cd /workspace/team/anglica && python -c "
+import glob, re
+def ckpt(run):
+    out = '/workspace/team/anglica/outputs/train/' + run
+    step = int(re.findall(r'target checkpoint at step (\d+)', open(out + '/train.log').read())[0])
+    return [d for d in glob.glob(out + '/checkpoints/*') if d.split('/')[-1].isdigit() and int(d.split('/')[-1]) == step][0] + '/pretrained_model'
+runs = ('sim_dit_hand2000_measured_lr3e-4', 'sim_dit_hand2000_relabelled_k200_lr3e-4', 'sim_dit_k200_command_lr3e-4')
+print('HF_HOME=/workspace/team/anglica/.home/.cache/huggingface python crisp_gym/crisp_gym/sim/button_rollout.py --stiffness 200 ' + ' '.join('--checkpoint ' + ckpt(r) for r in runs) + ' --out /workspace/team/anglica/outputs/sim_rollouts_hand2000_k200.json')
+"
+```
+
+**Works:** two `WARNING: ... was trained at 2000 N/m, not 200` lines (the
+hand-held models: expected), then a table with the demonstrator and three
+models. If the new label clicks close to sheet 10's command model (68 %), the
+relabelling works at the UR7e's stiffness too.
+
+### Part B · The real datasets (read-only)
+
+6. Write a small inspection script, then run it. It reads only the first data
+   file of each dataset and changes nothing.
+
+```bash
+cat > /workspace/team/anglica/inspect_real.py <<'PYEOF'
+import glob, json, os
+import numpy as np, pandas as pd
+ROOT = "/workspace/datasets"
+for name in ("franka_electricbox", "umi_electricbox", "ur_electricbox"):
+    root = os.path.join(ROOT, name, "lerobot")
+    print("==", name)
+    if not os.path.isdir(root):
+        print("   not there"); continue
+    info = json.load(open(os.path.join(root, "meta", "info.json")))
+    feats = info["features"]
+    print("   episodes", info.get("total_episodes"), "frames", info.get("total_frames"), "fps", info.get("fps"))
+    print("   columns:", ", ".join(f"{k}{list(v.get('shape', []))}" for k, v in feats.items() if not k.startswith("observation.images")))
+    print("   cameras:", [k for k in feats if k.startswith("observation.images")])
+    df = pd.read_parquet(sorted(glob.glob(os.path.join(root, "data", "**", "*.parquet"), recursive=True))[0])
+    def arr(k):
+        return np.stack([np.asarray(v, dtype=np.float64).reshape(-1) for v in df[k]])
+    cart = arr("observation.state.cartesian") if "observation.state.cartesian" in df else None
+    if cart is not None:
+        print("   first pose rot6d:", np.round(cart[0, 3:9], 2).tolist())
+    if "extra.target_cartesian" in df:
+        tc = arr("extra.target_cartesian")
+        if not np.abs(tc).max():
+            print("   target_cartesian: all zero")
+        elif cart is not None:
+            gap = np.linalg.norm(tc[:, :3] - cart[:, :3], axis=1) * 1000
+            print(f"   target_cartesian: median gap to the pose {np.median(gap):.1f} mm")
+    for side in ("left", "right"):
+        k = f"extra.tactile.{side}"
+        if k in df:
+            t = arr(k); s = t.sum(1)
+            print(f"   {k}: {t.shape[1]} taxels, values {t.min():.3g}..{t.max():.3g}, row sum median {np.median(s):.3g}, 95th pct {np.percentile(s, 95):.3g}, NaN {np.isnan(t).mean():.1%}")
+            if f"{k}.sync_valid" in df:
+                print(f"   {k}.sync_valid: {np.asarray(df[k + '.sync_valid'].tolist(), dtype=float).mean():.1%} of frames")
+    raw = os.path.join(root, "tactile_raw")
+    if os.path.isdir(raw):
+        files = sorted(os.listdir(raw))
+        print(f"   tactile_raw: {len(files)} entries, e.g. {files[:3]}")
+PYEOF
+```
+
+```bash
+cd /workspace/team/anglica && python inspect_real.py
+```
+
+**Works:** one block per dataset: episodes and frames, the columns and
+cameras, the first pose's orientation, whether `extra.target_cartesian` holds a
+command or zeros, and, for each skin, its value range, typical summed reading
+and the share of frames whose stamp synchronised. `not there` for a dataset you
+do not have.
+
+**Paste back:** the tables of step 2, the rollout table of step 5, and the
+whole output of step 6.
+
+**Result:** not run yet.
