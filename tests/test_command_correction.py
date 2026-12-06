@@ -187,3 +187,19 @@ def test_a_model_fitted_on_robot_data_predicts_the_push_of_hand_held_data():
     contact = cc.contact_frames(hand["left"], hand["right"])
     s = cc.score(model.predict(hand_inputs), truth, contact, 400.0)["contact"]
     assert s["r2"] > 0.85, s
+
+
+def test_without_a_grid_layout_the_encoder_reads_the_raw_taxels():
+    # the real skins' row/column layout is not known: grid_shape=None needs none
+    pytest.importorskip("torch")
+    rng = np.random.default_rng(3)
+    n = 1500
+    left = rng.uniform(0, 1, (n, 72)) * (rng.uniform(size=(n, 1)) > 0.5)
+    right = rng.uniform(0, 1, (n, 72)) * (rng.uniform(size=(n, 1)) > 0.5)
+    motion = rng.normal(size=(n, 18))
+    weight = np.linspace(2.0, 0.0, 72)[rng.permutation(72)]  # no spatial order at all
+    target = np.c_[left @ weight, right @ weight, motion[:, :3].sum(1)]
+    inputs = {"tactile_left": left, "tactile_right": right, "motion": motion}
+    pred = cc.TactileEncoder(grid_shape=None, epochs=60, seed=0).fit(inputs, target).predict(inputs)
+    r2 = 1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum()
+    assert r2 > 0.9, r2

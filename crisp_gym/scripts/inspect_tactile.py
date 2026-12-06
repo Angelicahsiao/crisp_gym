@@ -168,8 +168,15 @@ def _skin(taxels: np.ndarray, closed: np.ndarray | None) -> dict:
     }
 
 
-def _force(cols: dict, reading: np.ndarray, skin: np.ndarray, closed: np.ndarray | None) -> dict:
-    """The skins against the external force at the TCP from the FR3 joint torques."""
+def arm_force(cols: dict) -> dict:
+    """The external force at the TCP from the FR3 joint torques, each episode's rest removed.
+
+    Returns {"present": False, "why": ...}, or {"present": True,
+    "push_tcp": [N, 3] the force the fingertips exert on the world, in the
+    TCP frame (minus the external force on the robot), "arm": [N] the
+    audit's torque contact flag, "good": [N] away from singularities,
+    "tool_offset_std_m"}.
+    """
     if JOINTS_KEY not in cols or EXT_TORQUE_KEY not in cols:
         return {"present": False, "why": "no extra.joints / extra.ext_torque"}
     q, tau, episode = cols[JOINTS_KEY], cols[EXT_TORQUE_KEY], cols["episode"]
@@ -189,8 +196,22 @@ def _force(cols: dict, reading: np.ndarray, skin: np.ndarray, closed: np.ndarray
     for level, ep in zip(levels, np.unique(episode), strict=True):
         resting[episode == ep] = level
     wrench, sigma = audit.tcp_wrench_from_joint_torque(q, tau - resting, T)
-    good = sigma > MIN_SIGMA
-    force, push_z = np.linalg.norm(wrench[:, :3], axis=1), -wrench[:, 2]
+    return {
+        "present": True,
+        "push_tcp": -wrench[:, :3],
+        "arm": arm,
+        "good": sigma > MIN_SIGMA,
+        "tool_offset_std_m": float(offset_std),
+    }
+
+
+def _force(cols: dict, reading: np.ndarray, skin: np.ndarray, closed: np.ndarray | None) -> dict:
+    """The skins against the external force at the TCP from the FR3 joint torques."""
+    f = arm_force(cols)
+    if not f["present"]:
+        return f
+    arm, good, offset_std = f["arm"], f["good"], f["tool_offset_std_m"]
+    force, push_z = np.linalg.norm(f["push_tcp"], axis=1), f["push_tcp"][:, 2]
     both = skin & arm & good
     skin_only = skin & ~arm
     by_gripper = {"open": None, "closed": None}

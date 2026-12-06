@@ -1978,6 +1978,19 @@ python crisp_gym/scripts/inspect_tactile.py /path/to/datasets/franka_electricbox
     /path/to/datasets/umi_electricbox/lerobot --json tactile_report.json
 ```
 
+**Do the skins carry the load? (FR3 data.)** `score_tactile_force.py` predicts
+the push at the TCP that the joint torques give, cross-fitted by episode, from
+the motion alone and from the motion plus the skins (summed, as grids through a
+small convolution, or as raw taxels with no layout), and scores each on held-out
+episodes for frames where skin and arm both feel contact, skin only, arm only
+and neither. If the skins add clearly to the motion on the `both` frames and
+predict little load on the `skin only` frames, a correction model can use them.
+
+```bash
+python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
+    --json scores.json
+```
+
 **Fit on robot data, label other data (`--fit-on`).** The real use: robot
 teleoperation (command known) teaches the model, handheld data (no command) is
 labelled. `--fit-on ROBOT_DATASET --input OTHER_DATASET` fits on the first, on

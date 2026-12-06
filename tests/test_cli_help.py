@@ -39,6 +39,7 @@ ROS_FREE = [
     SCRIPTS / "deploy_preflight.py",
     SCRIPTS / "relabel_command.py",
     SCRIPTS / "inspect_tactile.py",
+    SCRIPTS / "score_tactile_force.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),

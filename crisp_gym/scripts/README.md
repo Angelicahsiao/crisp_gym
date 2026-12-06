@@ -152,6 +152,19 @@ python inspect_tactile.py datasets/franka_electricbox/lerobot \
     datasets/umi_electricbox/lerobot --json tactile_report.json
 ```
 
+### `score_tactile_force.py` — do the skins carry the load? (FR3 data, read-only)
+
+Cross-fits, by episode, models that predict the push at the TCP (from the joint
+torques, `inspect_tactile.arm_force`) out of the motion alone, plus each skin's
+summed reading (ridge), plus the grids through a small convolution, or plus
+the raw taxels through a dense layer (no layout assumed), and scores them on
+held-out episodes per kind of frame: skin and arm both in contact, skin only,
+arm only, neither. Readings on a log scale unless `--no-log`.
+
+```bash
+python score_tactile_force.py datasets/franka_electricbox/lerobot --json scores.json
+```
+
 ### `relabel_command.py` — a predicted command column (ROADMAP F8)
 
 Writes a **copy** with `extra.command_relabelled`: the command predicted from
