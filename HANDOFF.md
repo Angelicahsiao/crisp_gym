@@ -1199,6 +1199,13 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **F8 holds at 200 N/m too (2026-12-06, owner, RUN_SHEETS sheet 11).** The
+  hand-held demonstrations of sheet 9, relabelled by a linear model fitted on
+  the 200 N/m robot demonstrations (1.0 N from the true push on contact
+  frames, R² 0.92, cloud run), trained a DiT that clicked 74 % at 200 N/m; the
+  robot data's true command 58 % in the same run (68 % in sheet 10); the
+  hand-held measured pose 0 %. A label is for one stiffness: relabel with a
+  model fitted at the deploy stiffness.
 - **Q1 holds at the UR7e's stiffness, 200 N/m (2026-12-05, owner, RUN_SHEETS
   sheet 10).** The same DiT pair trained on the 200 N/m demonstrations:
   command label 68 % clicks (62 % then slid), measured pose 0 %; demonstrator

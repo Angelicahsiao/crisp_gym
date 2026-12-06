@@ -1230,4 +1230,18 @@ do not have.
 **Paste back:** the tables of step 2, the rollout table of step 5, and the
 whole output of step 6.
 
-**Result:** not run yet.
+**Result (2026-12-06, owner).** Part A, at 200 N/m, 50 setups of seed 2:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 3.73 s | 1.01 | 14.8 N | 0 |
+| hand-held, measured pose | 0 % | 0 % | – | – | 4.1 N | 0 |
+| **hand-held, relabelled for 200 N/m** | **74 %** | **74 %** | 1.73 s | 1.40 | 17.4 N | 0 |
+| robot, true command (sheet 10: 68 %) | 58 % | 54 % | 3.60 s | 1.30 | 14.5 N | 0 |
+
+The relabelling works at the UR7e's stiffness: at least as many clicks as the
+true command (whose two runs, 68 % and 58 %, show the rollouts' spread). It
+pushes harder than needed (1.40) and keeps the hand-held demonstrations' faster
+timing. Step 2's tables were not pasted. Part B's output is in the chat of
+2026-12-06; it goes into HANDOFF §7 once the owner has confirmed what it shows
+(sensor scales, a re-recorded franka_electricbox).

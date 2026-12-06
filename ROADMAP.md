@@ -487,7 +487,9 @@ The stand-in for kinematic episodes (owner's choice): the fingertips held by a
 (0.75): use linear for data from another holder. **Step 1 done 2026-12-05
 (owner, sheet 9):** the DiT on the hand-held demonstrations' predicted command
 clicked 72 % on the robot's 400 N/m controller, on their measured pose 0 %; the
-robot data's true command gave 72 % and 80 % on the same setups.
+robot data's true command gave 72 % and 80 % on the same setups. At 200 N/m
+(sheet 11, 2026-12-06), relabelled by a model fitted on the 200 N/m robot set:
+74 %, true command 58–68 %, measured 0 %.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
