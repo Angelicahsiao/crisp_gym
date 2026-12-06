@@ -134,6 +134,22 @@ python swap_action_offline.py \
 | `--dry-run` | validate + variance-check only, write nothing |
 | `--source` | the 9-D pose column to put into `action` (default `extra.target_cartesian`; `extra.command_relabelled` for a copy made by `relabel_command.py`) |
 
+### `inspect_tactile.py` — skins and motion of a dataset, robot or handheld (read-only)
+
+Compares recordings before the correction model is fitted on real data. Per
+dataset: how often each skin reads and, on those frames only, how hard and how
+many taxels; dead taxels; readings taken with the gripper closed (self-contact,
+F9); contacts per episode and their length; TCP speed and the approach
+direction in the TCP frame before each contact; for robot data, the command gap
+on contact against free frames, its direction, and its rank correlation with
+the reading. Reads only the 72-taxel columns, never their `.sync_*` /
+`.source_stamp_ns` bookkeeping.
+
+```bash
+python inspect_tactile.py datasets/franka_electricbox/lerobot \
+    datasets/umi_electricbox/lerobot --json tactile_report.json
+```
+
 ### `relabel_command.py` — a predicted command column (ROADMAP F8)
 
 Writes a **copy** with `extra.command_relabelled`: the command predicted from

@@ -1959,6 +1959,20 @@ with no correction; in free motion 0.5, 1.0 and 7.8 mm. On robot data the
 inputs stay the skins and the motion: joint torque would fit better, but a
 handheld device has none.
 
+**Before fitting on real data: compare the recordings.** `inspect_tactile.py`
+reports, per dataset, how often each skin reads and how hard ON contact frames
+(percentiles over all frames mostly measure how often a skin touches), dead
+taxels, readings with the gripper closed (self-contact, ROADMAP F9), contacts
+and their length, TCP speed and the approach direction in the TCP frame, and
+for robot data how the command gap grows with the reading. If the robot and
+handheld data approach along different TCP axes, or their skins read on
+different scales in contact, a model fitted on one will not carry over.
+
+```bash
+python crisp_gym/scripts/inspect_tactile.py /path/to/datasets/franka_electricbox/lerobot \
+    /path/to/datasets/umi_electricbox/lerobot --json tactile_report.json
+```
+
 **Fit on robot data, label other data (`--fit-on`).** The real use: robot
 teleoperation (command known) teaches the model, handheld data (no command) is
 labelled. `--fit-on ROBOT_DATASET --input OTHER_DATASET` fits on the first, on
