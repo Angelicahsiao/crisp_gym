@@ -1964,7 +1964,12 @@ reports, per dataset, how often each skin reads and how hard ON contact frames
 (percentiles over all frames mostly measure how often a skin touches), dead
 taxels, readings with the gripper closed (self-contact, ROADMAP F9), contacts
 and their length, TCP speed and the approach direction in the TCP frame, and
-for robot data how the command gap grows with the reading. If the robot and
+for robot data how the command gap grows with the reading. On FR3 data with
+`extra.joints` and `extra.ext_torque` it also checks the skins against the force
+the arm feels (the audit's TCP force from the joint torques, each episode's
+resting torque removed): whether skin and arm agree on contact, whether skin
+readings the arm does not feel come with the gripper closed (self-contact),
+and whether the reading rises with the force. If the robot and
 handheld data approach along different TCP axes, or their skins read on
 different scales in contact, a model fitted on one will not carry over.
 

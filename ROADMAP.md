@@ -147,7 +147,7 @@ feature's section in the same commit.
 
 | # | feature | level | what is missing | needs |
 |---|---|---|---|---|
-| F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | FAKES | no training run, no rollout | GPU PC, robot |
+| F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record | robot |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
 | F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
@@ -181,6 +181,13 @@ the deploy log prints the source. The audit says the two labels differ by a
 median of 48 mm in contact on `franka_electricbox`. The protocol, with
 commands, data amounts and trial counts, is in USAGE §14 "Measured-pose action
 vs command action".
+
+**Answered on the robot (owner, 2026-12-06):** the command-label policy
+performed better than the measured-pose (position) policy, and the position
+policy needs a stiffer controller to work. The simulation shows why (F7,
+HANDOFF §7): a measured-pose label pushes only K × how far the surface gave, so
+only a high K makes it push. The steps below are how it was planned; the trial
+counts and settings of the owner's run are not in this repository yet.
 
 **To finish.**
 1. [GPU PC] Make the command copy. Confirm `meta/action_repr.json` exists in it.

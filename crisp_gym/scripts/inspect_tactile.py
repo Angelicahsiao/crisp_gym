@@ -22,7 +22,14 @@ reports per dataset:
     frames do not mean the same and the motion features will not carry over;
   * the command (robot data): its gap to the pose on contact and free frames,
     its direction in the TCP frame on contact frames, and the rank
-    correlation of the summed reading with the gap on contact frames.
+    correlation of the summed reading with the gap on contact frames;
+  * the force the arm feels (FR3 data with `extra.joints` and
+    `extra.ext_torque`): the external force at the TCP from the joint torques,
+    each episode's resting torque removed (the audit's step C and its contact
+    flag, imported from audit_command_residual.py beside this file). Do skin
+    and arm agree on WHEN there is contact, does a skin reading the arm does
+    not feel come with the gripper closed (self-contact), and does the reading
+    rise with the force on frames both feel?
 
 Percentiles over ALL frames say mostly how often a skin touches, not how hard;
 everything about reading strength here is on contact frames only.
@@ -50,9 +57,16 @@ from crisp_gym.util.rot6d import rot6d_to_mat  # noqa: E402
 POSE_KEY = "observation.state.cartesian"
 GRIPPER_KEY = "observation.state.gripper"
 COMMAND_KEY = "extra.target_cartesian"
+JOINTS_KEY = "extra.joints"
+EXT_TORQUE_KEY = "extra.ext_torque"
 SKINS = {"left": "extra.tactile.left", "right": "extra.tactile.right"}
 APPROACH_FRAMES = 5
 CLOSED_FRACTION = 0.05
+# the audit's defaults: the resting level of each joint is the median of an
+# episode's first 10 frames, contact is any joint 2 Nm away from it, frames
+# with a Jacobian sigma_min below 0.03 are near a singularity
+BASELINE_FRAMES, TORQUE_NM, MIN_SIGMA = 10, 2.0, 0.03
+MAX_TOOL_OFFSET_STD_M = 0.005
 
 
 def _stack(series: pd.Series) -> np.ndarray:
@@ -91,7 +105,8 @@ def read(root: Path) -> tuple[dict, dict]:
     """(info.json, the columns this report reads, stacked over every data file)."""
     info = json.loads((root / "meta" / "info.json").read_text())
     features = info.get("features", {})
-    wanted = [k for k in (POSE_KEY, GRIPPER_KEY, COMMAND_KEY, *SKINS.values()) if k in features]
+    keys = (POSE_KEY, GRIPPER_KEY, COMMAND_KEY, JOINTS_KEY, EXT_TORQUE_KEY, *SKINS.values())
+    wanted = [k for k in keys if k in features]
     frames = [
         pd.read_parquet(pf, columns=[*wanted, "episode_index"])
         for pf in sorted((root / "data").rglob("*.parquet"))
@@ -123,38 +138,99 @@ def _velocity(pos: np.ndarray, episode: np.ndarray, fps: float) -> np.ndarray:
     return vel
 
 
-def _skin(taxels: np.ndarray, gripper: np.ndarray | None) -> dict:
+def _closed(gripper: np.ndarray | None) -> np.ndarray | None:
+    """Frames whose gripper value is within 5 % of the dataset's own smallest one."""
+    if gripper is None or not np.ptp(gripper) > 0:
+        return None
+    return gripper <= gripper.min() + CLOSED_FRACTION * np.ptp(gripper)
+
+
+def _rho(a: np.ndarray, b: np.ndarray) -> float | None:
+    if len(a) < 3:
+        return None
+    from scipy.stats import spearmanr
+
+    rho = spearmanr(a, b).statistic
+    return None if np.isnan(rho) else float(rho)
+
+
+def _skin(taxels: np.ndarray, closed: np.ndarray | None) -> dict:
     total = taxels.sum(1)
     on = total > 0
-    out = {
+    return {
         "contact_share": float(on.mean()),
         "sum_on_contact": _spread(total[on]),
         "taxels_on_contact": _spread((taxels[on] > 0).sum(1)),
         "dead_taxels": int((~(taxels > 0).any(0)).sum()),
-        "share_of_contact_with_gripper_closed": None,
+        "share_of_contact_with_gripper_closed": None
+        if closed is None or not on.any()
+        else float(closed[on].mean()),
     }
-    if gripper is not None and on.any() and np.ptp(gripper) > 0:
-        closed = gripper <= gripper.min() + CLOSED_FRACTION * np.ptp(gripper)
-        out["share_of_contact_with_gripper_closed"] = float(closed[on].mean())
-    return out
+
+
+def _force(cols: dict, reading: np.ndarray, skin: np.ndarray, closed: np.ndarray | None) -> dict:
+    """The skins against the external force at the TCP from the FR3 joint torques."""
+    if JOINTS_KEY not in cols or EXT_TORQUE_KEY not in cols:
+        return {"present": False, "why": "no extra.joints / extra.ext_torque"}
+    q, tau, episode = cols[JOINTS_KEY], cols[EXT_TORQUE_KEY], cols["episode"]
+    if q.shape[1] != 7 or tau.shape[1] != 7:
+        return {"present": False, "why": f"FR3 kinematics need 7 joints, got {q.shape[1]}"}
+    import audit_command_residual as audit  # beside this file
+
+    T = audit.pose9d_to_mat(cols[POSE_KEY])
+    offset_std = audit.tool_offset_check(q, T)["tool_offset_std_m"]
+    if offset_std > MAX_TOOL_OFFSET_STD_M:
+        return {
+            "present": False,
+            "why": f"TCP not rigid on the FR3 flange ({offset_std * 1e3:.1f} mm)",
+        }
+    arm, _, levels = audit.torque_contact(tau, episode, BASELINE_FRAMES, TORQUE_NM)
+    resting = np.empty_like(tau)
+    for level, ep in zip(levels, np.unique(episode), strict=True):
+        resting[episode == ep] = level
+    wrench, sigma = audit.tcp_wrench_from_joint_torque(q, tau - resting, T)
+    good = sigma > MIN_SIGMA
+    force, push_z = np.linalg.norm(wrench[:, :3], axis=1), -wrench[:, 2]
+    both = skin & arm & good
+    skin_only = skin & ~arm
+    by_gripper = {"open": None, "closed": None}
+    if closed is not None:
+        for name, mask in (("open", both & ~closed), ("closed", both & closed)):
+            by_gripper[name] = _rho(reading[mask], force[mask])
+    return {
+        "present": True,
+        "tool_offset_std_mm": float(offset_std * 1e3),
+        "arm_contact_share": float(arm.mean()),
+        "agreement": {
+            "both": float((skin & arm).mean()),
+            "arm_only": float((~skin & arm).mean()),
+            "skin_only": float(skin_only.mean()),
+        },
+        "skin_only_with_gripper_closed": None
+        if closed is None or not skin_only.any()
+        else float(closed[skin_only].mean()),
+        "force_n_contact": _spread(force[both]),
+        "force_n_free": _spread(force[~skin & ~arm & good]),
+        "spearman_reading_vs_force": _rho(reading[both], force[both]),
+        "spearman_reading_vs_push_z": _rho(reading[both], push_z[both]),
+        "spearman_by_gripper": by_gripper,
+    }
 
 
 def _command(cols: dict, rot: np.ndarray, contact: np.ndarray) -> dict:
     if COMMAND_KEY not in cols or not np.abs(cols[COMMAND_KEY]).max():
         return {"present": False}
-    from scipy.stats import spearmanr
-
     gap = cols[COMMAND_KEY][:, :3] - cols[POSE_KEY][:, :3]
     gap_tcp = np.einsum("nij,ni->nj", rot, gap)
     size = np.linalg.norm(gap, axis=1) * 1000.0
     reading = sum(cols[k].sum(1) for k in SKINS.values() if k in cols)
-    rho = spearmanr(reading[contact], size[contact]).statistic if contact.sum() > 2 else None
+    rho = _rho(reading[contact], size[contact])
     return {
         "present": True,
         "gap_mm_contact": _spread(size[contact]),
         "gap_mm_free": _spread(size[~contact]),
         "gap_direction_tcp_contact": _direction(gap_tcp[contact]),
-        "spearman_reading_vs_gap": None if rho is None or np.isnan(rho) else float(rho),
+        "spearman_reading_vs_gap": rho,
     }
 
 
@@ -164,9 +240,10 @@ def inspect(root: Path | str) -> dict:
     info, cols = read(root)
     fps = float(info.get("fps", 15))
     episode = cols["episode"]
-    gripper = cols[GRIPPER_KEY][:, 0] if GRIPPER_KEY in cols else None
-    skins = {s: _skin(cols[k], gripper) for s, k in SKINS.items() if k in cols}
-    contact = np.zeros(len(episode), dtype=bool)
+    closed = _closed(cols[GRIPPER_KEY][:, 0] if GRIPPER_KEY in cols else None)
+    skins = {s: _skin(cols[k], closed) for s, k in SKINS.items() if k in cols}
+    reading = sum((cols[k].sum(1) for k in SKINS.values() if k in cols), np.zeros(len(episode)))
+    contact = np.zeros(len(episode), dtype=bool)  # either skin reads
     for k in SKINS.values():
         if k in cols:
             contact |= cols[k].sum(1) > 0
@@ -196,6 +273,7 @@ def inspect(root: Path | str) -> dict:
             "approach_tcp": _direction(np.array(approach).reshape(-1, 3)),
         },
         "command": _command(cols, rot, contact),
+        "force": _force(cols, reading, contact, closed),
     }
 
 
@@ -242,7 +320,33 @@ def describe(r: dict) -> str:
             "   rank correlation, summed reading vs gap (contact frames): "
             + ("-" if rho is None else f"{rho:+.2f}"),
         ]
+    lines += _describe_force(r["force"])
     return "\n".join(lines)
+
+
+def _describe_force(f: dict) -> list[str]:
+    if not f["present"]:
+        return [f"   force from the joint torques: none ({f['why']})"]
+    a, by = f["agreement"], f["spearman_by_gripper"]
+
+    def rho(x: float | None) -> str:
+        return "-" if x is None else f"{x:+.2f}"
+
+    closed = f["skin_only_with_gripper_closed"]
+    return [
+        f"   force from the joint torques (FR3; TCP rigid on the flange within "
+        f"{f['tool_offset_std_mm']:.2f} mm): the arm feels contact on {f['arm_contact_share']:.1%} of frames",
+        f"      skin and arm both: {a['both']:.1%} of frames; arm only: {a['arm_only']:.1%}; "
+        f"skin only: {a['skin_only']:.1%}",
+        "      skin-only readings with the gripper closed: "
+        + ("-" if closed is None else f"{closed:.1%}"),
+        f"      force where both feel contact: {_fmt(f['force_n_contact'], ' N')}",
+        f"      force where neither does: {_fmt(f['force_n_free'], ' N')}",
+        f"      rank correlation of the reading, where both feel contact: with the force "
+        f"{rho(f['spearman_reading_vs_force'])}, with the push along TCP z "
+        f"{rho(f['spearman_reading_vs_push_z'])}",
+        f"         gripper open {rho(by['open'])}, gripper closed {rho(by['closed'])}",
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:

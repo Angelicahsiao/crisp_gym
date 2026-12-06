@@ -142,7 +142,9 @@ many taxels; dead taxels; readings taken with the gripper closed (self-contact,
 F9); contacts per episode and their length; TCP speed and the approach
 direction in the TCP frame before each contact; for robot data, the command gap
 on contact against free frames, its direction, and its rank correlation with
-the reading. Reads only the 72-taxel columns, never their `.sync_*` /
+the reading. With FR3 joint torques (`extra.joints`, `extra.ext_torque`) it
+also compares the skins with the TCP force from the torques (the audit's step
+C, imported from `audit_command_residual.py`). Reads only the 72-taxel columns, never their `.sync_*` /
 `.source_stamp_ns` bookkeeping.
 
 ```bash
