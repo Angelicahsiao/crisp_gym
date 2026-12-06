@@ -1381,3 +1381,46 @@ runs AGAINST the push along TCP z (−0.33); every such frame has the gripper
 closed (gripper open: too few frames to rank). Read: in this task the skins
 measure the grip on a held object, not the push or pull the arm exerts, and
 63 % of their readings carry no load at all. HANDOFF §7.
+
+---
+
+## Sheet 14 · Do the Franka skins carry the load? Held-out scores (read-only)
+
+**Why.** Sheet 13: on `franka_electricbox` the SUMMED reading tracks the force
+the arm feels only weakly (+0.38), and 63 % of the readings carry no load. The
+pattern over the 72 taxels might still carry it (a pull shears an object
+against the pads and shifts where they press). This fits, cross-fitted by
+episode, four models that predict the push at the TCP from the joint torques:
+the motion alone, plus each skin's sum, plus the grids through a small
+convolution (it assumes 12 rows × 6 columns; pass `--tactile-shape ROWS COLS`
+if the real layout differs), plus the raw taxels with no layout. Each is scored
+on held-out episodes. Readings on a log scale.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The scores (a few minutes: the two encoders train on the CPU).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/score_tactile_force.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/tactile_force_scores.json
+```
+
+**Works:** a header with the share of each kind of frame (sheet 13: both 7.5 %,
+skin only 13.0 %, arm only 4.4 %), then one row per model.
+
+How to read it:
+- `both: R2` is the question. `motion` is the baseline (the arm's lag and
+  dynamics, no skins). If `encoder` or `taxels` is clearly above it (by 0.2 or
+  more), the pattern on the skins carries the load. If `linear` is as good as
+  them, the sum is enough; if none rises above `motion`, the skins do not
+  carry it in this task.
+- `skin only: mean |pred| / |true|`: on readings with no load, a usable model
+  predicts little (the true value is the torque estimate's floor, ~4 N).
+- `arm only`: contacts the skins never see; only the motion can help there.
+
+**Paste back:** the whole output of step 2.
+
+**Result:** not run yet.
