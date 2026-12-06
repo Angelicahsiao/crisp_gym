@@ -403,3 +403,14 @@ def test_sheets_are_written_without_recorded_tracks(tmp_path):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# ── episodes tracked only at their start (track_points.py --max-frames) ──────
+
+
+def test_only_chunks_inside_the_tracked_stretch_are_evaluated():
+    # 40-step chunks, action row t holds image t + 1: the chunk of frame f reaches image f + 40.
+    assert ol.chunk_inside_tracked(0, 40, 1, None)  # whole episode tracked
+    assert ol.chunk_inside_tracked(1459, 40, 1, 1500)  # last image 1499: tracked
+    assert not ol.chunk_inside_tracked(1460, 40, 1, 1500)  # last image 1500: not tracked
+    assert not ol.chunk_inside_tracked(0, 40, 1, 30)  # an episode tracked shorter than one chunk

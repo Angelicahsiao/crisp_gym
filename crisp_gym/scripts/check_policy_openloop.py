@@ -1296,6 +1296,17 @@ def dataset_track_stamp(ds) -> dict | None:
         return None
 
 
+def chunk_inside_tracked(frame: int, chunk_len: int, row_shift: int, tracked: int | None) -> bool:
+    """Whether every image a chunk's recorded tracks come from was tracked.
+
+    The chunk of episode frame ``frame`` covers action rows frame ..
+    frame + chunk_len - 1, and action row t holds the points of image
+    t + row_shift. ``tracked``: the episode's tracked frames (track_points.py
+    --max-frames), None when the whole episode was tracked.
+    """
+    return tracked is None or frame + chunk_len - 1 + row_shift < tracked
+
+
 def track_layout_problem(layout: dict, model_dim, dataset_dim, dataset_stamp) -> str | None:
     """Why the track report cannot run on this checkpoint + dataset, or None when it can."""
     n = len(layout["action_names"])
@@ -1622,6 +1633,23 @@ def main():
     for ep, lo, hi in episode_ranges:
         logger.info(f"[openloop] episode {ep}: dataset rows {lo}..{hi - 1} ({hi - lo} frames)")
 
+    # Episodes tracked only on their first frames (track_points.py --max-frames,
+    # recorded by build_track_dataset.py): evaluate only frames whose action
+    # chunk stays inside the tracked stretch, so untracked rows never count as
+    # "not visible" in the comparison.
+    tracked_limit: dict[int, int] = {}
+    if track_actions is not None:
+        recorded = (dataset_track_stamp(ds) or {}).get("tracked_frames") or {}
+        asked = {int(e) for e, _, _ in episode_ranges}
+        tracked_limit = {int(e): int(n) for e, n in recorded.items() if int(e) in asked}
+        if tracked_limit:
+            logger.info(
+                "[openloop] tracked only on their first frames (track_points.py --max-frames): %s; "
+                "frames whose action chunk reaches past that are left out",
+                ", ".join(f"episode {e} ({n} frames)" for e, n in sorted(tracked_limit.items())),
+            )
+    track_shift = int(track_layout.get("row_shift", 1)) if track_layout else 1
+
     rows: dict[str, list[list[float]]] = {}
     baseline_ok = True
     n_done = 0
@@ -1629,14 +1657,19 @@ def main():
     evaluated_rows: list[int] = []
     for ep, lo, hi in episode_ranges:
         frames_per_episode.setdefault(ep, 0)
+        limit = tracked_limit.get(int(ep))
         for idx in range(lo, hi, args.stride):
             if n_done >= args.max_frames:
+                break
+            if limit is not None and idx - lo >= limit:
                 break
             item = wrapped[idx]
             if lrp.POSE_ACTION_KEY not in item:
                 continue
             rec = item[lrp.POSE_ACTION_KEY]
             rec = rec.numpy() if hasattr(rec, "numpy") else np.asarray(rec)
+            if not chunk_inside_tracked(idx - lo, len(rec), track_shift, limit):
+                continue  # its chunk's last rows show untracked images
             rec = rec[offset:]  # row k is now the same timestep as pred[k]
             try:
                 pred = _predict(idx)

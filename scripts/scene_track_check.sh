@@ -42,7 +42,13 @@ set -euo pipefail
 #                               never inside it (it may be a git/DVC repository)
 #   REF_EPISODE=                reference episode (default: its first clicked one)
 #   FRAME=0                     frame of each episode the carried-over points go on
-#   STRIDE=5  MAX_FRAMES=2000   frames evaluated by the check
+#   STRIDE=5  MAX_FRAMES=2000   frames evaluated by the check (MAX_FRAMES: in total, over
+#                               all episodes; long rollouts need more, or a larger STRIDE)
+#   TRACK_FRAMES=               track only the first N frames of each episode, e.g. 1500
+#                               for long rollouts (RoboTracker keeps the tracked stretch on
+#                               the GPU; ~1500 frames fit in 32 GB). The check then leaves
+#                               out frames whose action chunk reaches past it. Episodes
+#                               already tracked keep their range: delete $OUT/tracks to redo.
 #   SEEDS=3   SCORE_FRAMES=16   --track-score seed spread
 #   OCCLUSION=0                 1 = also write occlusion maps ($OUT/occlusion)
 #   DRY_RUN=0                   1 = print the commands, run nothing
@@ -111,6 +117,10 @@ REF_EPISODE="${REF_EPISODE:-}"
 FRAME="${FRAME:-0}"
 STRIDE="${STRIDE:-5}"
 MAX_FRAMES="${MAX_FRAMES:-2000}"
+TRACK_FRAMES="${TRACK_FRAMES:-}"
+if [ -n "$TRACK_FRAMES" ]; then
+    [[ "$TRACK_FRAMES" =~ ^[1-9][0-9]*$ ]] || fail "TRACK_FRAMES must be a whole number above 0, got: $TRACK_FRAMES"
+fi
 SEEDS="${SEEDS:-3}"
 SCORE_FRAMES="${SCORE_FRAMES:-16}"
 OCCLUSION="${OCCLUSION:-0}"
@@ -184,6 +194,7 @@ else
     CMD=(python "$TOOLS/track_points.py" --root "$DATASET" --queries "$STARTS"
          --out "$OUT/tracks" --preview "${PREVIEW[@]}")
     [ -n "$ROBOTRACK" ] && CMD+=(--robotrack-repo "$ROBOTRACK")
+    [ -n "$TRACK_FRAMES" ] && CMD+=(--max-frames "$TRACK_FRAMES")
     run "${CMD[@]}"
 fi
 

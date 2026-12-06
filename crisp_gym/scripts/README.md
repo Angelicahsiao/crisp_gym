@@ -846,6 +846,16 @@ python crisp_gym/scripts/track_points.py \
 Look at the previews and the flagged episodes before building anything on the
 tracks. A rerun skips episodes already tracked (`--overwrite` to redo them).
 
+**Long episodes** (rollouts of minutes): RoboTracker keeps the whole tracked
+stretch on the GPU, so a long episode can run out of memory (about 1500 frames fit
+in 32 GB). `--max-frames N` tracks only the first N frames of each episode and
+stores the rest as untracked (`tracked_frames` in the `.npz` and in `summary.csv`).
+`build_track_dataset.py` records it in the copy's stamp and warns; the open-loop
+check then evaluates only frames whose action chunk stays inside the tracked
+stretch. Use it for a scene check, not for a training copy. In
+`scripts/scene_track_check.sh` the same is `TRACK_FRAMES=N`; long rollouts also need
+a larger `MAX_FRAMES` (a total over all episodes) or `STRIDE`.
+
 ### `build_track_dataset.py` (GPU PC) — step 3: the training copy
 
 Writes a NEW dataset (the source is not changed) whose action is

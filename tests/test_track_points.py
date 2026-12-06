@@ -144,8 +144,10 @@ def test_the_summary_counts_visibility_from_the_click_and_flags_jumps():
     result["visible"][6:8, 0] = False  # two lost frames after it
     result["tracks"][5:, 0] = [300.0, 0.0]  # a jump of 300 px between frames 4 and 5
     rows = tp.summarize(result, ["button_a", "lid"], IMAGE_HW, jump_fraction=0.05)  # limit 64 px
-    assert rows[0] == {"point": "button_a", "query_frame": 2, "visible_share": 0.75, "jumps": 1}
-    assert rows[1] == {"point": "lid", "query_frame": -1, "visible_share": 0.0, "jumps": 0}
+    assert rows[0] == {"point": "button_a", "query_frame": 2, "visible_share": 0.75, "jumps": 1,
+                       "tracked_frames": 10}
+    assert rows[1] == {"point": "lid", "query_frame": -1, "visible_share": 0.0, "jumps": 0,
+                       "tracked_frames": 10}
 
 
 def test_an_episode_file_holds_the_documented_arrays(tmp_path):
@@ -189,19 +191,22 @@ class FakeVideo:
 
     def __init__(self, hw=IMAGE_HW, no_image=None):
         self.decoded = []
+        self.limits = []
         self.no_image = no_image or {}  # episode -> frames without an image
         self.source = types.SimpleNamespace(
             ranges={0: (0, 6), 1: (6, 12), 2: (12, 18)},
             frame=lambda ep, i: np.zeros((*hw, 3), np.uint8),
         )
 
-    def frames(self, episode, sizes):
+    def frames(self, episode, sizes, limit=None):
         self.decoded.append(episode)
+        self.limits.append(limit)
         self.last_missing = list(self.no_image.get(episode, []))
         self.last_missing_reason = (
             "IndexError: Invalid frame index=4806" if self.last_missing else ""
         )
-        return [np.zeros((6, h, w, 3), np.uint8) for h, w in sizes]
+        n = 6 if limit is None else min(6, limit)
+        return [np.zeros((n, h, w, 3), np.uint8) for h, w in sizes]
 
 
 def queries(episodes):
@@ -233,6 +238,7 @@ def test_a_run_tracks_the_labelled_episodes_and_writes_the_summary(tmp_path, cap
         "visible_share": "1.0",
         "jumps": "0",
         "undecodable_frames": "0",
+        "tracked_frames": "6",
     }
     assert any("not in the dataset" in r.getMessage() for r in caplog.records)
 
@@ -259,6 +265,72 @@ def test_episodes_without_clicks_are_skipped_by_name(tmp_path, caplog):
 def test_frames_of_another_size_than_the_clicks_are_refused(tmp_path):
     with pytest.raises(SystemExit, match="clicks were made on 1280x800 frames"):
         tp.run(FakeVideo(hw=(400, 640)), queries({0: labels(door_frame=2)}), fake_track(), tmp_path)
+
+
+def test_padding_marks_the_frames_after_the_tracked_stretch_as_untracked():
+    frames = np.zeros((4, *TRACK_HW, 3), np.uint8)
+    xy, qf = tp.episode_queries(labels(door_frame=2), POINTS)
+    out = tp.pad_untracked(tp.track_episode(frames, xy, qf, IMAGE_HW, fake_track()), 7)
+    assert int(out["tracked_frames"]) == 4
+    assert out["tracks"].shape == (7, 3, 2) and out["visible"].shape == out["visibility"].shape == (7, 3)
+    assert not out["visible"][4:].any() and not out["visibility"][4:].any()
+    np.testing.assert_array_equal(out["tracks"][4:, 0], np.repeat(out["tracks"][3:4, 0], 3, 0))
+    full = tp.pad_untracked(tp.track_episode(frames, xy, qf, IMAGE_HW, fake_track()), 4)
+    assert int(full["tracked_frames"]) == 4 and full["tracks"].shape == (4, 3, 2)
+
+
+def test_the_summary_counts_only_the_tracked_frames():
+    result = {"tracks": np.zeros((10, 1, 2), np.float32), "visible": np.zeros((10, 1), bool),
+              "query_frames": np.array([0]), "tracked_frames": 4}
+    result["visible"][:4] = True
+    rows = tp.summarize(result, ["button_a"], IMAGE_HW, jump_fraction=0.05)
+    assert rows[0]["visible_share"] == 1.0 and rows[0]["tracked_frames"] == 4
+
+
+def test_max_frames_tracks_only_the_start_of_each_episode(tmp_path, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    video, track = FakeVideo(), fake_track()
+    q = queries({0: labels(door_frame=2), 1: labels(door_frame=5)})
+    rows = tp.run(video, q, track, tmp_path, max_frames=4)
+    assert video.limits == [4, 4]
+    assert [c[0] for c in track.calls] == [4, 4]  # the tracker saw 4 frames per episode
+    assert track.calls[1][2].tolist() == [0]  # episode 1: the door's click (frame 5) is not tracked
+    with np.load(tmp_path / "episode_000000.npz") as d:
+        assert int(d["tracked_frames"]) == 4 and d["tracks"].shape[0] == 6
+        assert not d["visible"][4:].any() and d["visible"][:4, 0].all()
+    with np.load(tmp_path / "episode_000001.npz") as d:
+        assert d["query_frames"].tolist()[:2] == [0, 5]  # the clicks as made
+        assert not d["visible"][:, 1].any()
+    door1 = [r for r in rows if r["episode"] == 1 and r["point"] == "door_a"][0]
+    assert door1 == {"episode": 1, "point": "door_a", "query_frame": 5, "visible_share": 0.0, "jumps": 0,
+                     "undecodable_frames": 0, "tracked_frames": 4}
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "6 frames (the first 4 tracked)" in text
+    assert "['door_a'] clicked after frame 3, the last tracked one" in text
+
+
+def test_a_limit_longer_than_the_episode_tracks_all_of_it(tmp_path):
+    video, track = FakeVideo(), fake_track()
+    tp.run(video, queries({0: labels(door_frame=2)}), track, tmp_path, max_frames=50)
+    assert video.limits == [None] and track.calls[0][0] == 6
+    with np.load(tmp_path / "episode_000000.npz") as d:
+        assert int(d["tracked_frames"]) == 6
+
+
+def test_episodes_kept_from_a_run_with_another_range_are_named(tmp_path, caplog):
+    q = queries({0: labels(door_frame=2)})
+    tp.run(FakeVideo(), q, fake_track(), tmp_path)  # all 6 frames
+    video = FakeVideo()
+    tp.run(video, q, fake_track(), tmp_path, max_frames=4)
+    assert video.decoded == []  # kept, not tracked again
+    assert any("tracked 6 of its 6 frames (this run would track 4)" in r.getMessage() for r in caplog.records)
+
+
+def test_max_frames_must_be_positive():
+    with pytest.raises(SystemExit, match="at least 1"):
+        tp.main(["--root", "x", "--queries", "y", "--out", "z", "--max-frames", "0"])
 
 
 def test_a_preview_is_drawn_for_the_episodes_asked_for(tmp_path):

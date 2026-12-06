@@ -117,6 +117,7 @@ def test_the_four_steps_in_order_with_their_arguments(layout):
     assert _value(prefill, "--reference-episode") == "4" and _value(prefill, "--robotrack-repo") == "/rt"
     assert _value(track, "--queries") == f"{out}/suggestions.json"
     assert track[track.index("--preview") + 1:track.index("--preview") + 4] == ["0", "1", "2"]
+    assert "--max-frames" not in track  # whole episodes unless TRACK_FRAMES
     assert _value(build, "--queries") == f"{out}/suggestions.json"
     assert _value(build, "--out") == f"{out}/track_copy"
     assert _value(check, "--repo-id") == f"{out}/track_copy"
@@ -126,6 +127,13 @@ def test_the_four_steps_in_order_with_their_arguments(layout):
     assert check[-2:] == ["--num-inference-steps", "10"]  # extra arguments go last
     # the starting points the tracks were made from are remembered
     assert (out / "starting_points.sha256").read_text().strip() == _sha(out / "suggestions.json")
+
+
+def test_track_frames_limits_the_tracking_to_the_start_of_each_episode(layout):
+    proc, calls = _run(layout, {"TRACK_FRAMES": "1500"})
+    assert proc.returncode == 0, proc.stderr
+    track = [c for c in calls if _tool(c) == "track_points.py"][0]
+    assert _value(track, "--max-frames") == "1500"
 
 
 def test_occlusion_on_request(layout):
@@ -245,6 +253,8 @@ def test_a_failed_check_is_reported_with_its_log(layout):
         ({"QUERIES": "/nowhere/clicks.json"}, "No clicks at QUERIES="),
         ({"STRIDE": "five"}, "STRIDE must be a whole number"),
         ({"OCCLUSION": "yes"}, "OCCLUSION must be 0 or 1"),
+        ({"TRACK_FRAMES": "0"}, "TRACK_FRAMES must be a whole number above 0"),
+        ({"TRACK_FRAMES": "1.5k"}, "TRACK_FRAMES must be a whole number above 0"),
     ],
 )
 def test_bad_settings_exit_2_before_anything_runs(layout, env, message):

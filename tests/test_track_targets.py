@@ -565,3 +565,56 @@ def test_groot_with_its_own_relative_actions_is_refused_and_uninstall_restores(l
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# ── episodes tracked only at their start (track_points.py --max-frames) ──────
+
+
+def _mark_tracked_frames(path: Path, n: int) -> None:
+    with np.load(path) as d:
+        arrays = {k: d[k] for k in d.files}
+    arrays["visible"][n:] = False
+    arrays["visibility"][n:] = 0.0
+    arrays["tracked_frames"] = np.asarray(n, np.int32)
+    np.savez(path, **arrays)
+
+
+def test_partly_tracked_episodes_are_found(tmp_path):
+    _write_tracks(tmp_path / "tracks", [0, 1, 2], T=12)
+    _mark_tracked_frames(tmp_path / "tracks" / "episode_000001.npz", 5)
+    _mark_tracked_frames(tmp_path / "tracks" / "episode_000002.npz", 12)  # all of it: not partial
+    columns = {"episode_index": np.repeat([0, 1, 2], 12)}
+    assert btd.partly_tracked(tmp_path / "tracks", columns) == {"1": 5}
+
+
+@needs_lerobot
+def test_a_copy_from_partly_tracked_episodes_records_it_and_warns(tmp_path, caplog):
+    import logging
+
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    names = ["x", "y", "z"] + [f"rot6d_{i}" for i in range(6)]
+    features = {
+        "observation.state.cartesian": {"dtype": "float32", "shape": (9,), "names": names},
+        "observation.state": {"dtype": "float32", "shape": (10,), "names": names + ["gripper"]},
+        "action": {"dtype": "float32", "shape": (10,), "names": names + ["gripper"]},
+    }
+    ds = LeRobotDataset.create("local/src", fps=15, features=features, root=tmp_path / "src", use_videos=False)
+    for ep in range(2):
+        for t in range(12):
+            pose = np.r_[[0.1 * t + ep, 0.0, 0.3], [1, 0, 0, 0, 1, 0]].astype(np.float32)
+            ds.add_frame({"observation.state.cartesian": pose, "observation.state": np.r_[pose, 0.5].astype(np.float32),
+                          "action": np.r_[pose, 0.25].astype(np.float32), "task": "t"})
+        ds.save_episode()
+    ds.finalize()
+    _write_tracks(tmp_path / "tracks", [0, 1], T=12)
+    _mark_tracked_frames(tmp_path / "tracks" / "episode_000001.npz", 7)
+    caplog.set_level(logging.WARNING)
+    stamp = btd.build(tmp_path / "src", tmp_path / "tracks", tmp_path / "out")
+    assert stamp["tracked_frames"] == {"1": 7}
+    on_disk = json.loads((tmp_path / "out" / "meta" / "track_targets.json").read_text())
+    assert on_disk["tracked_frames"] == {"1": 7}
+    assert any("do NOT train on this copy" in r.getMessage() for r in caplog.records)
+    new = LeRobotDataset("local/out", root=tmp_path / "out")
+    assert float(new[12 + 3]["action"][11]) == 1.0  # episode 1, tracked part: visible
+    assert float(new[12 + 9]["action"][11]) == 0.0  # past the tracked stretch: not visible

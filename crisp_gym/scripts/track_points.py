@@ -171,17 +171,43 @@ def track_episode(
     }
 
 
+def pad_untracked(result: dict, total: int) -> dict:
+    """A result tracked on an episode's first frames, extended to all ``total`` frames.
+
+    The frames after the tracked stretch are not visible and hold the last
+    tracked position; ``tracked_frames`` says where the tracked stretch ends,
+    so build_track_dataset.py and check_policy_openloop.py can tell untracked
+    frames from frames where the point was hidden.
+    """
+    n = len(result["tracks"])
+    out = dict(result)
+    out["tracked_frames"] = np.asarray(n, np.int32)
+    extra = int(total) - n
+    if extra > 0:
+        out["tracks"] = np.concatenate([result["tracks"], np.repeat(result["tracks"][-1:], extra, 0)])
+        out["visibility"] = np.concatenate(
+            [result["visibility"], np.zeros((extra,) + result["visibility"].shape[1:], np.float32)])
+        out["visible"] = np.concatenate(
+            [result["visible"], np.zeros((extra,) + result["visible"].shape[1:], bool)])
+    return out
+
+
 def summarize(result: dict, points: list[str], image_hw, jump_fraction: float) -> list[dict]:
-    """Per point: query frame, visible share from the query frame on, and jumps."""
+    """Per point: query frame, visible share from the query frame on, and jumps.
+
+    Both count only the tracked frames (all of them, unless --max-frames).
+    """
     rows = []
     limit = jump_fraction * image_hw[1]
+    tracked = int(result.get("tracked_frames", len(result["visible"])))
     for i, name in enumerate(points):
         q = int(result["query_frames"][i])
-        if q < 0:
-            rows.append({"point": name, "query_frame": -1, "visible_share": 0.0, "jumps": 0})
+        if q < 0 or q >= tracked:
+            rows.append({"point": name, "query_frame": q if q >= 0 else -1, "visible_share": 0.0,
+                         "jumps": 0, "tracked_frames": tracked})
             continue
-        vis = result["visible"][q:, i]
-        xy = result["tracks"][q:, i]
+        vis = result["visible"][q:tracked, i]
+        xy = result["tracks"][q:tracked, i]
         both = vis[1:] & vis[:-1]
         steps = np.linalg.norm(np.diff(xy, axis=0), axis=1)
         rows.append(
@@ -190,6 +216,7 @@ def summarize(result: dict, points: list[str], image_hw, jump_fraction: float) -
                 "query_frame": q,
                 "visible_share": round(float(vis.mean()), 3),
                 "jumps": int(np.sum(both & (steps > limit))),
+                "tracked_frames": tracked,
             }
         )
     return rows
@@ -339,15 +366,18 @@ class EpisodeVideo:
             frames = frames[None]
         return [to_hwc_uint8(f) for f in frames]
 
-    def frames(self, episode: int, sizes: list[tuple[int, int]]) -> list[np.ndarray]:
+    def frames(self, episode: int, sizes: list[tuple[int, int]], limit: int | None = None) -> list[np.ndarray]:
         """The episode at each requested (H, W), as [T, H, W, 3] uint8 arrays.
 
+        ``limit``: only the episode's first ``limit`` frames.
         Frames whose image cannot be decoded are filled with the nearest
         decoded frame; their indices are left in ``self.last_missing``.
         """
         import cv2
 
         lo, hi = self.source.ranges[int(episode)]
+        if limit is not None:
+            hi = min(hi, lo + int(limit))
         rows = list(range(lo, hi))
         self.last_missing: list[int] = []
         self.last_missing_reason = ""
@@ -443,8 +473,15 @@ def run(
     jump_fraction: float = 0.05,
     fps: float = 15.0,
     preview_width: int = 640,
+    max_frames: int | None = None,
 ) -> list[dict]:
-    """Track every requested labelled episode; returns the summary rows."""
+    """Track every requested labelled episode; returns the summary rows.
+
+    ``max_frames``: track only each episode's first ``max_frames`` frames
+    (RoboTracker keeps the whole tracked stretch on the GPU, so a long
+    episode can run out of memory). The rest of the episode is stored as
+    untracked (``pad_untracked``).
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     points = list(queries["points"])
     image_hw = tuple(int(v) for v in queries["image_size"])
@@ -478,7 +515,18 @@ def run(
             logger.info("[%d/%d] episode %d: already tracked", n, len(todo), ep)
             with np.load(path) as old:
                 result = {k: old[k] for k in ("tracks", "visible", "query_frames")}
+                if "tracked_frames" in old:
+                    result["tracked_frames"] = int(old["tracked_frames"])
                 no_image = old["undecodable_frames"].tolist() if "undecodable_frames" in old else []
+            total = len(result["tracks"])
+            had = int(result.get("tracked_frames", total))
+            would = total if max_frames is None else min(total, int(max_frames))
+            if had != would:
+                logger.warning(
+                    "episode %d: kept from an earlier run, which tracked %d of its %d frames (this "
+                    "run would track %d). --overwrite, or delete its .npz, to track it again.",
+                    ep, had, total, would,
+                )
             if no_image:
                 broken[ep] = no_image
             rows += [
@@ -488,10 +536,24 @@ def run(
             continue
         t0 = time.time()
         sizes = [TRACK_SIZE] + ([(ph, pw)] if ep in preview else [])
-        decoded = video.frames(ep, sizes)
+        lo, hi = video.source.ranges[ep]
+        total = hi - lo
+        limit = None if max_frames is None or int(max_frames) >= total else int(max_frames)
+        decoded = video.frames(ep, sizes) if limit is None else video.frames(ep, sizes, limit=limit)
         no_image = sorted(getattr(video, "last_missing", []) or [])
         xy, qf = episode_queries(labelled[ep], points)
-        result = track_episode(decoded[0], xy, qf, image_hw, track_fn)
+        qf_track = qf.copy()
+        if limit is not None:
+            late = [points[i] for i in np.flatnonzero(qf >= limit)]
+            if late:
+                logger.warning(
+                    "episode %d: %s clicked after frame %d, the last tracked one (--max-frames): "
+                    "not tracked", ep, late, limit - 1,
+                )
+                qf_track[qf >= limit] = -1
+        result = track_episode(decoded[0], xy, qf_track, image_hw, track_fn)
+        result["query_frames"] = qf.astype(np.int32)  # the clicks as made, tracked or not
+        result = pad_untracked(result, total)
         if no_image:
             # Tracked on a neighbour's image: not an observation of these frames.
             result["visible"][no_image] = False
@@ -525,11 +587,12 @@ def run(
             for r in summary
         )
         logger.info(
-            "[%d/%d] episode %d: %d frames in %.1f s | visible from the click on: %s",
+            "[%d/%d] episode %d: %d frames%s in %.1f s | visible from the click on: %s",
             n,
             len(todo),
             ep,
-            len(decoded[0]),
+            total,
+            "" if limit is None else f" (the first {limit} tracked)",
             time.time() - t0,
             shares,
         )
@@ -543,6 +606,7 @@ def run(
                 "visible_share",
                 "jumps",
                 "undecodable_frames",
+                "tracked_frames",
             ],
         )
         writer.writeheader()
@@ -589,6 +653,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite", action="store_true", help="track episodes that already have an .npz again"
     )
     p.add_argument(
+        "--max-frames",
+        type=int,
+        default=None,
+        help="track only the first N frames of each episode (RoboTracker keeps the tracked "
+        "stretch on the GPU: about 1500 frames fit in 32 GB). The rest is stored as untracked; "
+        "build_track_dataset.py records it and check_policy_openloop.py leaves it out. For a "
+        "scene check, not for a training copy",
+    )
+    p.add_argument(
         "--jump-fraction",
         type=float,
         default=0.05,
@@ -600,6 +673,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.max_frames is not None and args.max_frames < 1:
+        raise SystemExit("--max-frames must be at least 1")
     logging.basicConfig(
         level=args.log_level.upper(),
         force=True,
@@ -626,6 +701,7 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint=args.checkpoint,
         jump_fraction=args.jump_fraction,
         fps=fps,
+        max_frames=args.max_frames,
     )
     return 0
 

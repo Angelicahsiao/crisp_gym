@@ -292,6 +292,24 @@ def compute_new_actions(
     return new, layout, report, points, image_hw
 
 
+def partly_tracked(tracks_dir: Path, columns: dict) -> dict[str, int]:
+    """Episodes tracked only on their first frames (track_points.py --max-frames): {episode: frames}.
+
+    Their later frames are marked not visible in the copy although nobody
+    looked: fine for a scene check (check_policy_openloop.py leaves them out
+    via the stamp), wrong as training targets.
+    """
+    ep_col = np.asarray(columns["episode_index"]).astype(np.int64)
+    out = {}
+    for ep in sorted(set(ep_col.tolist())):
+        with np.load(tracks_dir / f"episode_{ep:06d}.npz") as d:
+            if "tracked_frames" in d:
+                n, rows = int(d["tracked_frames"]), int(np.count_nonzero(ep_col == ep))
+                if n < rows:
+                    out[str(ep)] = n
+    return out
+
+
 def _read_columns(root: Path) -> dict:
     import pandas as pd
 
@@ -451,6 +469,17 @@ def build(
             "queries": str(queries.resolve()) if queries else None,
         },
     }
+    partial = partly_tracked(tracks_dir, columns)
+    if partial:
+        # Read by check_policy_openloop.py, which then evaluates only frames whose
+        # action chunk stays inside the tracked stretch.
+        stamp["tracked_frames"] = partial
+        logger.warning(
+            "%d episode(s) were tracked only on their first frames (track_points.py --max-frames): "
+            "%s. Their later frames are marked not visible. Fine for a scene check "
+            "(check_policy_openloop.py leaves them out); do NOT train on this copy.",
+            len(partial), ", ".join(f"{e}: {n}" for e, n in partial.items()),
+        )
     tmp = out / (STAMP + ".tmp")
     tmp.write_text(json.dumps(stamp, indent=1))
     os.replace(tmp, out / STAMP)
