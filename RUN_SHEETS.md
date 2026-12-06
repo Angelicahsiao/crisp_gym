@@ -1317,3 +1317,58 @@ The simulated robot set, for comparison: whole pads lit over 1–2 s presses,
 approach +z (0.87), rank correlation +0.96. On the real robots the reading
 tracks the command gap only weakly, readings are short and few-taxel, and most
 come with the gripper closed. HANDOFF §7.
+
+---
+
+## Sheet 13 · The Franka skins against the force the arm feels (read-only)
+
+**Why.** Sheet 12: on `franka_electricbox` the skins read in short, few-taxel
+bursts, mostly with the gripper closed, and their reading tracks the command
+gap only weakly (+0.19). That could be self-contact (F9), or skins that do feel
+the contacts while the command gap is mostly something else (teleoperation lag).
+The Franka records its joint torques, which give the contact force at the TCP
+independently of the skins (the audit's step C, each episode's resting torque
+removed). This sheet compares the two, frame by frame. The owner: the skins sit
+at the fingertips, and only their front touches in these tasks.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The report of the Franka dataset, now with the force section (well under a
+   minute).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/inspect_tactile.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/tactile_force_report.json
+```
+
+**Works:** the block of sheet 12, ending in a new section (a synthetic test set,
+cloud session):
+
+```
+   force from the joint torques (FR3; TCP rigid on the flange within 0.00 mm): the arm feels contact on 15.0% of frames
+      skin and arm both: 15.0% of frames; arm only: 0.0%; skin only: 4.2%
+      skin-only readings with the gripper closed: 100.0%
+      force where both feel contact: median 23 N (10-90%: 10.8-35.2, max 36)
+      force where neither does: median 0 N (10-90%: 0-0, max 0)
+      rank correlation of the reading, where both feel contact: with the force +1.00, with the push along TCP z +1.00
+         gripper open +1.00, gripper closed -
+```
+
+How to read it:
+- `skin only` large, and mostly with the gripper closed: readings the arm does
+  not feel, i.e. self-contact or touches too light for the joints. They would
+  have to be masked before fitting the correction model.
+- `arm only` large: contacts that do not reach the fingertips (the gripper body
+  or the outside of the fingers takes the load).
+- the rank correlation with the force, where both feel contact: clearly
+  positive means the skins do measure the contact force there, and the weak
+  link to the command gap (sheet 12) is the gap's fault, not the skins'.
+  `TCP rigid on the flange` above 5 mm, or `none (...)` instead of the
+  section, means the kinematics did not fit this recording: paste it anyway.
+
+**Paste back:** the whole output of step 2.
+
+**Result:** not run yet.
