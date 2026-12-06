@@ -1296,4 +1296,24 @@ The UMI block says `command: none`. The JSON keeps every number.
 
 **Paste back:** the whole output of step 2.
 
-**Result:** not run yet.
+**Result (2026-12-06, owner).** Contact frames only, unless said otherwise:
+
+| | franka_electricbox | umi_electricbox | ur_electricbox |
+|---|---|---|---|
+| episodes / frames | 100 / 50,125 | 217 / 100,181 | 10 / 2,778 |
+| skins read on (left / right) | 17.7 % / 9.4 % of frames | 8.6 % / 3.5 % | 12.2 % / 7.2 % |
+| summed reading, median (left / right) | 60 / 1,220 | 61 / 5,100 | 3,240 / 3,190 |
+| taxels lit, median (left / right) | 1 / 3 | 2 / 8 | 14 / 11.5 |
+| dead taxels (left / right, of 72) | 17 / 12 | 36 / 35 | 18 / 26 |
+| readings with the gripper closed (left / right) | 88.9 % / 100 % | 88.9 % / 88.8 % | – (gripper column constant) |
+| contacts per episode, median length | 7.1, 0.33 s | 4.0, 0.27 s | 3.9, 0.20 s |
+| TCP speed, median (all / contact frames) | 40.7 / 36.4 mm/s | 46.4 / 14.8 mm/s | 17.5 / 12.6 mm/s |
+| approach before contact, TCP frame (consistency) | none common (0.07) | +z (0.48) | mostly +z (0.44) |
+| command gap, contact / free, median | 30.1 / 24.0 mm | – | 24.2 / 13.5 mm |
+| gap direction on contact, TCP frame (consistency) | mostly −z (0.28) | – | +z (0.69) |
+| rank correlation, reading vs gap | +0.19 | – | +0.39 |
+
+The simulated robot set, for comparison: whole pads lit over 1–2 s presses,
+approach +z (0.87), rank correlation +0.96. On the real robots the reading
+tracks the command gap only weakly, readings are short and few-taxel, and most
+come with the gripper closed. HANDOFF §7.

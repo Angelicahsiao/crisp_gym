@@ -1200,6 +1200,24 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **The real datasets, compared (2026-12-06, owner, RUN_SHEETS sheets 11–12,
+  `inspect_tactile.py`).** Re-recorded since the 2026-11-16 audit:
+  `franka_electricbox` is now 100 episodes / 50,125 frames WITH
+  `extra.tactile.left/right` (72 taxels, raw counts, no stamp columns) and
+  `extra.gripper_target`; `umi_electricbox` 217 episodes / 100,181 frames,
+  tactile with stamps (synced on 100 % of frames), `extra.target_cartesian`
+  all zero; `ur_electricbox` 10 episodes. Owner: the skins on the Franka and
+  the UMI device are the same; only `extra.tactile.left/right` are taxels
+  (`.source_stamp_ns` / `.sync_*` are bookkeeping). On contact frames: the
+  Franka and UMI readings are short (median 0.27–0.33 s) and few-taxel
+  (median 1–8 lit), 89–100 % of them with the gripper closed (self-contact,
+  F9, or closed-gripper work: this report cannot tell); half of each UMI pad
+  never reads (35–36 dead taxels); the reading tracks the command gap only
+  weakly (rank correlation +0.19 Franka, +0.39 UR; +0.96 in the simulation).
+  UMI and UR approach contacts along the TCP's +z (consistency 0.48, 0.44),
+  so their TCP frames look alike; the Franka has no common approach (0.07)
+  and its contact gap points mostly along −z (0.28). So the correction model
+  of F8 has no usable tactile signal in these recordings yet.
 - **F8 holds at 200 N/m too (2026-12-06, owner, RUN_SHEETS sheet 11).** The
   hand-held demonstrations of sheet 9, relabelled by a linear model fitted on
   the 200 N/m robot demonstrations (1.0 N from the true push on contact
