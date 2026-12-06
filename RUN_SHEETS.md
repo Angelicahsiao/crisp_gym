@@ -1245,3 +1245,55 @@ pushes harder than needed (1.40) and keeps the hand-held demonstrations' faster
 timing. Step 2's tables were not pasted. Part B's output is in the chat of
 2026-12-06; it goes into HANDOFF §7 once the owner has confirmed what it shows
 (sensor scales, a re-recorded franka_electricbox).
+
+---
+
+## Sheet 12 · The real datasets, compared before F8 on real data (read-only)
+
+**Why.** Simulation says a correction model taught on robot data can relabel
+handheld data (sheets 8–11). Before fitting one on the real Franka / UR data and
+applying it to the UMI data, the recordings have to be comparable. The owner:
+the skins on the Franka and the UMI device are the same; the trajectories and
+the readings differ because one is teleoperated and the other handheld. Sheet
+11's first look took percentiles over ALL frames, which mostly measure how
+often a skin touches. `inspect_tactile.py` describes the readings on contact
+frames only, the contacts themselves, readings with the gripper closed
+(self-contact), the approach direction in the TCP frame (do both kinds of
+recording mean the same by the TCP axes?), and, for the robot data, how the
+command gap grows with the reading. It changes nothing.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The report of the three datasets (well under a minute).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/inspect_tactile.py /workspace/datasets/franka_electricbox/lerobot /workspace/datasets/umi_electricbox/lerobot /workspace/datasets/ur_electricbox/lerobot --json /workspace/team/anglica/outputs/tactile_report.json
+```
+
+**Works:** one block per dataset, e.g. (a simulated robot set, cloud session):
+
+```
+== k400: 200 episodes, 20111 frames, 15 fps
+   left skin: reads on 59.0% of frames; 0 dead taxels
+      summed reading on contact frames: median 1.84 (10-90%: 0.652-5.31, max 25.8)
+      taxels lit on contact frames: median 17 (10-90%: 8-72, max 72)
+      share of its readings with the gripper closed: -
+   ...
+   contacts: 410 (2.0 per episode), lasting median 1.8 s (10-90%: 1.27-2.93, max 4.6)
+   TCP speed: median 17.2 mm/s (...); on contact frames median 3.54 mm/s (...)
+   approach before contact, TCP frame: (+0.01, -0.01, +1.00), consistency 0.87, n 410
+   command gap on contact frames: median 11.6 mm (...)
+   command gap on free frames:    median 6.24 mm (...)
+   gap direction on contact, TCP frame: (+0.01, -0.01, +1.00), consistency 0.87, n 11882
+   rank correlation, summed reading vs gap (contact frames): +0.96
+```
+
+The UMI block says `command: none`. The JSON keeps every number.
+
+**Paste back:** the whole output of step 2.
+
+**Result:** not run yet.
