@@ -1200,6 +1200,18 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **On `franka_electricbox` the fingertip skins measure the grip, not the arm's
+  load (2026-12-06, owner, RUN_SHEETS sheet 13, `inspect_tactile.py` against
+  the TCP force from the joint torques).** Of all frames: skin and arm both
+  feel contact 7.5 %, skin only 13.0 % (85 % with the gripper closed), arm
+  only 4.4 %. Where both do, the reading tracks the arm force only weakly
+  (+0.38) and against the push along TCP z (−0.33), always with the gripper
+  closed. So in this grasp-and-pull task a normal-force skin at the fingertips
+  sees the squeeze, not the force the controller must produce, and most of
+  its readings carry no load: the reason for the weak link to the command gap
+  (+0.19, sheet 12). F8 as built (skins → push) suits contacts whose load
+  goes into the skins, like the simulated button press. The torque force
+  has a floor of ~4 N in free motion.
 - **Q1 on the robot (owner, 2026-12-06).** The command-label policy performed
   better than the measured-pose (position) policy, and the position policy needs
   a stiffer controller to work: what the simulation predicts, since a

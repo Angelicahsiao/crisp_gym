@@ -1371,4 +1371,13 @@ How to read it:
 
 **Paste back:** the whole output of step 2.
 
-**Result:** not run yet.
+**Result (2026-12-06, owner).** The kinematics fit (TCP rigid on the flange
+within 0.68 mm). The arm feels contact on 11.9 % of frames. Skin and arm both:
+7.5 % of frames; arm only: 4.4 %; skin only: 13.0 %, 84.9 % of it with the
+gripper closed. Force where both feel contact: median 14.5 N (10–90 %: 7–29.5);
+where neither does: median 4.2 N (the torque estimate's floor in free motion).
+Where both feel contact the reading rises only weakly with the force (+0.38) and
+runs AGAINST the push along TCP z (−0.33); every such frame has the gripper
+closed (gripper open: too few frames to rank). Read: in this task the skins
+measure the grip on a held object, not the push or pull the arm exerts, and
+63 % of their readings carry no load at all. HANDOFF §7.
