@@ -915,6 +915,13 @@ augmentation use `AUGMENT=noaffine` (`--augment noaffine`): colour and
 sharpness jitter only, as in `train_multi_task_dit_server.sh`; `all` adds a
 random rotate/shift that moves the image but not the track targets.
 
+![Training with point tracks (GR00T), the short version](../../docs/diagrams/track_groot_simple.png)
+
+The short version, with sample frames: the clicked points, RoboTracker's tracks, the 22-value action,
+GR00T's normalization and settings, and what the robot uses. Source:
+[`docs/diagrams/track_groot_simple.drawio`](../../docs/diagrams/track_groot_simple.drawio) (the pictures
+are embedded in it). The full version, with the training internals:
+
 ![How point tracks get into GR00T: an extra output, not an input](../../docs/diagrams/track_groot_model.png)
 
 How the track values travel through GR00T N1.7. The points are never an
