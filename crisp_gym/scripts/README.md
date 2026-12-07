@@ -501,6 +501,18 @@ python3 check_policy_openloop.py \
 It expects a local copy of `lerobot_relative_pose.py` in the same folder and is
 oriented to the relative pipeline.
 
+**Chunk smoothness** (every run, no extra model calls): after the verdict, a
+table measures the position path of each chunk's executed steps the way the
+rollout hesitation check measures an episode: *path* (how fast the target
+moves), *progress* (how fast it gets somewhere, over ~1 s windows) and
+*reversals* (share of consecutive moves that turn back), predicted next to
+recorded, with the reversals split over the start, middle and end of the
+chunk. `ZIGZAG` (predicted reversals above 20 %; the Franka demos are at
+0–1 %) means the model's own chunks go back and forth, so a rollout's zigzag
+starts in the prediction, not in the deploy loop. Run it on the training data
+and on a rollout dataset (`--repo-id` at the rollout recording): there,
+*recorded* is what the robot was commanded.
+
 **Checkpoints trained with point tracks** (multi_task_dit or GR00T SE3=1 on a
 `build_track_dataset.py` copy): the pose table is unchanged (it reads dims 0–8
 and the gripper). With `--repo-id` set to the **track copy**, a track section

@@ -447,8 +447,9 @@ import numpy as np
 
 script, mode = sys.argv[1], sys.argv[2]
 # driver args: <episodes...> then any script options; --bad-pre is for the driver itself
-REST = [a for a in sys.argv[3:] if a != "--bad-pre"]
+REST = [a for a in sys.argv[3:] if a not in ("--bad-pre", "--zigzag")]
 BAD_PRE = "--bad-pre" in sys.argv
+ZIGZAG = "--zigzag" in sys.argv  # the policy adds +-4 mm on alternate steps of its chunk
 FIRST_OPTION = next((i for i, a in enumerate(REST) if a.startswith("--")), len(REST))
 EPISODES, EXTRA = REST[:FIRST_OPTION] or ["0"], REST[FIRST_OPTION:]
 STEP, N, H, EXEC = 0.005, 60, 16, 8
@@ -529,7 +530,8 @@ class Policy:
     def predict_action_chunk(self, batch):
         t = int(round(float(batch["observation.state"].a[0, 0]) / STEP))
         # Perfect: action(j) = next pose = x(j+1); predict action(t..t+EXEC-1).
-        return T(np.stack([pose(STEP * (t + k + 1)) for k in range(EXEC)])[None])
+        wobble = [(0.004 * (-1) ** k if ZIGZAG else 0.0) for k in range(EXEC)]
+        return T(np.stack([pose(STEP * (t + k + 1) + wobble[k]) for k in range(EXEC)])[None])
     def forward(self, batch):
         """A 'training loss': zero exactly when the action belongs to the observation."""
         state = batch["observation.state"].a
@@ -605,6 +607,29 @@ def test_main_end_to_end_perfect_policy_reads_zero_error(tmp_path, mode):
     assert "task string fed to the policy: 'open the electrical box'" in out
     assert "episode 0: dataset rows 0..59 (60 frames)" in out
     assert _rows(out) == [0, 5, 10, 15, 20, 25]                 # episode 0 only, --max-frames 6
+    # chunk smoothness: a straight 5 mm/step path at 15 fps, predicted and recorded alike
+    assert "smoothness: SMOOTH" in out
+    assert "turn back on 0% of their moves, the recorded ones on 0%" in out
+    assert "all 8 steps of each chunk" in out
+    table = _smoothness_rows(out)
+    assert len(table) == 2 and all("75.0 |     75.0 |          1.00" in l for l in table), table
+
+
+def test_main_reports_a_policy_whose_chunks_zigzag(tmp_path):
+    """+-4 mm on alternate steps over a 5 mm/step path: every move turns back."""
+    proc, out = _run_driver(tmp_path, "nobs1", "0", "--zigzag")
+    assert proc.returncode == 0, out[-3000:]
+    assert "smoothness: ZIGZAG" in out
+    assert "turn back on 100% of their moves, the recorded ones on 0%" in out
+    predicted, recorded = _smoothness_rows(out)
+    assert predicted.strip().startswith("predicted") and recorded.strip().startswith("recorded")
+    assert "100%" in predicted and "  0%" in recorded
+
+
+def _smoothness_rows(out):
+    """The two rows of the chunk-smoothness table (predicted, recorded)."""
+    return [l for l in out.splitlines()
+            if l.strip().startswith(("predicted ", "recorded ")) and l.count("|") == 5]
 
 
 def _run_driver(tmp_path, mode, *episodes):

@@ -60,6 +60,18 @@ error without it. Observation queues and the stacked `observation.images`
 tensor are used only when the policy keeps them (diffusion, multi_task_dit);
 GR00T has neither and takes the single latest frame directly.
 
+Chunk smoothness: after the verdict, the position path of each chunk's
+executed steps (from the current pose, as the arm would follow it) is measured
+the way the rollout hesitation check measures a whole episode: path = how fast
+the target moves, progress = how fast it gets somewhere (displacement over ~1 s
+windows), reversals = share of consecutive moves that turn back. Predicted and
+recorded chunks are shown side by side, with the reversals split over the
+start, middle and end of the chunk. ZIGZAG (predicted reversals above 20 %)
+means the model's own chunks go back and forth, so a rollout's zigzag starts
+in the prediction rather than in the deploy loop. On a rollout dataset the
+recorded chunk is what the robot was commanded. Uses the chunks the check
+already predicts: no extra model runs.
+
 Point tracks: a checkpoint trained on a build_track_dataset.py copy predicts,
 between pose and gripper, each point's (x, y, visible) in the camera image. The
 pose report above reads only dims 0-8 and the gripper, so it is the same as for
@@ -425,6 +437,128 @@ def ratio_of_means(numerators, denominators) -> float:
     if den <= 1e-9:
         return float("inf")
     return float(np.mean(numerators)) / den
+
+
+# ── chunk smoothness: does a predicted chunk go back and forth? ──────────────
+# The same measures as the rollout hesitation check (hesitation.py), applied to
+# one chunk's executed steps instead of a whole episode, so the numbers compare.
+
+# Moves shorter than this (metres) count as standing still and are left out of
+# the reversal count: a 0.1 mm tremble is not a change of direction.
+SMOOTH_MIN_MOVE = 0.0002
+# Rule of thumb, not a calibrated threshold: the Franka demos turn back on
+# 0-1 % of their moves, the UR rollouts that zigzagged on 53-75 %.
+SMOOTH_ZIGZAG_REVERSALS = 0.2
+
+
+def chunk_smoothness(xyz, start=None, fps: float = 15.0, min_move: float = SMOOTH_MIN_MOVE) -> dict:
+    """The step-by-step position path of one chunk, as the arm would follow it.
+
+    ``xyz`` [K, 3] metres: the chunk's positions in execution order. ``start``:
+    where the arm is when the chunk begins (the current pose; the origin for a
+    relative chunk), or None to begin at the first row.
+
+      step_len     [n] length of each step, metres
+      pair_step    chunk step of the later move of each pair of consecutive
+                   moves longer than ``min_move`` (steps in between that stand
+                   still are skipped, as in hesitation.py)
+      pair_back    True where that pair turns back (cosine < 0)
+      window_speed displacement over windows of about one second (or the whole
+                   chunk when shorter), metres per second: how fast the path
+                   gets somewhere, with back-and-forth cancelled out
+    """
+    p = np.asarray(xyz, dtype=float).reshape(-1, 3)
+    first = 1
+    if start is not None:
+        p = np.vstack([np.asarray(start, dtype=float).reshape(1, 3), p])
+        first = 0
+    d = np.diff(p, axis=0)
+    length = np.linalg.norm(d, axis=1)
+    moving = np.flatnonzero(length > min_move)
+    pair_step = (moving[1:] + first).astype(int)
+    pair_back = np.einsum("ij,ij->i", d[moving[:-1]], d[moving[1:]]) < 0 if moving.size > 1 else np.zeros(0, bool)
+    w = int(min(round(fps), len(p) - 1))
+    windows = np.linalg.norm(p[w:] - p[:-w], axis=1) * fps / w if w >= 1 else np.zeros(0)
+    return {"step_len": length, "pair_step": pair_step, "pair_back": np.asarray(pair_back, bool),
+            "window_speed": windows}
+
+
+def smoothness_summary(results: list[dict], fps: float, steps: int, parts: int = 3) -> dict:
+    """Pooled over chunks: path and progress speed (m/s), reversals, and reversals per part of the chunk.
+
+    ``steps`` is how many chunk steps were measured; ``parts`` splits them into
+    that many stretches (start, middle, end of the chunk by default).
+    """
+    def cat(key, dtype=float):
+        arrays = [np.asarray(r[key], dtype=dtype) for r in results]
+        return np.concatenate(arrays) if arrays else np.zeros(0, dtype)
+
+    length, windows = cat("step_len"), cat("window_speed")
+    back, where = cat("pair_back", bool), cat("pair_step", int)
+    path = float(length.mean() * fps) if length.size else float("nan")
+    progress = float(windows.mean()) if windows.size else float("nan")
+    bounds = np.linspace(0, steps, max(1, parts) + 1).round().astype(int)
+    by_part = []
+    for lo, hi in zip(bounds[:-1], bounds[1:]):
+        sel = (where >= lo) & (where < hi)
+        by_part.append({"steps": (int(lo), int(hi) - 1), "pairs": int(sel.sum()),
+                        "reversals": float(back[sel].mean()) if sel.any() else float("nan")})
+    return {
+        "path": path,
+        "progress": progress,
+        "progress_over_path": progress / path if np.isfinite(path) and path > 1e-9 else float("nan"),
+        "reversals": float(back.mean()) if back.size else float("nan"),
+        "pairs": int(back.size),
+        "step": float(length.mean()) if length.size else float("nan"),
+        "by_part": by_part,
+    }
+
+
+def smoothness_verdict(predicted_reversals: float) -> str:
+    """ZIGZAG when the predicted chunks turn back on more than SMOOTH_ZIGZAG_REVERSALS of their moves."""
+    if not np.isfinite(predicted_reversals):
+        return "UNKNOWN"
+    return "ZIGZAG" if predicted_reversals > SMOOTH_ZIGZAG_REVERSALS else "SMOOTH"
+
+
+def log_smoothness(pred: dict, rec: dict, steps: int, chunk_len: int) -> str:
+    """Print the chunk-smoothness section (see the module docstring); returns the verdict."""
+    def pct(v):
+        return f"{100 * v:.0f}%" if np.isfinite(v) else "-"
+
+    shown = f"the first {steps} of each chunk's {chunk_len} steps" if steps < chunk_len else f"all {steps} steps of each chunk"
+    logger.info(
+        f"\n[openloop] chunk smoothness: the position path over {shown} (what the robot\n"
+        "  executes before re-observing), from the current pose. The same measures as the\n"
+        "  rollout hesitation check: path = how fast the target moves, progress = how fast it\n"
+        "  gets somewhere (displacement over ~1 s windows, so back-and-forth cancels out),\n"
+        f"  reversals = share of consecutive moves (> {SMOOTH_MIN_MOVE * 1000:.1f} mm) that turn back (cosine < 0)."
+    )
+    logger.info(f"    {'':<17} | {'path':>8} | {'progress':>8} | {'progress/path':>13} | {'reversals':>9} | {'pairs':>6}")
+    logger.info(f"    {'':<17} | {'(mm/s)':>8} | {'(mm/s)':>8} | {'':>13} | {'':>9} | {'':>6}")
+    for name, s in (("predicted", pred), ("recorded", rec)):
+        logger.info(
+            f"    {name:<17} | {_fmt(s['path'] * 1000, '.1f', 8)} | {_fmt(s['progress'] * 1000, '.1f', 8)} | "
+            f"{_fmt(s['progress_over_path'], '.2f', 13)} | {pct(s['reversals']):>9} | {s['pairs']:>6}"
+        )
+    parts = "   ".join(
+        f"steps {a['steps'][0]}-{a['steps'][1]}: {pct(a['reversals'])} / {pct(b['reversals'])}"
+        for a, b in zip(pred["by_part"], rec["by_part"])
+    )
+    logger.info(f"  reversals by part of the chunk (predicted / recorded): {parts}")
+    verdict = smoothness_verdict(pred["reversals"])
+    logger.info(
+        f"[openloop] smoothness: {verdict}  (predicted chunks turn back on {pct(pred['reversals'])} of "
+        f"their moves, the recorded ones on {pct(rec['reversals'])}; ZIGZAG above "
+        f"{100 * SMOOTH_ZIGZAG_REVERSALS:.0f}%, a rough guide)\n"
+        "  ZIGZAG -> the model's own chunks go back and forth: a rollout's zigzag starts in\n"
+        "            the prediction, before the deploy loop or the controller.\n"
+        "  SMOOTH -> the chunks are smooth here. If a rollout zigzags anyway, run this on the\n"
+        "            rollout dataset (its own images); smooth there too points at the deploy\n"
+        "            loop or the controller.\n"
+        "  On a rollout dataset 'recorded' is what the robot was commanded, not a demo."
+    )
+    return verdict
 
 
 def _find_action_repr(pretrained_path):
@@ -1544,6 +1678,7 @@ def main():
     track_frames: list[dict] = []
     sheet_frames: list[dict] = []
     predicted_chunks: list[np.ndarray] = []  # predicted-only mode: every chunk, for the summary
+    smooth_chunks: list = []  # (predicted xyz, recorded xyz, start xyz) per frame, for the smoothness section
 
     # Align the recorded window with the prediction (see the module docstring).
     delta_indices = getattr(policy.config, "action_delta_indices", None)
@@ -1695,6 +1830,14 @@ def main():
             n_done += 1
             frames_per_episode[ep] += 1
             evaluated_rows.append(idx)
+            # Where the arm is when the chunk starts: the origin for a relative
+            # chunk, the observation-time pose for an absolute one (unknown
+            # without it: the path then starts at the chunk's first row).
+            if current_mat is not None:
+                start = np.asarray(current_mat, dtype=float)[:3, 3]
+            else:
+                start = None if is_absolute else np.zeros(3)
+            smooth_chunks.append((np.asarray(pred, dtype=float)[:, :3], np.asarray(rec, dtype=float)[:, :3], start))
             if track_actions is not None:
                 now_xy, now_vis = track_now(track_actions[lo:hi], idx - lo, track_layout)
                 track_frames.append(track_chunk_metrics(pred, rec, now_xy, track_layout))
@@ -1799,6 +1942,18 @@ def main():
         "  before reading this as overfitting."
     )
 
+    dataset_fps = float(getattr(getattr(ds, "meta", None), "fps", None) or getattr(ds, "fps", None) or 15)
+    smooth = {"predicted": [], "recorded": []}
+    for p_xyz, r_xyz, start in smooth_chunks:
+        n = min(exec_steps, len(p_xyz), len(r_xyz))
+        smooth["predicted"].append(chunk_smoothness(p_xyz[:n], start, dataset_fps))
+        smooth["recorded"].append(chunk_smoothness(r_xyz[:n], start, dataset_fps))
+    log_smoothness(
+        smoothness_summary(smooth["predicted"], dataset_fps, exec_steps),
+        smoothness_summary(smooth["recorded"], dataset_fps, exec_steps),
+        exec_steps, H,
+    )
+
     if track_frames:
         log_track_report(stack_track_metrics(track_frames), track_layout, exec_steps)
     elif predicted_chunks:
@@ -1807,10 +1962,9 @@ def main():
         first = sheet_frames[0]
         rec_len = len(first["pred"]) if first["rec"] is None else len(first["rec"])
         reobs = min(exec_steps, len(first["pred"]), rec_len) - 1
-        fps = float(getattr(getattr(ds, "meta", None), "fps", None) or getattr(ds, "fps", None) or 15)
         written = write_track_sheets(
             args.track_sheets, sheet_frames, track_layout, exec_steps,
-            per_sheet=args.track_sheet_frames, video_fps=max(1.0, fps / max(1, args.stride)),
+            per_sheet=args.track_sheet_frames, video_fps=max(1.0, dataset_fps / max(1, args.stride)),
         )
         logger.info(
             f"\n[openloop] track sheets ({track_camera}): {len(written)} files in {args.track_sheets}\n"
