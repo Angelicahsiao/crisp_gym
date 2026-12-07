@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | robot data with tactile (step 2, tactile on hold: F9); handheld data (step 3) | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3) | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -497,6 +497,12 @@ clicked 72 % on the robot's 400 N/m controller, on their measured pose 0 %; the
 robot data's true command gave 72 % and 80 % on the same setups. At 200 N/m
 (sheet 11, 2026-12-06), relabelled by a model fitted on the 200 N/m robot set:
 74 %, true command 58–68 %, measured 0 %.
+**Step 2 begun 2026-12-07 (owner, sheets 12–14):** on `franka_electricbox`
+the summed readings track the arm's force weakly (+0.38), but the pattern over
+the 8 × 9 taxels predicts it on held-out episodes where skin and arm both feel
+contact (R² 0.60 grid, 0.58 raw taxels, 0.10 sums, −0.15 motion alone): on
+real data use the encoder or the taxels. Open: how much of that is the skins
+rather than the encoders' non-linear motion; then the command fit itself.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

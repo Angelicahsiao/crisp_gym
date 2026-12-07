@@ -1424,4 +1424,24 @@ How to read it:
 
 **Paste back:** the whole output of step 2.
 
-**Result:** not run yet.
+**Result (2026-12-07, owner).** `franka_electricbox`, 50,125 frames (none near
+a singularity), held-out episodes (2-fold), readings log1p, grid 8 × 9. Of all
+frames: both 7.5 %, skin only 13.0 %, arm only 4.4 %, neither 75.0 %.
+
+| model | both: R² | RMSE N | skin only: mean \|pred\| / \|true\| N | arm only: R² | RMSE N | neither: RMSE N |
+|---|---|---|---|---|---|---|
+| motion | −0.15 | 16.82 | 2.87 / 4.29 | 0.03 | 10.91 | 3.90 |
+| linear (sums) | 0.10 | 14.89 | 3.37 / 4.29 | −0.01 | 11.13 | 3.76 |
+| encoder (8 × 9 grid) | 0.60 | 9.94 | 3.99 / 4.29 | 0.14 | 10.26 | 3.27 |
+| taxels (no layout) | 0.58 | 10.12 | 4.00 / 4.29 | 0.15 | 10.21 | 3.25 |
+
+Read: where skin and arm both feel contact, the PATTERN over the taxels
+predicts the arm's force on held-out episodes (R² 0.60, 9.9 N RMSE; the force
+there has a median of 14.5 N, sheet 13); the summed reading barely does (0.10)
+and the motion alone not at all (−0.15). The layout adds little (grid 0.60, raw
+taxels 0.58). On readings with no load the encoders predict the torque
+estimate's floor (4.0 against 4.3 N), not a phantom load. Caveat, not yet
+separated: the encoders also treat the motion non-linearly, and they beat
+`motion` where the skins read nothing too (arm only 0.14 against 0.03; neither
+3.27 against 3.90 N). A control with the skins zeroed in the same network
+tells how much of the 0.60 is the skins. HANDOFF §7.

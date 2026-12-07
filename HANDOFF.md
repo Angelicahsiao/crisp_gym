@@ -1201,6 +1201,20 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **The pattern on the Franka skins does carry the load (2026-12-07, owner,
+  RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
+  at the TCP from the joint torques, scored on held-out episodes where skin and
+  arm both feel contact: motion alone R² −0.15, + summed readings 0.10, + the
+  8 × 9 grids through a small convolution 0.60 (9.9 N RMSE, median force
+  14.5 N), + the raw taxels with no layout 0.58. Where the skins read with no
+  load, the encoders predict the torque floor (4.0 against 4.3 N). CORRECTION
+  to the two entries below: the SUM tracks the load weakly, but WHERE the pads
+  press carries it, so F8 on real data needs the encoder or the taxels, not the
+  ridge on sums. Not yet separated: part of the gain may be the encoders'
+  non-linear use of the motion (they also beat `motion` where the skins read
+  nothing, arm only 0.14 against 0.03). Real skin layout (owner): 8 rows × 9
+  columns, row-major as stored (`--tactile-shape 8 9`; the code's default
+  12 × 6 is the simulation's).
 - **On `franka_electricbox` the fingertip skins measure the grip, not the arm's
   load (2026-12-06, owner, RUN_SHEETS sheet 13, `inspect_tactile.py` against
   the TCP force from the joint torques).** Of all frames: skin and arm both
