@@ -40,6 +40,7 @@ ROS_FREE = [
     SCRIPTS / "relabel_command.py",
     SCRIPTS / "inspect_tactile.py",
     SCRIPTS / "score_tactile_force.py",
+    SCRIPTS / "compare_tactile.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),
@@ -92,6 +93,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         # modules other scripts import, with no command line
         "memory_dataset.py",
         "command_correction.py",
+        "compare_tactile_page.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

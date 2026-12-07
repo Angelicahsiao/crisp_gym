@@ -1,0 +1,302 @@
+<title>Franka and UMI skins</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical comparison for the research team
+   IDEA a sensor datasheet setting two units of the same skin side by side
+   PICTURE the summed-reading distributions of both units per skin, the ratio on them
+   COLOUR white ground, ink #101418, Franka blue, UMI orange, one yellow slab behind the ratio, violet taxel maps
+   TYPE Manrope 800 for figures and titles + Manrope
+   LAYOUT finding and ratios across the top, the two distributions beneath; below 600px everything stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--panel:light-dark(#f5f6f7,#171c22);--ink:light-dark(#101418,#eef1f4);--muted:light-dark(#5b6470,#9aa3ad);--rule:light-dark(#e6e8eb,#2a3038);--axis:light-dark(#c2c7cd,#4a515a);--a:light-dark(#257de0,#338ced);--b:light-dark(#f47230,#e76624);--seq:light-dark(#6a4ce2,#9887ef);--slab:#ffd84a;--slab-ink:#101418}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));border-top:1px solid var(--rule)}
+.band:first-of-type{border-top:0}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;font-weight:800}
+h2{font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 6px;font-weight:800}
+p{margin:0 0 10px;max-width:70ch}
+.lead{font-size:clamp(17px,1.8vw,20px);font-weight:600}
+.muted{color:var(--muted)}
+.head{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:start;margin-bottom:20px}
+.keys{display:grid;gap:10px}
+.key{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:baseline;padding:12px 14px;background:var(--panel);border-radius:10px}
+.key b{font-size:clamp(34px,4vw,46px);font-weight:800;line-height:1;white-space:nowrap}
+.key.lead-key b{background:var(--slab);color:var(--slab-ink);padding:2px 8px;border-radius:6px}
+.key span{font-size:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,36px)}
+.four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px}
+figure{margin:0}
+figcaption{font-size:15px;font-weight:700;margin-bottom:4px}
+.fig{position:relative;height:240px}
+.fig.short{height:200px}
+.fig.map{height:300px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px Manrope,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg text.ink{fill:var(--ink);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:4px 0 14px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:end;margin-bottom:12px}
+.toggle{display:inline-flex;border:1px solid var(--axis);border-radius:8px;overflow:hidden}
+.toggle button{font:600 14px Manrope,system-ui,sans-serif;background:var(--bg);color:var(--ink);border:0;padding:8px 14px;min-height:40px;cursor:pointer}
+.toggle button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.toggle button:focus-visible{outline:2px solid var(--seq);outline-offset:-2px}
+.scale{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.scale i{width:120px;height:10px;border-radius:3px;background:linear-gradient(90deg,color-mix(in oklab,var(--seq) 6%,var(--bg)),var(--seq))}
+.note{font-size:14px;color:var(--muted);max-width:none}
+.banner{background:var(--slab);color:var(--slab-ink);padding:10px 14px;border-radius:8px;font-weight:700;margin-bottom:16px}
+#tip{position:fixed;pointer-events:none;z-index:5;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.45;padding:7px 10px;border-radius:6px;max-width:260px;opacity:0;transition:opacity .1s}
+#tip b{font-weight:800}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;width:100%}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+details summary{cursor:pointer;font-weight:700;padding:8px 0}
+@media(max-width:760px){.head,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.four{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){#tip{transition:none}}
+</style>
+
+<header class="band"><div class="wrap">
+  <div id="banner"></div>
+  <div class="head">
+    <div><h1 id="title">Franka and UMI skins</h1><p class="lead" id="lead"></p><p class="muted" id="meta"></p></div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div class="legend" data-legend></div>
+  <div class="two">
+    <figure><figcaption>Left skin: summed reading on its contact frames</figcaption><div class="fig" id="sum-left"></div></figure>
+    <figure><figcaption>Right skin: summed reading on its contact frames</figcaption><div class="fig" id="sum-right"></div></figure>
+  </div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>Where the pads are pressed</h2>
+  <p id="where-lead"></p>
+  <div class="sub"><div class="toggle" role="group" aria-label="Map shows"><button type="button" id="m-share" aria-pressed="true">How often each taxel reads</button><button type="button" id="m-median" aria-pressed="false">How hard (median)</button></div><div class="scale"><span id="scale-lo"></span><i></i><span id="scale-hi"></span></div></div>
+  <div class="four" id="maps"></div>
+  <p class="note">Taxels numbered 1 to 72 row by row as stored, taxel 1 top left; a cross marks a taxel that never reads.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Harder, or more taxels?</h2>
+  <p id="split-lead"></p>
+  <div class="legend" data-legend></div>
+  <div class="four">
+    <figure><figcaption>Left skin: taxels lit</figcaption><div class="fig short" id="lit-left"></div></figure>
+    <figure><figcaption>Right skin: taxels lit</figcaption><div class="fig short" id="lit-right"></div></figure>
+    <figure><figcaption>Left skin: reading per lit taxel</figcaption><div class="fig short" id="per-left"></div></figure>
+    <figure><figcaption>Right skin: reading per lit taxel</figcaption><div class="fig short" id="per-right"></div></figure>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>A typical press</h2>
+  <p>The summed reading from half a second before each contact starts to a second after: median line, middle half of presses shaded.</p>
+  <div class="legend" data-legend></div>
+  <div class="two">
+    <figure><figcaption>Left skin</figcaption><div class="fig" id="onset-left"></div></figure>
+    <figure><figcaption>Right skin</figcaption><div class="fig" id="onset-right"></div></figure>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2 id="time-title">How long, how fast</h2>
+  <p id="time-lead"></p>
+  <div class="legend" data-legend></div>
+  <div class="two">
+    <figure><figcaption>Contact duration, either skin</figcaption><div class="fig short" id="duration"></div></figure>
+    <figure><figcaption>TCP speed during contact</figcaption><div class="fig short" id="speed"></div></figure>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Grip or push</h2>
+  <p id="grip-lead"></p>
+  <div class="legend" data-legend></div>
+  <div class="two">
+    <figure><figcaption>Left skin: its contact frames by gripper opening</figcaption><div class="fig short" id="grip-left"></div></figure>
+    <figure><figcaption>Right skin: its contact frames by gripper opening</figcaption><div class="fig short" id="grip-right"></div></figure>
+  </div>
+  <p class="note">Each recording's own gripper range, scaled from 0 (closed) to 1 (open).</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2 id="overlap-title">Does a model fitted on one read the other?</h2>
+  <div class="two">
+    <figure><figcaption>Told apart from the skins alone (balanced accuracy, 50 % = alike)</figcaption><p class="note" id="clf-note"></p><div class="fig short" id="clf"></div></figure>
+    <figure><figcaption id="tr-cap">Force predicted by the encoder fitted on the arm's force</figcaption><p class="note" id="tr-note"></p><div class="fig" id="transfer"></div></figure>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <details><summary>All numbers</summary><div class="scroll"><table id="table"></table></div></details>
+  <p class="note" id="method"></p>
+</div></section>
+<div id="tip" role="tooltip"></div>
+
+<script type="application/json" id="summary">/*SUMMARY*/null</script>
+<script>
+{
+const S = JSON.parse(document.getElementById('summary').textContent);
+const [A, B] = S.datasets, LA = A.label, LB = B.label, SIDES = ['left', 'right'];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const nf = new Intl.NumberFormat('en', {maximumSignificantDigits: 3});
+const num = v => v == null ? '–' : v >= 1000 ? Math.round(v).toLocaleString('en') : nf.format(v);
+const pct = v => v == null ? '–' : Math.round(v * 100) + ' %';
+const times = f => f == null ? '–' : nf.format(f >= 1 ? f : 1 / f) + '×';
+const more = (f, up, down) => f == null ? '–' : times(f) + ' ' + (f >= 1 ? up : down);
+const tip = document.getElementById('tip');
+const showTip = (e, html) => { tip.innerHTML = html; tip.style.opacity = 1; const r = tip.getBoundingClientRect(); tip.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + 'px'; tip.style.top = Math.max(8, e.clientY - r.height - 12) + 'px'; };
+const hideTip = () => { tip.style.opacity = 0; };
+const SER = [{lab: LA, c: 'var(--a)'}, {lab: LB, c: 'var(--b)'}];
+const tipRows = vals => vals.map((v, i) => `<div><b>${esc(v)}</b> <span style="opacity:.75">${esc(SER[i].lab)}</span></div>`).join('');
+document.querySelectorAll('[data-legend]').forEach(el => { el.innerHTML = SER.map(s => `<span><i style="background:${s.c}"></i>${esc(s.lab)}</span>`).join(''); });
+
+const figs = [];
+const fig = (id, draw) => { const el = document.getElementById(id); if (!el) return; const f = () => { const W = el.clientWidth, H = el.clientHeight; if (W > 0) el.innerHTML = draw(W, H, el) || ''; }; figs.push(f); new ResizeObserver(f).observe(el); };
+const ticksLog = (lo, hi, W) => { const t = []; for (let d = Math.ceil(lo); d <= Math.floor(hi); d++) t.push(d); if (t.length < 3) for (let d = Math.floor(lo); d <= hi; d++) for (const m of [2, 5]) { const v = d + Math.log10(m); if (v > lo && v < hi) t.push(v); } return t.sort((x, y) => x - y).filter((v, i, a) => W >= 420 || a.length < 6 || i % 2 === 0); };
+const nice = (span, n) => { const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
+const share = v => nf.format(Math.round(v * 1000) / 10) + '%';
+const yGrid = (x0, x1, y, max, n, f) => { let s = ''; const st = nice(max, n); for (let v = 0; v <= max + 1e-9; v += st) { const yy = y(v); s += `<line x1="${x0}" x2="${x1}" y1="${yy}" y2="${yy}" stroke="var(--rule)"/><text x="${x0 - 6}" y="${yy + 4}" text-anchor="end">${f(v)}</text>`; } return s; };
+const barTop = (x, y, w, h) => { const r = Math.min(4, w / 2, h); return h <= 0 ? '' : `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+
+// Overlaid distributions on a log axis, as shares of each series' frames, with medians marked.
+function dist(st, unit, W, H, el) {
+  const pd = st.per_decade, c = st.counts, tot = c.map(a => a.reduce((s, v) => s + v, 0) || 1);
+  const sh = c.map((a, i) => a.map(v => v / tot[i]));
+  const used = c[0].map((_, j) => c[0][j] + c[1][j]), first = used.findIndex(v => v > 0), last = used.length - 1 - [...used].reverse().findIndex(v => v > 0);
+  if (first < 0) return `<text x="8" y="20">no contact frames</text>`;
+  const lo = st.log10_start + first / pd, hi = st.log10_start + (last + 1) / pd;
+  const m = {l: 46, r: 12, t: 40, b: 26}, x = v => m.l + (v - lo) / (hi - lo) * (W - m.l - m.r);
+  const ymax = Math.max(...sh.flat()) * 1.1 || 1, y = v => H - m.b - v / ymax * (H - m.t - m.b);
+  let s = yGrid(m.l, W - m.r, y, ymax, 3, share);
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--axis)"/>`;
+  for (const t of ticksLog(lo, hi, W)) s += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${num(10 ** t)}</text>`;
+  sh.forEach((a, i) => { let p = `M${x(lo)},${y(0)}`; for (let j = first; j <= last; j++) { const x0 = x(st.log10_start + j / pd), x1 = x(st.log10_start + (j + 1) / pd); p += `L${x0},${y(a[j])}L${x1},${y(a[j])}`; } p += `L${x(hi)},${y(0)}`; s += `<path d="${p}Z" fill="${SER[i].c}" fill-opacity=".1"/><path d="${p}" fill="none" stroke="${SER[i].c}" stroke-width="2" stroke-linejoin="round"/>`; });
+  (st.q || []).forEach((q, i) => { if (!q) return; const xm = x(Math.log10(Math.max(q[2], 10 ** lo))), ty = 14 + i * 16; s += `<line x1="${xm}" x2="${xm}" y1="${ty + 4}" y2="${H - m.b}" stroke="${SER[i].c}" stroke-width="1.5"/><text class="ink" x="${Math.min(Math.max(xm, m.l + 40), W - 50)}" y="${ty}" text-anchor="middle">${esc(SER[i].lab)} ${num(q[2])}${unit}</text>`; });
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), v = lo + (e.clientX - r.left - m.l) / (W - m.l - m.r) * (hi - lo), j = Math.floor((v - st.log10_start) * pd); if (j < first || j > last) return hideTip(); showTip(e, `${num(10 ** (st.log10_start + j / pd))} to ${num(10 ** (st.log10_start + (j + 1) / pd))}${unit}` + tipRows(sh.map(a => pct(a[j])))); };
+  el.onpointerleave = hideTip;
+  return `<svg role="img" aria-label="distribution">${s}</svg>`;
+}
+
+// Grouped bars: share of each series' frames per category.
+function bars(labels, counts, W, H, el, what) {
+  const tot = counts.map(a => a.reduce((s, v) => s + v, 0) || 1), sh = counts.map((a, i) => a.map(v => v / tot[i]));
+  const m = {l: 46, r: 8, t: 14, b: 26}, n = labels.length, band = (W - m.l - m.r) / n, bw = Math.min(24, (band - 6) / 2);
+  const ymax = Math.max(...sh.flat()) * 1.1 || 1, y = v => H - m.b - v / ymax * (H - m.t - m.b);
+  let s = yGrid(m.l, W - m.r, y, ymax, 3, share);
+  labels.forEach((lab, j) => { const cx = m.l + band * (j + .5); sh.forEach((a, i) => { s += `<path d="${barTop(cx - bw - 1 + i * (bw + 2), y(a[j]), bw, y(0) - y(a[j]))}" fill="${SER[i].c}"/>`; }); if (W >= 420 || j % 2 === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${esc(lab)}</text>`; });
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)"/>`;
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), j = Math.floor((e.clientX - r.left - m.l) / band); if (j < 0 || j >= n) return hideTip(); showTip(e, `${what} ${esc(labels[j])}` + tipRows(sh.map(a => pct(a[j])))); };
+  el.onpointerleave = hideTip;
+  return `<svg role="img" aria-label="bars">${s}</svg>`;
+}
+
+// Median and middle half of the summed reading around contact onsets, log scale.
+function onset(side, W, H, el) {
+  const o = S.skins[side].onset, m = {l: 46, r: 12, t: 14, b: 26}, L = v => Math.log10(1 + Math.max(0, v));
+  const ok = o.filter(d => d.q50); if (!ok.length) return `<text x="8" y="20">no onsets</text>`;
+  const t0 = Math.min(...ok.map(d => d.t_s[0])), t1 = Math.max(...ok.map(d => d.t_s[d.t_s.length - 1]));
+  const ymax = Math.max(1, ...ok.map(d => Math.max(...d.q75.map(L)))) * 1.05;
+  const x = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), y = v => H - m.b - v / ymax * (H - m.t - m.b);
+  let s = '';
+  for (let d = -1; L(d < 0 ? 0 : 10 ** d) <= ymax; d++) { const v = d < 0 ? 0 : 10 ** d, yy = y(L(v)); s += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="var(--rule)"/><text x="${m.l - 6}" y="${yy + 4}" text-anchor="end">${num(v)}</text>`; }
+  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)"/><text x="${x(0) + 4}" y="${m.t + 10}">onset</text>`;
+  for (const t of [-0.5, 0, 0.5, 1]) if (t >= t0 && t <= t1) s += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t} s</text>`;
+  o.forEach((d, i) => { if (!d.q50) return; const up = d.t_s.map((t, k) => `${x(t)},${y(L(d.q75[k]))}`), dn = d.t_s.map((t, k) => `${x(t)},${y(L(d.q25[k]))}`).reverse(); s += `<path d="M${up.join('L')}L${dn.join('L')}Z" fill="${SER[i].c}" fill-opacity=".12"/><path d="M${d.t_s.map((t, k) => `${x(t)},${y(L(d.q50[k]))}`).join('L')}" fill="none" stroke="${SER[i].c}" stroke-width="2"/>`; });
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), t = t0 + (e.clientX - r.left - m.l) / (W - m.l - m.r) * (t1 - t0); showTip(e, `${nf.format(Math.round(t * 100) / 100)} s from onset, median` + tipRows(o.map(d => { if (!d.q50) return '–'; let k = 0; d.t_s.forEach((tt, j) => { if (Math.abs(tt - t) < Math.abs(d.t_s[k] - t)) k = j; }); return num(d.q50[k]); }))); };
+  el.onpointerleave = hideTip;
+  return `<svg role="img" aria-label="reading around onsets">${s}</svg>`;
+}
+
+// One skin's taxel map: share of contact frames each taxel reads, or its median reading.
+let mode = 'share';
+const mapMax = () => Math.max(...SIDES.flatMap(sd => S.skins[sd].map.flatMap(mp => mode === 'share' ? mp.read_share : mp.median_reading.map(v => Math.log10(1 + v))))) || 1;
+function heat(side, i, W, H, el) {
+  const mp = S.skins[side].map[i], [R, C] = S.shape, cell = Math.min((W - 2) / C, 40), ox = 0, mx = mapMax();
+  const dead = new Set(mp.dead); let s = '';
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    const k = r * C + c, v = mode === 'share' ? mp.read_share[k] : Math.log10(1 + mp.median_reading[k]), px = ox + c * cell + 1, py = r * cell + 1;
+    s += dead.has(k) ? `<rect x="${px}" y="${py}" width="${cell - 2}" height="${cell - 2}" rx="3" fill="var(--bg)" stroke="var(--rule)"/><path d="M${px + cell * .32},${py + cell * .32}L${px + cell * .68 - 2},${py + cell * .68 - 2}M${px + cell * .68 - 2},${py + cell * .32}L${px + cell * .32},${py + cell * .68 - 2}" stroke="var(--axis)" stroke-width="1.5"/>`
+      : `<rect data-k="${k}" x="${px}" y="${py}" width="${cell - 2}" height="${cell - 2}" rx="3" style="fill:color-mix(in oklab,var(--seq) ${Math.round(6 + 94 * v / mx)}%,var(--bg))"/>`;
+  }
+  el.style.height = (cell * R + 2) + 'px';
+  el.onpointermove = e => { const k = +(e.target.dataset && e.target.dataset.k); if (!(e.target.dataset && 'k' in e.target.dataset)) return hideTip(); showTip(e, `Taxel ${k + 1} (row ${Math.floor(k / C) + 1}, column ${k % C + 1})<div><b>${pct(mp.read_share[k])}</b> of contact frames</div><div><b>${num(mp.median_reading[k])}</b> median when it reads</div>`); };
+  el.onpointerleave = hideTip;
+  return `<svg role="img" aria-label="${esc(SER[i].lab)} ${side} skin map">${s}</svg>`;
+}
+
+// Horizontal rows: classifier accuracy from 50 % up, or force ranges (p10..p90, p25..p75, median).
+function rows(items, W, H, el, lo, hi, fmtv, range) {
+  const lw = Math.min(190, W * .42), m = {l: lw + 8, r: 56, t: 6, b: 24}, rh = (H - m.t - m.b) / items.length, x = v => m.l + (v - lo) / (hi - lo) * (W - m.l - m.r);
+  let s = `<line x1="${x(lo)}" x2="${x(lo)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)"/>`;
+  const st = nice(hi - lo, 5); for (let v = Math.ceil(lo / st - 1e-9) * st; v <= hi + 1e-9; v += st) { s += `<line x1="${x(v)}" x2="${x(v)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--rule)"/><text x="${x(v)}" y="${H - 6}" text-anchor="middle">${fmtv(v)}</text>`; }
+  items.forEach((it, i) => { const cy = m.t + rh * (i + .5); s += `<text class="ink" x="${lw}" y="${cy + 4}" text-anchor="end" style="font-weight:600">${esc(it.lab)}</text>`;
+    if (range) { const q = it.q; if (!q) return; s += `<line x1="${x(q[0])}" x2="${x(q[4])}" y1="${cy}" y2="${cy}" stroke="${it.c}" stroke-width="2"/><rect x="${x(q[1])}" y="${cy - 5}" width="${Math.max(2, x(q[3]) - x(q[1]))}" height="10" rx="4" fill="${it.c}" fill-opacity=".45"/><circle cx="${x(q[2])}" cy="${cy}" r="5" fill="${it.c}" stroke="var(--bg)" stroke-width="2"/><text class="ink" x="${W - m.r + 6}" y="${cy + 4}">${fmtv(q[2])}</text>`; }
+    else { const h = Math.min(22, rh - 8); s += `<path d="M${x(lo)},${cy - h / 2}H${x(it.v) - 4}Q${x(it.v)},${cy - h / 2} ${x(it.v)},${cy - h / 2 + 4}V${cy + h / 2 - 4}Q${x(it.v)},${cy + h / 2} ${x(it.v) - 4},${cy + h / 2}H${x(lo)}Z" fill="var(--seq)"/><text class="ink" x="${x(it.v) + 6}" y="${cy + 4}">${fmtv(it.v)}</text>`; } });
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), i = Math.floor((e.clientY - r.top - m.t) / rh), it = items[i]; if (!it) return hideTip(); showTip(e, range ? (it.q ? `${esc(it.lab)}<div>median <b>${fmtv(it.q[2])}</b>, middle half ${fmtv(it.q[1])} to ${fmtv(it.q[3])}, 10–90 % ${fmtv(it.q[0])} to ${fmtv(it.q[4])}</div><div>${num(it.n)} frames</div>` : 'none') : `${esc(it.lab)}<div><b>${fmtv(it.v)}</b> balanced accuracy</div>`); };
+  el.onpointerleave = hideTip;
+  return `<svg role="img" aria-label="rows">${s}</svg>`;
+}
+
+// Words, computed from the numbers.
+const R = S.ratios, big = SIDES.reduce((a, b) => Math.abs(Math.log((R[b].sum_median || 1))) > Math.abs(Math.log((R[a].sum_median || 1))) ? b : a);
+const harder = f => f == null ? 'reads' : f >= 1 ? `reads ${times(f)} harder` : `reads ${times(f)} softer`;
+if (S.sample) document.getElementById('banner').innerHTML = '<div class="banner">Sample data, made up to test this page: not a recording.</div>';
+document.getElementById('lead').textContent = `On its contact frames, the ${LB}'s ${big} skin ${harder(R[big].sum_median)} than the ${LA}'s (median summed reading). On average that is ${more(R[big].lit_gmean, 'more taxels', 'fewer taxels')} lit, each ${more(R[big].per_lit_gmean, 'harder', 'softer')}. The two skins are separate units of the same model.`;
+document.getElementById('meta').textContent = `${LA}: ${A.name}, ${A.episodes} episodes, ${num(A.frames)} frames. ${LB}: ${B.name}, ${B.episodes} episodes, ${num(B.frames)} frames.`;
+document.getElementById('keys').innerHTML = SIDES.map(sd => `<div class="key ${sd === big ? 'lead-key' : ''}"><b>${esc(times(R[sd].sum_median))}</b><span><strong>${sd === 'left' ? 'Left' : 'Right'} skin</strong>, ${LB} ${R[sd].sum_median >= 1 ? 'harder' : 'softer'}: median ${esc(num(S.skins[sd].sum.q[1] && S.skins[sd].sum.q[1][2]))} against ${esc(num(S.skins[sd].sum.q[0] && S.skins[sd].sum.q[0][2]))}. Taxels lit ${esc(times(R[sd].lit_gmean))}, per lit taxel ${esc(times(R[sd].per_lit_gmean))}${(R[sd].lit_gmean || 1) < 1 !== (R[sd].per_lit_gmean || 1) < 1 ? ' (opposite ways)' : ''}.</span></div>`).join('');
+document.getElementById('where-lead').textContent = SIDES.map(sd => `${sd === 'left' ? 'Left' : 'Right'} skin: ${S.skins[sd].map[0].dead.length} of 72 taxels never read on the ${LA}, ${S.skins[sd].map[1].dead.length} on the ${LB}.`).join(' ');
+document.getElementById('split-lead').textContent = 'On average a summed reading is the taxels lit times the reading per lit taxel, so the ratio splits exactly. ' + SIDES.map(sd => `${sd === 'left' ? 'Left' : 'Right'}: ${times(R[sd].lit_gmean)} the taxels × ${times(R[sd].per_lit_gmean)} per taxel = ${times(R[sd].sum_gmean)}.`).join(' ') + ' (× above 1: the ' + LB + ' more; below: less.)';
+const C2 = S.contacts, med = (st, i) => st.q[i] ? st.q[i][2] : null;
+document.getElementById('time-lead').textContent = `Contacts per episode ${num(C2.per_episode[0])} (${LA}) and ${num(C2.per_episode[1])} (${LB}); median duration ${num(med(C2.duration_s, 0))} s and ${num(med(C2.duration_s, 1))} s; median TCP speed in contact ${num(med(C2.speed_mm_s, 0))} and ${num(med(C2.speed_mm_s, 1))} mm/s.`;
+const G = S.gripper;
+document.getElementById('grip-lead').textContent = G[0] && G[1] ? 'Share of each skin\'s contact frames taken with the gripper closed: ' + SIDES.map(sd => `${sd} ${pct(G[0].closed_share[sd])} (${LA}) and ${pct(G[1].closed_share[sd])} (${LB})`).join('; ') + '. A reading with the gripper closed is a grip, or the fingers touching each other, not a push.' : 'One recording has no gripper column.';
+const clf = S.overlap.classifier, acc = clf.balanced_accuracy, best = Math.max(...Object.values(acc));
+document.getElementById('clf-note').textContent = `${num(clf.frames[0])} and ${num(clf.frames[1])} contact frames, ${clf.folds}-fold by episode. A linear classifier: a non-linear one would tell them apart at least as well.`;
+const TR = S.overlap.transfer;
+document.getElementById('overlap-title').textContent = best >= 0.9 ? `The two skins are told apart on ${pct(best)} of touches: a model fitted on the ${LA} meets new inputs on the ${LB}` : best >= 0.7 ? `The two skins differ, but overlap: told apart on ${pct(best)} of touches` : `The two skins look alike: told apart on only ${pct(best)} of touches`;
+document.getElementById('tr-cap').textContent = `Force predicted by an encoder fitted on the ${LA} arm's force (joint torques)`;
+document.getElementById('tr-note').textContent = TR.present ? `Each skin's ${LB} readings also scaled to the ${LA}'s level per lit taxel (× ${TR.scale.map(nf.format).join(' left, × ')} right): "level matched".` : `Not run (${TR.why === 'no_torch' ? 'torch is not installed' : TR.why === 'no_arm_force' ? `the ${LA} recording has no FR3 joint torques` : 'skipped'}).`;
+document.getElementById('method').textContent = `How these were made: a contact frame of a skin is one where its taxels sum above 0 (readings clipped at 0). Shares are of each recording's own contact frames, so recordings of different length compare. Averages of ratios are geometric means, which multiply exactly (sum = taxels lit × reading per lit taxel). Folds are by episode: no episode is both fitted and scored. Made by compare_tactile.py (crisp_gym, ROADMAP F8).`;
+
+const LIT = S.skins.left.lit.edges.slice(0, -1).map((a, j, e) => { const b = S.skins.left.lit.edges[j + 1] - 1; return a === b ? String(a) : `${a}–${b}`; });
+for (const sd of SIDES) {
+  const sk = S.skins[sd];
+  fig('sum-' + sd, (W, H, el) => dist(sk.sum, '', W, H, el));
+  fig('lit-' + sd, (W, H, el) => bars(LIT, sk.lit.counts, W, H, el, 'taxels lit:'));
+  fig('per-' + sd, (W, H, el) => dist(sk.per_lit, '', W, H, el));
+  fig('onset-' + sd, (W, H, el) => onset(sd, W, H, el));
+  if (G[0] && G[1]) fig('grip-' + sd, (W, H, el) => bars([...Array(10)].map((_, j) => (j / 10).toFixed(1)), [G[0].counts[sd], G[1].counts[sd]], W, H, el, 'opening from'));
+}
+fig('duration', (W, H, el) => dist(C2.duration_s, ' s', W, H, el));
+fig('speed', (W, H, el) => dist(C2.speed_mm_s, ' mm/s', W, H, el));
+const KIND = {sums: 'Summed readings', where: 'Which taxels are lit', pattern: 'Full pattern', pattern_level_matched: 'Full pattern, level matched'};
+fig('clf', (W, H, el) => rows(Object.entries(acc).map(([k, v]) => ({lab: KIND[k] || k, v})), W, H, el, 0.5, 1, pct, false));
+if (TR.present) {
+  const RL = [['a_measured', `${LA}, measured`, 0], ['a_predicted', `${LA}, predicted`, 0], ['b_predicted', `${LB}, predicted`, 1], ['b_predicted_level_matched', `${LB}, level matched`, 1], ['a_measured_free', `${LA}, measured, no touch`, 0], ['b_predicted_free', `${LB}, predicted, no touch`, 1]];
+  const items = RL.map(([k, lab, i]) => ({lab, c: SER[i].c, q: TR.rows[k].q, n: TR.rows[k].n})), hi = Math.max(1, ...items.filter(d => d.q).map(d => d.q[4]));
+  fig('transfer', (W, H, el) => rows(items, W, H, el, 0, hi, v => nf.format(Math.round(v * 10) / 10 || 0) + ' N', true));
+} else document.getElementById('transfer').style.height = '0';
+const maps = document.getElementById('maps');
+maps.innerHTML = [0, 1].flatMap(i => SIDES.map(sd => `<figure><figcaption><i style="display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px;background:${SER[i].c}"></i>${esc(SER[i].lab)}, ${sd} skin</figcaption><div class="fig map" id="map-${i}-${sd}"></div></figure>`)).join('');
+for (const i of [0, 1]) for (const sd of SIDES) fig(`map-${i}-${sd}`, (W, H, el) => heat(sd, i, W, H, el));
+const setMode = md => { mode = md; document.getElementById('m-share').setAttribute('aria-pressed', md === 'share'); document.getElementById('m-median').setAttribute('aria-pressed', md === 'median'); const mx = mapMax(); document.getElementById('scale-lo').textContent = '0'; document.getElementById('scale-hi').textContent = md === 'share' ? pct(mx) : num(10 ** mx - 1); figs.forEach(f => f()); };
+document.getElementById('m-share').onclick = () => setMode('share');
+document.getElementById('m-median').onclick = () => setMode('median');
+setMode('share');
+
+const qrow = (lab, st, f) => `<tr><td>${esc(lab)}</td>${[0, 1].map(i => st.q[i] ? `<td>${f(st.q[i][0])}</td><td>${f(st.q[i][2])}</td><td>${f(st.q[i][4])}</td>` : '<td>–</td><td>–</td><td>–</td>').join('')}</tr>`;
+let T = `<tr><th></th><th colspan="3">${esc(LA)}: 10 %, median, 90 %</th><th colspan="3">${esc(LB)}: 10 %, median, 90 %</th></tr>`;
+for (const sd of SIDES) { const sk = S.skins[sd]; T += `<tr><td>${sd} skin, frames with contact</td><td colspan="3">${pct(sk.contact_share[0])}</td><td colspan="3">${pct(sk.contact_share[1])}</td></tr>` + qrow(`${sd}, summed reading`, sk.sum, num) + qrow(`${sd}, taxels lit`, sk.lit, num) + qrow(`${sd}, reading per lit taxel`, sk.per_lit, num); }
+T += qrow('contact duration, s', C2.duration_s, num) + qrow('TCP speed in contact, mm/s', C2.speed_mm_s, num);
+T += `<tr><td>told apart (balanced accuracy)</td><td colspan="6">${Object.entries(acc).map(([k, v]) => `${esc(KIND[k] || k)} ${pct(v)}`).join(', ')}</td></tr>`;
+document.getElementById('table').innerHTML = T;
+}
+</script>

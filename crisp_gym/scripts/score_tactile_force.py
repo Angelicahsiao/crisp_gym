@@ -13,15 +13,18 @@ still carry the load. This fits, cross-fitted by episode, models that predict
 the push at the TCP (from the joint torques, each episode's rest removed:
 inspect_tactile.arm_force) out of
 
-    motion    the motion window alone (the arm's lag and dynamics, no skins)
-    linear    + each skin's summed reading (ridge)
-    encoder   + the grids, through a small convolution (assumes a row/column layout)
-    taxels    + the raw taxels, through a dense layer (assumes no layout)
+    motion      the motion window alone (the arm's lag and dynamics, no skins)
+    motion_net  the encoder's network with the skins blanked: the motion alone,
+                non-linear; the control for `encoder` (RUN_SHEETS sheet 15)
+    linear      + each skin's summed reading (ridge)
+    encoder     + the grids, through a small convolution (assumes a row/column layout)
+    taxels      + the raw taxels, through a dense layer (assumes no layout)
 
 and scores each on held-out episodes per kind of frame: skin and arm both in
 contact, skin only, arm only, neither. If `encoder` or `taxels` clearly beats
-`motion` on the `both` frames, and predicts little load on the `skin only`
-frames, the skins carry the load and a correction model can use them. The
+`motion_net` (the same network without the skins) on the `both` frames, and
+predicts little load on the `skin only` frames, the skins carry the load and a
+correction model can use them. The
 readings are put on a log scale (log1p) first, unless --no-log: raw counts
 span four orders of magnitude.
 
@@ -46,15 +49,24 @@ import inspect_tactile as it  # noqa: E402
 
 from crisp_gym.util.rot6d import rot6d_to_mat  # noqa: E402
 
-MODELS = ("motion", "linear", "encoder", "taxels")
+MODELS = ("motion", "motion_net", "linear", "encoder", "taxels")
+BLANK = {"motion": ("tactile_sum",), "motion_net": ("tactile_sum", "tactile_left", "tactile_right")}
 KINDS = {"both": "both", "skin_only": "skin only", "arm_only": "arm only", "neither": "neither"}
 
 
 def _make(name: str, epochs: int, tactile_shape: tuple, seed: int) -> object:
     if name in ("motion", "linear"):
         return cc.LinearModel()
-    shape = tuple(tactile_shape) if name == "encoder" else None
+    shape = tuple(tactile_shape) if name in ("encoder", "motion_net") else None
     return cc.TactileEncoder(grid_shape=shape, epochs=epochs, seed=seed)
+
+
+def inputs_for(name: str, inputs: dict) -> dict:
+    """The inputs model `name` sees: the skins zeroed for the motion-only models."""
+    x = dict(inputs)
+    for key in BLANK.get(name, ()):
+        x[key] = np.zeros_like(x[key])
+    return x
 
 
 def _kind_score(pred: np.ndarray, true: np.ndarray) -> dict:
@@ -102,9 +114,7 @@ def score_dataset(
     kinds["neither"] = ~skin & ~arm
     scores = {}
     for name in models:
-        x = dict(inputs)
-        if name == "motion":
-            x["tactile_sum"] = np.zeros_like(x["tactile_sum"])
+        x = inputs_for(name, inputs)
         pred, _ = cc.cross_fit(
             lambda name=name: _make(name, epochs, tactile_shape, seed), x, target, episode, folds
         )
@@ -128,7 +138,7 @@ def describe(r: dict) -> str:
         f"left out); {share}",
         f"   held-out episodes ({r['folds']}-fold), the push at the TCP from the joint torques; "
         f"readings {'log1p' if r['log_readings'] else 'raw'}",
-        f"   {'':10s}{'both: R2':>10s} {'RMSE N':>8s}   {'skin only: mean |pred| / |true| N':>34s}"
+        f"   {'':12s}{'both: R2':>10s} {'RMSE N':>8s}   {'skin only: mean |pred| / |true| N':>34s}"
         f"   {'arm only: R2':>13s} {'RMSE N':>8s}   {'neither: RMSE N':>15s}",
     ]
 
@@ -142,7 +152,7 @@ def describe(r: dict) -> str:
         b, so, ao, ne = s["both"], s["skin_only"], s["arm_only"], s["neither"]
         skin_only = f"{so['mean_pred_n']:.2f} / {so['mean_true_n']:.2f}" if so["frames"] else "-"
         lines.append(
-            f"   {name:10s}{r2(b):>10s} {rmse(b):>8s}   {skin_only:>34s}"
+            f"   {name:12s}{r2(b):>10s} {rmse(b):>8s}   {skin_only:>34s}"
             f"   {r2(ao):>13s} {rmse(ao):>8s}   {rmse(ne):>15s}"
         )
     return "\n".join(lines)

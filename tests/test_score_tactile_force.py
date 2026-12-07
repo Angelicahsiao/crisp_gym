@@ -15,6 +15,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "crisp_gym" / "scripts"))
@@ -79,6 +80,26 @@ def test_a_dataset_without_joint_torques_is_refused(tmp_path):
 
 def test_the_encoders_run(franka):
     pytest.importorskip("torch")
-    report = stf.score_dataset(franka, models=("encoder", "taxels"), epochs=2)
-    for model in ("encoder", "taxels"):
+    models = ("motion_net", "encoder", "taxels")
+    report = stf.score_dataset(franka, models=models, epochs=2, tactile_shape=(8, 9))
+    for model in models:
         assert report["scores"][model]["both"]["frames"] == 18
+
+
+def test_the_motion_only_models_see_no_skins():
+    rng = np.random.default_rng(0)
+    inputs = {
+        k: rng.random((5, n))
+        for k, n in (
+            ("motion", 18),
+            ("tactile_sum", 2),
+            ("tactile_left", 72),
+            ("tactile_right", 72),
+        )
+    }
+    for name in ("motion", "motion_net"):
+        x = stf.inputs_for(name, inputs)
+        assert not x["tactile_sum"].any()
+        assert (x["motion"] == inputs["motion"]).all()
+    assert not stf.inputs_for("motion_net", inputs)["tactile_left"].any()
+    assert (stf.inputs_for("encoder", inputs)["tactile_left"] == inputs["tactile_left"]).all()

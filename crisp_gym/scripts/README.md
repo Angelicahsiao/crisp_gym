@@ -159,10 +159,38 @@ torques, `inspect_tactile.arm_force`) out of the motion alone, plus each skin's
 summed reading (ridge), plus the grids through a small convolution, or plus
 the raw taxels through a dense layer (no layout assumed), and scores them on
 held-out episodes per kind of frame: skin and arm both in contact, skin only,
-arm only, neither. Readings on a log scale unless `--no-log`.
+arm only, neither. Readings on a log scale unless `--no-log`. `motion_net`
+is the control for `encoder`: the same network with the skins blanked. The real
+skins need `--tactile-shape 8 9` (default 12 × 6, the simulation's).
 
 ```bash
-python score_tactile_force.py datasets/franka_electricbox/lerobot --json scores.json
+python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
+    --json scores.json
+```
+
+### `compare_tactile.py` — two recordings' skins side by side (read-only)
+
+The robot recording first, then the handheld one. Six parts on each skin's
+contact frames, the same bins for both: where (per-taxel maps), how hard
+(summed reading, taxels lit, reading per lit taxel, the ratio split exactly),
+how long and how fast, grip or push (gripper opening), a typical press (around
+onsets), overlap (a linear classifier, and an encoder fitted on the robot's arm
+force applied to the handheld contacts; torch). Writes a compact summary JSON
+to paste back and a self-contained HTML page drawn from it
+(`compare_tactile_page.py` + `compare_tactile_page.html` beside it).
+
+| flag | meaning |
+|---|---|
+| `--labels A B` | the two names on the page (default `Franka UMI`, no spaces) |
+| `--tactile-shape` | rows × columns (default 8 9, the real skins) |
+| `--folds`, `--epochs`, `--seed` | the classifier's and the encoder's cross-fitting |
+| `--no-transfer` | skip the encoder (part 6b) |
+| `--json`, `--html` | where the summary and the page go |
+| `--render JSON --html OUT [--fragment]` | only turn a summary into the page (`--fragment`: no `<html>`, for an artifact) |
+
+```bash
+python compare_tactile.py datasets/franka_electricbox/lerobot \
+    datasets/umi_electricbox/lerobot --json compare.json --html compare.html
 ```
 
 ### `relabel_command.py` — a predicted command column (ROADMAP F8)

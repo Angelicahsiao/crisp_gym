@@ -1985,10 +1985,35 @@ small convolution, or as raw taxels with no layout), and scores each on held-out
 episodes for frames where skin and arm both feel contact, skin only, arm only
 and neither. If the skins add clearly to the motion on the `both` frames and
 predict little load on the `skin only` frames, a correction model can use them.
+`motion_net` is the control for `encoder`: the same network with the skins
+blanked, so a gain from the encoder's non-linear use of the motion is not
+counted as the skins'. The real skins are 8 rows × 9 columns (`--tactile-shape
+8 9`; the default 12 × 6 is the simulation's).
 
 ```bash
 python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
-    --json scores.json
+    --tactile-shape 8 9 --json scores.json
+```
+
+**Two recordings' skins side by side (`compare_tactile.py`).** The robot
+recording first (Franka teleop), then the handheld one (UMI). On each skin's
+contact frames, with the same bins for both: (1) where each taxel reads and how
+hard; (2) the summed reading, the taxels lit and the reading per lit taxel,
+with the ratio split exactly (geometric means: summed = taxels lit × reading
+per lit taxel), so "reads 4× harder" shows as more taxels and/or harder each;
+(3) contact durations and the TCP speed in contact; (4) contact frames by
+gripper opening; (5) the summed reading around contact onsets; (6) whether a
+linear classifier tells the recordings apart from the skins alone, and the
+force an encoder fitted on the robot's arm force (FR3 joint torques) predicts
+on the handheld contacts, as recorded and level matched. It writes a compact
+summary JSON (about 10 KB, made to be pasted back from a terminal) and a
+self-contained HTML page that draws every chart from it; `--render` turns a
+summary into the page again (`--fragment` for an artifact). Read-only; part 6
+needs torch (`--no-transfer` skips it).
+
+```bash
+python crisp_gym/scripts/compare_tactile.py /path/to/datasets/franka_electricbox/lerobot \
+    /path/to/datasets/umi_electricbox/lerobot --json compare.json --html compare.html
 ```
 
 **Fit on robot data, label other data (`--fit-on`).** The real use: robot
