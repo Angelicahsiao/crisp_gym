@@ -914,3 +914,13 @@ against SE3 on the source dataset, not against GR00T's default mode. For image
 augmentation use `AUGMENT=noaffine` (`--augment noaffine`): colour and
 sharpness jitter only, as in `train_multi_task_dit_server.sh`; `all` adds a
 random rotate/shift that moves the image but not the track targets.
+
+![How point tracks get into GR00T: an extra output, not an input](../../docs/diagrams/track_groot_model.png)
+
+How the track values travel through GR00T N1.7. The points are never an
+input: the model gets the same image, task text and state as without tracks,
+and the tracks only lengthen the action chunk it learns to predict (22 values
+per step for 4 points instead of 10). At deploy the extra dims are predicted
+and dropped; only the open-loop check reads them. Source:
+[`docs/diagrams/track_groot_model.drawio`](../../docs/diagrams/track_groot_model.drawio)
+(edit and export as for the pipeline chart above).
