@@ -503,6 +503,12 @@ the 8 × 9 taxels predicts it on held-out episodes where skin and arm both feel
 contact (R² 0.60 grid, 0.58 raw taxels, 0.10 sums, −0.15 motion alone): on
 real data use the encoder or the taxels. Open: how much of that is the skins
 rather than the encoders' non-linear motion; then the command fit itself.
+**Step 3's precondition (2026-12-07, owner, sheet 15):** the UMI's skins press
+other parts of the pads than the Franka's (told apart on 98 % of contact frames
+from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
+a different gain), so a model fitted on `franka_electricbox` would label UMI
+data from patterns it never saw. Record the same task with the same grasp on
+both devices, and run `compare_tactile.py` on the pair before relabelling.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

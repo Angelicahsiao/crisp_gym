@@ -1202,6 +1202,22 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **The Franka and UMI skins press different parts of the pads (2026-12-07,
+  owner, RUN_SHEETS sheet 15, `compare_tactile.py`).** On contact frames the
+  UMI's right skin reads 4.2× harder (median 5,105 against 1,220): 1.86× more
+  taxels × 1.74× harder each (geometric means). Not a unit reading higher
+  across the board: the top ends match (90th percentile 17,700 against 16,900)
+  and the UMI lacks the Franka's light touches. The left skins read alike
+  (median 61 against 60). A linear classifier tells the two apart on 98 % of
+  contact frames from which taxels are lit alone, at chance from the sums: the
+  UMI's right skin presses its front rows (taxels 1–3), which the Franka's
+  barely touches. A few taxels read often and low (Franka left 50, on 93 % of
+  that skin's contact frames, median 38). The gripper is closed on 86 % of all
+  frames in both. The Franka-fitted encoder predicts UMI forces in the
+  Franka's range (median 5.5 N), but on patterns it never saw, unchecked. So
+  the robot data for F8 must touch the pads where the UMI does: the same task
+  and grasp on both devices (the button-press recording), compared again
+  before relabelling. Page: an artifact built with `--render --fragment`.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
   at the TCP from the joint torques, scored on held-out episodes where skin and

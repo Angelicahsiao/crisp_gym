@@ -1512,4 +1512,48 @@ How to read part B:
   force and the level-matched one is close to it, the UMI readings need scaling
   before they are relabelled.
 
-**Result:** not run yet.
+**Result, part B (2026-12-07, owner; the page was published as an artifact from
+the pasted summary).** `franka_electricbox` (100 episodes, 50,125 frames) against
+`umi_electricbox` (217, 100,181). On each skin's contact frames:
+
+| | Franka | UMI | UMI ÷ Franka |
+|---|---|---|---|
+| left: frames read / summed median | 17.7 % / 60 | 8.6 % / 61 | 1.02 (taxels lit 1.49 × per lit taxel 0.62) |
+| right: frames read / summed median | 9.4 % / 1,220 | 3.5 % / 5,105 | 4.18 (taxels lit 1.86 × per lit taxel 1.74; geometric means 3.24) |
+| right: summed 10 % / 90 % | 39 / 17,700 | 334 / 16,900 | |
+| right: per lit taxel 10 % / 90 % | 34 / 1,290 | 173 / 1,106 | |
+| taxels that never read (left / right) | 17 / 12 | 36 / 35 | |
+| contacts per episode, median duration | 7.1, 0.33 s | 4.0, 0.27 s | |
+| TCP speed in contact, median | 36 mm/s | 15 mm/s | |
+| gripper closed, all frames | 86 % | 86 % | |
+
+Read:
+- The 4× is the right skin only, and it is not a unit reading higher across the
+  board: the top ends match (90th percentile 17,700 against 16,900 summed,
+  1,290 against 1,106 per lit taxel), and what the UMI lacks is the Franka's
+  light touches (10th percentile 39 against 334). The UMI's right skin is
+  pressed firmer and over more taxels. An inference: a uniform gain would move
+  the top as well.
+- They press different parts of the pads. A linear classifier tells them apart
+  on 98 % of contact frames from which taxels are lit alone (97 % full pattern,
+  95 % level matched), but only at chance from the sums (49 %). The UMI's right
+  skin presses its front rows (taxels 1–3 lit on 41–82 % of its contact frames,
+  on the Franka at most 3 %); its rows 5–8 never read.
+- A few taxels read often and low: Franka left taxel 50 (row 6, column 5) on
+  93 % of that skin's contact frames, median 38, and 58 % of those frames light
+  one taxel only; Franka right taxel 64 on 57 % (median 66); UMI left taxel 56 on
+  65 % (median 47). Noise or a constant touch; they inflate the Franka's left
+  contact share.
+- A typical right-skin press: Franka median ~340 at onset, gone by ~0.6 s; UMI
+  median 550, rising to 2,500–3,200 over 0.3–0.5 s and held to ~0.8 s.
+- The gripper is closed on 86 % of all frames in both, so here it does not
+  separate a grip from a push.
+- The encoder fitted on the Franka's arm force predicts a median 5.5 N on the
+  UMI's contacts (90 %: 14.4; level matched 5.8 / 15.1), in the Franka's range
+  (measured 5.8 / 18.7, its held-out prediction 4.9 / 17.3). But the UMI's
+  patterns are ones the model has not seen, and nothing measures the force on
+  the UMI: these predictions cannot be checked. So before the F8 model labels
+  UMI data, the robot data must touch the pads where the UMI does: the same
+  task with the same grasp on both devices, then this comparison again.
+
+**Result, part A:** not pasted yet.
