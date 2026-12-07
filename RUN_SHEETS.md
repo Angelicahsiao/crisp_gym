@@ -1445,3 +1445,71 @@ separated: the encoders also treat the motion non-linearly, and they beat
 `motion` where the skins read nothing too (arm only 0.14 against 0.03; neither
 3.27 against 3.90 N). A control with the skins zeroed in the same network
 tells how much of the 0.60 is the skins. HANDOFF §7.
+
+---
+
+## Sheet 15 · Franka and UMI skins side by side; the control for sheet 14 (read-only)
+
+**Why.** Sheet 14: the pattern over the taxels predicts the Franka arm's force
+on held-out episodes (R² 0.60 against −0.15 for the motion alone), but the
+encoder also treats the motion non-linearly. Part A runs the same network with
+the skins blanked (`motion_net`), so the share of the 0.60 that is the skins
+shows. Part B puts the UMI's skins beside the Franka's: a model fitted on the
+Franka labels UMI data only if the two read alike. Sheet 12 found the UMI's
+right skin reading about 4× harder on contact (median 5,100 against 1,220),
+with more taxels lit (8 against 3). The skins are separate units of the same
+model (owner), so part of that may be calibration.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Part A, the control (a few minutes).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/score_tactile_force.py /workspace/datasets/franka_electricbox/lerobot --models motion_net --tactile-shape 8 9
+```
+
+**Works:** the same header as sheet 14 and one row, `motion_net`. The folds and
+seed are sheet 14's, so its rows compare directly (encoder 0.60, motion
+−0.15). Read: `motion_net` near −0.15 to 0.2 on `both` means the 0.60 is the
+skins; near 0.60 means it was the motion.
+
+3. Part B, the comparison (several minutes: it reads 150,000 frames and trains
+the encoder twice on the CPU).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/compare_tactile.py /workspace/datasets/franka_electricbox/lerobot /workspace/datasets/umi_electricbox/lerobot --tactile-shape 8 9 --json /workspace/team/anglica/outputs/tactile_compare.json --html /workspace/team/anglica/outputs/tactile_compare.html
+```
+
+**Works:** a text summary (one row per skin with the ratio split, taxels that
+never read, contacts, the gripper, the classifier, the encoder), then two
+`wrote` lines. The page opens in a browser on the GPU PC from
+`outputs/tactile_compare.html`.
+
+4. The summary, to paste back (about 10 KB on one line; lines the terminal
+breaks are fine).
+
+```bash
+cat /workspace/team/anglica/outputs/tactile_compare.json
+```
+
+**Paste back:** the output of step 2, the text of step 3 and the whole output
+of step 4. The page is published as an artifact from it.
+
+How to read part B:
+- The ratio row: UMI ÷ Franka. On average (geometric means) summed = taxels
+  lit × reading per lit taxel, so the "4×" splits exactly. A unit that reads
+  more for the same press shows mostly in "per lit taxel"; a larger or firmer
+  contact patch in "taxels lit".
+- The classifier (balanced accuracy, 0.5 = alike): `where` (which taxels are
+  lit) high means the two press different parts of the pad; `pattern_level_matched`
+  below `pattern` means part of the difference is the level, which a scale
+  factor can fix.
+- The encoder: if the UMI's predicted force is far above the Franka's measured
+  force and the level-matched one is close to it, the UMI readings need scaling
+  before they are relabelled.
+
+**Result:** not run yet.
