@@ -19,6 +19,11 @@ gripper from the last dim, and ignores the rest.
         --queries /workspace/datasets/franka_electricbox/track_queries.json \\
         --out /workspace/datasets/franka_electricbox_tracks/lerobot
 
+--points keeps only some of the tracked points, in the order given, e.g.
+--points button_a button_b for a button-only copy from tracks that also have
+the frame or door points. RoboTracker tracks every point on its own, so the
+kept tracks are the same as tracking those points alone: no re-tracking.
+
 WHAT GOES INTO THE TRACK DIMS
 
     x, y      the point in the camera frame, as x / (W - 1) and y / (H - 1)
@@ -200,6 +205,36 @@ def stats_of(values: np.ndarray, keys) -> dict:
 # ── the build ─────────────────────────────────────────────────────────────────
 
 
+def select_points(available: list[str], wanted, where: str) -> list[int]:
+    """Indices of the ``wanted`` points in a tracks file's ``available`` ones, in the order asked.
+
+    Stops naming what the file has when a point is missing, and on a name
+    given twice (it would duplicate dims in the action).
+    """
+    wanted = [str(p) for p in wanted]
+    if not wanted:
+        raise SystemExit("--points needs at least one point name")
+    twice = sorted({p for p in wanted if wanted.count(p) > 1})
+    if twice:
+        raise SystemExit(f"--points names {twice} more than once")
+    missing = [p for p in wanted if p not in available]
+    if missing:
+        raise SystemExit(f"{where}: no tracks for point(s) {missing}; its points are {available}")
+    return [available.index(p) for p in wanted]
+
+
+def group_indices(points: list[str], rigid_groups) -> list[list[int]]:
+    """--rigid-groups as point indices, or the default groups (by name) of ``points``."""
+    if not rigid_groups:
+        return default_groups(points)
+    unknown = sorted({n for g in rigid_groups for n in g if n not in points})
+    if unknown:
+        raise SystemExit(
+            f"--rigid-groups names {unknown}, which the copy does not have (its points: {points})"
+        )
+    return [[points.index(n) for n in g] for g in rigid_groups]
+
+
 def compute_new_actions(
     columns: dict,
     tracks_dir: Path,
@@ -211,6 +246,7 @@ def compute_new_actions(
     rigid_groups,
     rigid_rel: float,
     rigid_abs: float,
+    keep_points=None,
 ):
     """The new action of every row, from the dataset's columns and the tracks.
 
@@ -218,6 +254,8 @@ def compute_new_actions(
         columns: numpy arrays "action" [N, 10], "episode_index", "frame_index",
             "index" (global row id), in any row order.
         tracks_dir: the folder track_points.py wrote.
+        keep_points: names of the tracked points to keep, in this order (None:
+            every point in the tracks files, in their order).
 
     Returns:
         (new_action [max index + 1, D] indexed by the global row id, layout,
@@ -243,16 +281,16 @@ def compute_new_actions(
             tracks, visible = d["tracks"].astype(np.float64), d["visible"].astype(bool)
             ep_points = [str(p) for p in d["points"]]
             ep_hw = tuple(int(v) for v in d["image_size"])
+        if keep_points is not None:
+            idx = select_points(ep_points, keep_points, f"episode {ep}")
+            if points is None:
+                logger.info("--points: keeping %s of the tracked %s", [ep_points[i] for i in idx], ep_points)
+            tracks, visible = tracks[:, idx], visible[:, idx]
+            ep_points = [ep_points[i] for i in idx]
         if points is None:
             points, image_hw = ep_points, ep_hw
             layout = action_layout([f"a{i}" for i in range(action.shape[1])], points)
-            groups = (
-                []
-                if not rigid
-                else [[points.index(n) for n in g] for g in rigid_groups]
-                if rigid_groups
-                else default_groups(points)
-            )
+            groups = group_indices(points, rigid_groups) if rigid else []
             new = np.zeros((int(ix_col.max()) + 1, len(layout["action_names"])), np.float32)
             report = {
                 p: {
@@ -374,8 +412,9 @@ def build(
     rigid_groups=None,
     rigid_rel: float = 0.35,
     rigid_abs: float = 8.0,
+    keep_points=None,
 ) -> dict:
-    """Write the copy and return its track stamp."""
+    """Write the copy and return its track stamp. ``keep_points``: see compute_new_actions."""
     import pandas as pd
     from lerobot.datasets import dataset_tools as dt
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
@@ -396,6 +435,7 @@ def build(
         rigid_groups=rigid_groups,
         rigid_rel=rigid_rel,
         rigid_abs=rigid_abs,
+        keep_points=keep_points,
     )
     base_names = list(src.meta.features["action"].get("names") or [f"a{i}" for i in range(10)])
     layout = action_layout(base_names, points)  # the same dims, with the dataset's own names
@@ -449,14 +489,7 @@ def build(
             "jump_fraction": jump_fraction,
             "jump_pad": jump_pad,
             "rigidity": rigid,
-            "rigid_groups": [
-                [points[i] for i in g]
-                for g in (
-                    [[points.index(n) for n in g] for g in rigid_groups]
-                    if rigid_groups
-                    else default_groups(points)
-                )
-            ]
+            "rigid_groups": [[points[i] for i in g] for g in group_indices(points, rigid_groups)]
             if rigid
             else [],
             "rigid_rel": rigid_rel,
@@ -467,6 +500,7 @@ def build(
             "dataset": str(root.resolve()),
             "tracks": str(tracks_dir.resolve()),
             "queries": str(queries.resolve()) if queries else None,
+            "points": list(keep_points) if keep_points is not None else "all",
         },
     }
     partial = partly_tracked(tracks_dir, columns)
@@ -509,6 +543,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=1,
         help="action row t takes the tracks of image row t + this",
     )
+    p.add_argument(
+        "--points",
+        nargs="+",
+        default=None,
+        metavar="NAME",
+        help="keep only these tracked points, in this order, e.g. --points button_a button_b "
+        "(default: every point in --tracks)",
+    )
     p.add_argument("--jump-fraction", type=float, default=0.05)
     p.add_argument("--jump-pad", type=int, default=3)
     p.add_argument(
@@ -547,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
         rigid_groups=groups,
         rigid_rel=args.rigid_rel,
         rigid_abs=args.rigid_abs,
+        keep_points=args.points,
     )
     logger.info("action: %d dims %s", len(stamp["action_names"]), stamp["action_names"])
     logger.info(

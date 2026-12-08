@@ -422,6 +422,100 @@ def test_our_flags_are_taken_out_of_lerobots_arguments(lrp):
 # ── end to end ────────────────────────────────────────────────────────────────
 
 
+# ── --points: keep only some of the tracked points ───────────────────────────
+
+FOUR = ("button_a", "button_b", "frame_a", "frame_b")
+
+
+def _write_four_point_tracks(folder: Path, episodes, T=12, hw=(400, 640)):
+    """Tracks of four points; point i sits 30 px right and 10 px below point 0."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for ep in episodes:
+        base = np.stack([np.arange(T) * 10.0 + ep, np.full(T, 200.0)], 1)
+        tracks = np.stack([base + [30.0 * i, 10.0 * i] for i in range(4)], 1).astype(np.float32)
+        visible = np.ones((T, 4), bool)
+        visible[:, 3] = False  # frame_b never seen: its column must not leak into a kept one
+        np.savez(
+            folder / f"episode_{ep:06d}.npz",
+            tracks=tracks,
+            visible=visible,
+            visibility=visible.astype(np.float32),
+            query_frames=np.zeros(4, np.int32),
+            points=np.asarray(FOUR),
+            image_size=np.asarray(hw),
+        )
+
+
+def _two_episode_columns(T=12):
+    idx = np.arange(2 * T)
+    return {
+        "action": np.tile(np.arange(10, dtype=float), (2 * T, 1)) + idx[:, None] * 100,
+        "episode_index": np.repeat([0, 1], T),
+        "frame_index": np.tile(np.arange(T), 2),
+        "index": idx,
+    }
+
+
+def _compute(folder, **kw):
+    args = dict(row_shift=1, jump_fraction=0.05, jump_pad=3, rigid=True, rigid_groups=None,
+                rigid_rel=0.35, rigid_abs=8.0)
+    args.update(kw)
+    return btd.compute_new_actions(_two_episode_columns(), folder, **args)
+
+
+def test_points_keeps_only_the_named_points_in_the_order_given(tmp_path):
+    _write_four_point_tracks(tmp_path / "tracks", [0, 1])
+    new, layout, report, points, _ = _compute(tmp_path / "tracks", keep_points=["button_b", "button_a"])
+    assert points == ["button_b", "button_a"] and list(report) == ["button_b", "button_a"]
+    assert new.shape == (24, 16)
+    assert layout["action_names"][9:15] == [
+        "button_b_x", "button_b_y", "button_b_visible", "button_a_x", "button_a_y", "button_a_visible"]
+    row = 12 + 3  # episode 1, row 3 -> image 4
+    x_a = 4 * 10.0 + 1
+    np.testing.assert_allclose(new[row, 9:12], [(x_a + 30) / 639, 210 / 399, 1.0], rtol=1e-6)  # button_b
+    np.testing.assert_allclose(new[row, 12:15], [x_a / 639, 200 / 399, 1.0], rtol=1e-6)        # button_a
+    np.testing.assert_array_equal(new[:, -1], _two_episode_columns()["action"][:, 9])
+
+
+def test_without_points_every_tracked_point_is_kept(tmp_path):
+    _write_four_point_tracks(tmp_path / "tracks", [0, 1])
+    new, _, _, points, _ = _compute(tmp_path / "tracks")
+    assert points == list(FOUR) and new.shape == (24, 22)
+
+
+def test_a_point_the_tracks_do_not_have_or_a_repeated_one_is_refused(tmp_path):
+    _write_four_point_tracks(tmp_path / "tracks", [0, 1])
+    with pytest.raises(SystemExit, match=r"episode 0: no tracks for point\(s\) \['door_a'\]; its points are"):
+        _compute(tmp_path / "tracks", keep_points=["button_a", "door_a"])
+    with pytest.raises(SystemExit, match="more than once"):
+        _compute(tmp_path / "tracks", keep_points=["button_a", "button_a"])
+    with pytest.raises(SystemExit, match="at least one"):
+        _compute(tmp_path / "tracks", keep_points=[])
+
+
+def test_rigid_groups_follow_the_kept_points(tmp_path):
+    assert btd.group_indices(["button_a", "button_b"], None) == [[0, 1]]
+    assert btd.group_indices(["button_a", "frame_a"], None) == []  # no pair left on one object
+    _write_four_point_tracks(tmp_path / "tracks", [0, 1])
+    with pytest.raises(SystemExit, match=r"--rigid-groups names \['frame_a', 'frame_b'\]"):
+        _compute(tmp_path / "tracks", keep_points=["button_a", "button_b"],
+                 rigid_groups=[["frame_a", "frame_b"]])
+
+
+def test_the_command_line_passes_points_through(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_build(*args, **kwargs):
+        seen.update(kwargs)
+        return {"action_names": ["a"] * 16, "report": {}}
+
+    monkeypatch.setattr(btd, "build", fake_build)
+    base = ["--root", "r", "--tracks", "t", "--out", str(tmp_path / "o")]
+    assert btd.main(base + ["--points", "button_a", "button_b"]) == 0
+    assert seen["keep_points"] == ["button_a", "button_b"]
+    assert btd.main(base) == 0 and seen["keep_points"] is None
+
+
 @needs_lerobot
 def test_a_built_copy_loads_in_lerobot_with_the_wider_action(tmp_path):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -618,3 +712,34 @@ def test_a_copy_from_partly_tracked_episodes_records_it_and_warns(tmp_path, capl
     new = LeRobotDataset("local/out", root=tmp_path / "out")
     assert float(new[12 + 3]["action"][11]) == 1.0  # episode 1, tracked part: visible
     assert float(new[12 + 9]["action"][11]) == 0.0  # past the tracked stretch: not visible
+
+
+@needs_lerobot
+def test_a_button_only_copy_from_four_point_tracks(tmp_path):
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    names = ["x", "y", "z"] + [f"rot6d_{i}" for i in range(6)]
+    features = {
+        "observation.state.cartesian": {"dtype": "float32", "shape": (9,), "names": names},
+        "observation.state": {"dtype": "float32", "shape": (10,), "names": names + ["gripper"]},
+        "action": {"dtype": "float32", "shape": (10,), "names": names + ["gripper"]},
+    }
+    ds = LeRobotDataset.create("local/src", fps=15, features=features, root=tmp_path / "src", use_videos=False)
+    for ep in range(2):
+        for t in range(12):
+            pose = np.r_[[0.1 * t + ep, 0.0, 0.3], [1, 0, 0, 0, 1, 0]].astype(np.float32)
+            ds.add_frame({"observation.state.cartesian": pose, "observation.state": np.r_[pose, 0.5].astype(np.float32),
+                          "action": np.r_[pose, 0.25].astype(np.float32), "task": "t"})
+        ds.save_episode()
+    ds.finalize()
+    _write_four_point_tracks(tmp_path / "tracks", [0, 1])
+    stamp = btd.build(tmp_path / "src", tmp_path / "tracks", tmp_path / "out",
+                      keep_points=["button_a", "button_b"])
+    assert stamp["points"] == ["button_a", "button_b"] and stamp["track_dims"] == list(range(9, 15))
+    assert stamp["cleaning"]["rigid_groups"] == [["button_a", "button_b"]]
+    assert stamp["source"]["points"] == ["button_a", "button_b"]
+    new = LeRobotDataset("local/out", root=tmp_path / "out")
+    assert list(new.meta.features["action"]["shape"]) == [16]
+    assert new.meta.features["action"]["names"][9:15] == [
+        "button_a_x", "button_a_y", "button_a_visible", "button_b_x", "button_b_y", "button_b_visible"]
+    np.testing.assert_allclose(new[12 + 3]["action"].numpy()[12:15], [(41 + 30) / 639, 210 / 399, 1.0], rtol=1e-5)

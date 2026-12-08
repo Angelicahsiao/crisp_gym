@@ -887,6 +887,25 @@ python crisp_gym/scripts/build_track_dataset.py \
     --out /workspace/datasets/franka_electricbox_tracks/lerobot
 ```
 
+`--points` keeps only some of the tracked points, in the order given. A
+button-only copy from tracks that also have the frame (or door) points:
+
+```bash
+python crisp_gym/scripts/build_track_dataset.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --tracks /workspace/datasets/franka_electricbox/tracks \
+    --queries /workspace/datasets/franka_electricbox/track_queries.json \
+    --points button_a button_b \
+    --out /workspace/datasets/franka_electricbox_tracks_2pt/lerobot
+```
+
+The action is then 9 + 3·2 + 1 = 16 values. No re-tracking is needed:
+RoboTracker follows every point on its own, so the kept tracks are the ones
+those points would get if tracked alone. The rigidity check still pairs
+`button_a`/`button_b`; a `--rigid-groups` entry must name kept points. For a
+scene check of such a model (`scene_track_check.sh`), give clicks with the same
+two points (`REF_QUERIES`/`QUERIES`): the scene copy must have the model's points.
+
 On the training server, `scripts/train_tracks_server.sh` does this build and
 then the training in one go, through `train_multi_task_dit_server.sh` (copy
 both beside the crisp_gym clone; only `DATASET` is required):
