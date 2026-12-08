@@ -1557,3 +1557,202 @@ Read:
   task with the same grasp on both devices, then this comparison again.
 
 **Result, part A:** not pasted yet.
+
+---
+
+## Sheet 16 · The button press on the Franka and the UMI: record, compare, relabel (ROADMAP F8, step 2)
+
+**Why.** Sheet 15: in the electrical-box task the two devices press different
+parts of the pads (told apart on 98 % of contact frames from which taxels are
+lit), and on the Franka the skins mostly measure the squeeze, not the arm's
+load (sheet 13). A model fitted there would label UMI data from patterns it
+never saw. The button press is the task the simulation tested (sheets 8–11):
+the press goes into the fingertip skins, and hand-held data relabelled by a
+model fitted on robot data trained a policy that clicked 72–74 %. This sheet
+records that task on both devices the same way, checks on a pilot that the two
+skins now read alike and carry the load, records the full sets, then writes
+the UMI data's command label. Training and robot rollouts are the next sheet.
+
+Datasets (rename if you prefer, and paste the names back):
+`/workspace/datasets/franka_button_pilot/lerobot`,
+`/workspace/datasets/umi_button_pilot/lerobot`, then
+`/workspace/datasets/franka_button/lerobot`,
+`/workspace/datasets/umi_button/lerobot`.
+
+### Part A · Recording protocol (owner, with your own recording tools)
+
+The skins are recorded by the tools that wrote `franka_electricbox` and
+`umi_electricbox`, not by this repository (HANDOFF §7). Keep everything below
+the same on both devices; the point is that the robot data touches the pads
+where the UMI data does.
+
+- **The button.** The same button on the same panel for both devices, one
+  that needs a firm press and clicks.
+- **The grasp.** The same gripper opening on both devices, held for the whole
+  episode. If the fingers can stay a few millimetres apart while pressing, keep
+  them apart: closed, the two skins press each other and read with no load
+  (sheet 13: 85 % of the Franka's skin-only readings had the gripper closed).
+- **The contact.** Press with the same part of the fingertips on both devices,
+  the part where the skin is, so the press goes into the skins (as in the
+  simulation, where the fingertip skins press the button). In sheet 15 the
+  UMI's right skin pressed its front rows (taxels 1–3) and the Franka's did not.
+- **The motion.** Approach straight along the TCP's +z (the fingertips point at
+  the button), press until it clicks, hold about half a second, lift clear. One
+  press per episode.
+- **The spread.** Move the panel (or the start pose) between episodes so the
+  button is not always in the same place, with the same spread on both devices.
+- **The Franka.** Cartesian teleoperation at the controller gains the policy
+  will be deployed with; write them down (the stiffness enters Part D; the
+  bring-up gains were 400 N/m / 30 Nm/rad). Columns as `franka_electricbox`:
+  `observation.state.cartesian`, `observation.state.gripper`,
+  `extra.target_cartesian`, `extra.joints`, `extra.ext_torque`,
+  `extra.tactile.left/right`.
+- **The UMI.** Columns as `umi_electricbox`. Its TCP frame must be the
+  Franka's: z through the fingertips, y along the jaw axis (HANDOFF §1.4). The
+  pilot checks it.
+- **Both.** 15 fps, as the electrical-box data.
+- **How many.** A pilot of 20 episodes per device first (Part B). Then 100 per
+  device, or more on the UMI (Part C).
+
+### Part B · The pilot checks (GPU PC, read-only)
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Each pilot's skins and motion, and on the Franka the force the arm feels
+(a minute).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/inspect_tactile.py /workspace/datasets/franka_button_pilot/lerobot /workspace/datasets/umi_button_pilot/lerobot --json /workspace/team/anglica/outputs/button_pilot_report.json
+```
+
+**Works:** one block per dataset, as in sheet 12; the Franka's block ends with
+the force from the joint torques, as in sheet 13.
+
+How to read it (guides, not hard limits):
+- Franka, `skin and arm both` should now be the largest of the three shares
+  (electrical box: both 7.5 %, skin only 13.0 %, arm only 4.4 %), and the rank
+  correlation of the reading with the force clearly positive, about +0.6 or
+  more (electrical box +0.38). If it is not, the press is not going into the
+  skins: change the contact (Part A) before recording more.
+- Both: `approach before contact` mostly along +z, and about one contact per
+  episode.
+- Franka: `gap direction on contact` along +z (the command leads into the
+  button).
+
+3. The two pilots side by side (a few minutes).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/compare_tactile.py /workspace/datasets/franka_button_pilot/lerobot /workspace/datasets/umi_button_pilot/lerobot --tactile-shape 8 9 --json /workspace/team/anglica/outputs/button_pilot_compare.json --html /workspace/team/anglica/outputs/button_pilot_compare.html
+```
+
+4. The summary, to paste back (one line; lines the terminal breaks are fine).
+
+```bash
+cat /workspace/team/anglica/outputs/button_pilot_compare.json
+```
+
+How to read steps 3–4 (the page is published from the pasted summary, as in
+sheet 15):
+- `where` (balanced accuracy from which taxels are lit) well below the
+  electrical box's 0.98: about 0.7 or less means the two devices now press the
+  same parts of the pads. Above 0.9 they still do not: look at the maps on the
+  page, adjust the grasp, record the pilot again.
+- The ratio rows: if `taxels lit` is near 1× but `per lit taxel` is far from it
+  (2× or more), the two units read the same press differently and the UMI
+  readings need scaling before Part D (see the note there).
+- The encoder transfer: the UMI's predicted force should sit in the Franka's
+  measured range.
+
+5. Does the pattern carry the load on the Franka pilot? (a few minutes; with 20
+episodes the scores are rough.)
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/score_tactile_force.py /workspace/datasets/franka_button_pilot/lerobot --models motion motion_net linear encoder --tactile-shape 8 9
+```
+
+How to read it: `both: R2` of `encoder` clearly above `motion_net` (the same
+network with the skins blanked) means the skins carry the press. Here `linear`
+(the summed readings) may do well too, unlike the electrical box (0.10): in a
+press the load goes into the skins.
+
+**Paste back:** the output of step 2, the text of step 3, the whole output of
+step 4 and the output of step 5. Record the full sets (Part C) once steps 2 and
+3 look as described, or paste anyway and we adjust the protocol.
+
+**Result:** not run yet.
+
+### Part C · The full recording
+
+Record 100 episodes per device (more on the UMI if it is quick) with the
+pilot's protocol unchanged. Then run steps 2–5 of Part B again on
+`franka_button` and `umi_button` (the same commands with `_pilot` removed from
+the dataset names, and `button_report.json`, `button_compare.json`,
+`button_compare.html` as the output names).
+
+**Paste back:** the same four outputs.
+
+**Result:** not run yet.
+
+### Part D · The UMI data's command label (after Part C)
+
+The model is fitted on the Franka set, whose command is known, and labels the
+UMI set, whose command it never reads (`--fit-on`, as sheet 9 did in
+simulation). The label is the measured pose plus the predicted push divided by
+the stiffness, so with the same `--stiffness` for fit and label it is the
+command the Franka would have been sent at its recorded gains, whatever its
+delivered stiffness (HANDOFF §7: 150–280 N/m at 400 N/m gains). The newtons in
+the table are that stiffness × the command gap, not the arm's force.
+
+Before running it, two changes to `relabel_command.py` may be needed, decided
+from Part C's results: it reads the RAW readings (sheets 14–15 used log1p; the
+real readings span 39 to 17,700 per contact), and it has no scale for a skin
+unit that reads differently. Neither is built yet. The commands below are
+today's flags.
+
+1. Fit on the Franka set, label a copy of the UMI set (several minutes: both
+models are cross-fitted on the CPU to choose, then the chosen one is fitted on
+all of it). Replace 400 by the Franka's translational stiffness from Part A.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --fit-on /workspace/datasets/franka_button/lerobot --input /workspace/datasets/umi_button/lerobot --output /workspace/datasets/umi_button_relabelled/lerobot --stiffness 400 --model best --tactile-shape 8 9
+```
+
+**Works:** a table of the Franka set's held-out episodes (no correction,
+linear, encoder; contact frames and free motion), then `-> extra.command_relabelled
+written from the ... model` and `Done:`. The UMI set is unchanged; the copy has
+the new column and `meta/command_relabel.json`.
+
+How to read it: on contact frames, the chosen model's `label mm` well below the
+`measured (no correction)` row means it recovers the command on Franka episodes
+it did not see. In simulation: 0.7–2.0 mm against 15.9 mm with no correction.
+On data held differently from the robot the linear model transferred better
+than the encoder (sheet 9), so if `best` picks the encoder by a small margin,
+say so: we may write a linear copy as well.
+
+2. How far the UMI's label leads its measured pose, on contact and free frames.
+
+```bash
+cd /workspace/team/anglica && python -c "import glob, numpy as np, pandas as pd; k = ['observation.state.cartesian', 'extra.command_relabelled', 'extra.tactile.left', 'extra.tactile.right']; df = pd.concat(pd.read_parquet(f, columns=k) for f in sorted(glob.glob('/workspace/datasets/umi_button_relabelled/lerobot/data/*/*.parquet'))); s = lambda c: np.stack(df[c].to_numpy()); lead = 1000 * np.linalg.norm(s(k[1])[:, :3] - s(k[0])[:, :3], axis=1); on = (s(k[2]).clip(0).sum(1) + s(k[3]).clip(0).sum(1)) > 0; [print(n, int(m.sum()), 'frames, lead mm at 50/90/99 %:', np.percentile(lead[m], [50, 90, 99]).round(1)) for n, m in (('contact', on), ('free', ~on))]"
+```
+
+**Works:** two lines. Compare the contact line with the Franka's own
+`command gap on contact frames` (Part C, step 2): of the same order means the
+UMI label asks for the push the Franka's command asked for.
+
+3. The training copy: the relabelled command as the action's arm part.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/umi_button_relabelled/lerobot --output /workspace/datasets/umi_button_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+**Works:** it ends with `Done: N frames, M episodes. New dataset: ...`; the
+action's arm part is now `extra.command_relabelled`, the gripper part
+unchanged.
+
+**Paste back:** the output of steps 1–3.
+
+**Result:** not run yet.
