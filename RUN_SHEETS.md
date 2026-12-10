@@ -1564,8 +1564,8 @@ Read:
 
 **Why.** Sheet 15: in the electrical-box task the two devices press different
 parts of the pads (told apart on 98 % of contact frames from which taxels are
-lit), and on the Franka the skins mostly measure the squeeze, not the arm's
-load (sheet 13). A model fitted there would label UMI data from patterns it
+lit), and most of the Franka's skin readings come with no load the arm feels
+(sheet 13). A model fitted there would label UMI data from patterns it
 never saw. The button press is the task the simulation tested (sheets 8–11):
 the press goes into the fingertip skins, and hand-held data relabelled by a
 model fitted on robot data trained a policy that clicked 72–74 %. This sheet
@@ -1588,10 +1588,9 @@ where the UMI data does.
 
 - **The button.** The same button on the same panel for both devices, one
   that needs a firm press and clicks.
-- **The grasp.** The same gripper opening on both devices, held for the whole
-  episode. If the fingers can stay a few millimetres apart while pressing, keep
-  them apart: closed, the two skins press each other and read with no load
-  (sheet 13: 85 % of the Franka's skin-only readings had the gripper closed).
+- **The grasp.** The gripper closed on both devices, as in the electrical-box
+  data. Closed, the two skins do not touch each other (owner, 2026-12-10), so
+  what they read comes from the button.
 - **The contact.** Press with the same part of the fingertips on both devices,
   the part where the skin is, so the press goes into the skins (as in the
   simulation, where the fingertip skins press the button). In sheet 15 the

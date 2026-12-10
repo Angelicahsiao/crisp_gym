@@ -1202,6 +1202,18 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
+  The electrical-box recordings include presses made with the gripper closed.
+  So the readings taken with the gripper closed (sheet 12: 89–100 % of contact
+  frames; sheet 13: 85 % of the Franka's skin-only readings) are not
+  self-contact (F9) but contacts with the box. The Franka's skin-only readings
+  are then most likely touches the joint torques do not register (the torque
+  force has a ~4 N floor, contact needs 2 Nm). This replaces the self-contact
+  explanation in the sheet 12–13 entries below; `inspect_tactile.py`,
+  `score_tactile_force.py`, USAGE §15 and scripts/README still name it (not
+  changed yet). The sheet 13 reading "the skins measure the squeeze" needs
+  revisiting too: with nothing between the fingers there is no squeeze, unless
+  they close on part of the box. Sheet 16 presses with the gripper closed.
 - **The Franka and UMI skins press different parts of the pads (2026-12-07,
   owner, RUN_SHEETS sheet 15, `compare_tactile.py`).** On contact frames the
   UMI's right skin reads 4.2× harder (median 5,105 against 1,220): 1.86× more
