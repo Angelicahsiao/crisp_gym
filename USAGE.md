@@ -1920,10 +1920,44 @@ python crisp_gym/sim/button_rollout.py \
     --out outputs/sim_rollouts_k400.json
 ```
 
-Not modelled: rotation, a soft skin, sensor noise, the arm's own friction, the
-real stack's timing, and a camera. Compare variants with it (measured against
-command label, stiffness against stiffness); do not carry its numbers to the
-robot.
+**Watch it.** `button_view.py` plays the same setups one at a time: the
+scripted demonstrator, then each `--checkpoint` on the same button, stepped by
+the same code as the numbers. At a screen it opens a MuJoCo window; `--video
+FILE` draws the same picture on the GPU into a video file instead, without a
+screen (`.webm` for VS Code's player; needs PyAV, which lerobot brings). A
+diffusion model samples, so a playback is one draw; the rollout table is the
+measure. RUN_SHEETS sheet 17.
+
+```bash
+python crisp_gym/sim/button_view.py --stiffness 400 --video outputs/button_demo.webm
+python crisp_gym/sim/button_view.py --setup 3 --slowdown 3 \
+    --checkpoint outputs/train/sim_dit_k400_command/checkpoints/<step>/pretrained_model
+```
+
+**On the FR3.** `--robot fr3`, in `button_rollout.py` and `button_view.py`,
+puts MuJoCo Menagerie's FR3 and Franka Hand under a Cartesian impedance
+controller with the crisp_controllers settings in place of the spring-held
+fingertips (`crisp_gym/sim/fr3_button_task.py`). The panel, the button, the
+skins and the frames are the same, so the models trained on the spring
+datasets play on the arm unchanged. From Python:
+`bt.run_episode(cfg, params, make_sim=FR3Sim)`. Needs Menagerie's
+`franka_fr3` and `franka_emika_panda` in `mujoco_menagerie` beside the clone,
+or at `$MUJOCO_MENAGERIE`; the error message says how to clone them. On 50
+setups the demonstrator matches the spring, and sheet 7's command model
+clicks 74 % (70 % on the spring) but pushes harder after the click (RUN_SHEETS
+sheet 17).
+
+```bash
+python crisp_gym/sim/button_rollout.py --robot fr3 \
+    --checkpoint outputs/train/sim_dit_k400_command/checkpoints/<step>/pretrained_model
+python crisp_gym/sim/button_view.py --robot fr3 --video outputs/button_fr3.webm
+```
+
+Not modelled: rotation, a soft skin, sensor noise, joint friction (the FR3
+compensates its own; `--robot fr3` adds the arm's inertia, damping and
+coupling), the real stack's timing, and a camera. Compare variants with it
+(measured against command label, stiffness against stiffness); do not carry
+its numbers to the robot.
 
 **Predict the command for handheld-style data (ROADMAP F8).** Handheld data
 records only the measured pose, and a policy trained on it does not push

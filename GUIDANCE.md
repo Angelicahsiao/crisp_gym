@@ -125,9 +125,9 @@ controllers: crisp_controllers (1 kHz) ◄─ crisp_py (50 Hz re-publish) ◄─
 | `crisp_gym/record` | what is recorded (`RecordConfig`) and the writer (`RecordingManager`) | rclpy, lerobot (manager only) |
 | `crisp_gym/policy` | policy registry, relative policy, inference worker, remote transport | no ROS, torch or lerobot at import time |
 | `crisp_gym/scripts` | entry points: robot, training, dataset tools, diagnostics | depends on the file; see CODE_REVIEW A1 |
-| `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py` and its rollouts `button_rollout.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs |
+| `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py`, its rollouts `button_rollout.py`, its viewer `button_view.py`, and the same task on the FR3 and the Franka Hand `fr3_button_task.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs; `button_view.py` a screen, or PyAV and EGL for `--video`; `fr3_button_task.py` MuJoCo Menagerie's `franka_fr3` and `franka_emika_panda` |
 | `scripts/` (root) | `policy_server.py`, shell launchers | lerobot on the GPU PC |
-| `tests` | 51 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
+| `tests` | 53 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
 
 ### Where is it decided?
 
