@@ -1831,8 +1831,25 @@ pauses, the mouse moves the camera, closing the window stops.
 The window also shows MuJoCo's own drawing of the skins, a tall red bar over
 every taxel in contact; it cannot be turned off there. The video leaves it out.
 
+4. The same on the FR3 and the Franka Hand under the impedance controller
+   (`crisp_gym/sim/fr3_button_task.py`) instead of the ideal spring: add
+   `--robot fr3` to step 2 or step 3, and count the clicks with sheet 6's
+   rollouts. Needs MuJoCo Menagerie in `~/workspace/mujoco_menagerie` (on this
+   PC already; elsewhere the sparse clone in that file's docstring).
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/button_view.py --robot fr3 --stiffness 400 --count 3 --video output/videos/fr3_k400_setups0-2.webm
+cd ~/workspace && HF_HOME=$HOME/workspace/.home/.cache/huggingface ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/button_rollout.py --robot fr3 --checkpoint output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model --checkpoint output/train/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model --out output/sim_rollouts_k400_fr3.json
+```
+
+**Works:** the setup lines read `setup N of seed 2, FR3, 400 N/m`; the
+rollouts end with the table under `50 setups (seed 2), FR3, 400 N/m, 20 s
+each` and `wrote output/sim_rollouts_k400_fr3.json`, in about 3 minutes.
+**Does not work:** `MuJoCo Menagerie not found`: clone it as the message says,
+or set `MUJOCO_MENAGERIE` to where it is.
+
 **Paste back:** the terminal lines of step 2 (`setup`, the playback lines and
-`wrote`) and what the video showed.
+`wrote`) and what the video showed; for step 4, the rollout table.
 
 **Result (2026-12-12, the assistant on the new GPU PC; before commit).**
 - Sheet 4's dataset at 400 N/m (seed 0) came out the same: 200 episodes,
@@ -1863,3 +1880,34 @@ every taxel in contact; it cannot be turned off there. The video leaves it out.
   `tests/test_lerobot_record.py` (`queue_capacity` missing on the test's
   recording manager; a CPU tensor reaching a CUDA model), both outside the
   simulation; F10.
+
+**Result, step 4 (2026-12-12, the assistant; commits 7d2f454 and cf745b8).**
+Menagerie at commit 526cc49 (`franka_fr3`, `franka_emika_panda`). The arm's
+joint friction is left out of the model, because the FR3 compensates it
+itself in torque mode; left in, the hand stayed on the cap and never slid.
+- The demonstrator on the FR3 matches the spring: on 50 setups at 200, 400
+  and 800 N/m every one clicks and slides, the click within a frame of the
+  spring's.
+- Sheet 7's pair (the checkpoints above, trained on the spring), 50 setups of
+  seed 2 at 400 N/m on the FR3, with the spring rollouts above in brackets:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % (100 %) | 100 % (100 %) | 2.63 s (2.63 s) | 1.04 (1.03) | 15.0 N (14.9 N) | 0 |
+| measured, 3e-4 | **0 %** (0 %) | 0 % (0 %) | – | – | 2.9 N (1.2 N) | 0 |
+| command, 3e-4 | **74 %** (70 %) | 72 % (68 %) | 2.60 s (2.60 s) | 1.27 (1.19) | 19.5 N (14.4 N) | 0 |
+
+  The command model presses as often on the arm as on the spring (74 % against
+  70 % is within one draw's spread at 50 setups) but pushes harder after the
+  click (push/need 1.27, peak 19.5 N). The measured model still never presses.
+  Kept as `~/workspace/output/sim_rollouts_k400_fr3.json`.
+- The demonstrator's video on the FR3, setups 0–2, kept as
+  `~/workspace/output/videos/fr3_k400_setups0-2.webm`: all three click and
+  slide 30–32 mm. The camera looks from the side at both fingers, the skins
+  and the cap; during the press the force arrow is hidden between the fingers,
+  so read the push in the text.
+- While sliding, friction tilts the hand up to ~3 degrees (k_rot 30 Nm/rad):
+  the TCP, midway between the skins, rides up to 0.25 mm above the panel,
+  close to the 0.3 mm under which sheet 6 counts a slide.
+- Not run: the live window with `--robot fr3`; the models trained at 200 and
+  800 N/m on the FR3.
