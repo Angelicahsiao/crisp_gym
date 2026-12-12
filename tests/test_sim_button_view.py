@@ -8,9 +8,11 @@ demonstrator_record`, and a policy stepped by the viewer gives exactly
 pipe protocol, as in test_sim_button_rollout.py). Also: the window is asked to
 draw often enough to look smooth, closing it stops the playback, a reset model
 replays the same episode, and the command line plays the demonstrator and then
-each checkpoint on the same setup.
+each checkpoint on the same setup. The same with `--robot fr3`, the FR3 and the
+Franka Hand (crisp_gym/sim/fr3_button_task.py).
 
-Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco.
+Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco. The
+FR3 tests also need MuJoCo Menagerie, and are skipped without it.
 """
 
 import numpy as np
@@ -21,8 +23,22 @@ pytest.importorskip("mujoco")
 from crisp_gym.sim import button_rollout as br  # noqa: E402
 from crisp_gym.sim import button_task as bt  # noqa: E402
 from crisp_gym.sim import button_view as bv  # noqa: E402
+from crisp_gym.sim import fr3_button_task as fr  # noqa: E402
 
 IDENTITY_ROT6D = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+
+
+def _has_menagerie():
+    try:
+        fr.menagerie_root()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+needs_menagerie = pytest.mark.skipif(
+    not _has_menagerie(), reason="MuJoCo Menagerie (franka_fr3, franka_emika_panda) not found"
+)
 
 
 def _setup(i, seed=br.SETUP_SEED):
@@ -151,13 +167,33 @@ def test_a_reset_model_replays_the_same_episode():
         np.testing.assert_array_equal(again[key], first[key])
 
 
+@needs_menagerie
+def test_on_the_fr3_the_viewer_plays_the_demonstrator_as_run_episode_and_replays_it():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    params = _setup(0)
+    c = bt.run_episode(cfg, params, make_sim=fr.FR3Sim).columns
+    reference = {
+        "tcp": c["observation.state.cartesian"][:, :3].astype(np.float64),
+        "force": c["extra.contact_force"].astype(np.float64),
+        "depth": c["extra.button_depth"][:, 0].astype(np.float64),
+    }
+    sim = fr.FR3Sim(cfg, params)
+    record, finished = bv.play_demonstrator(sim, _Recorder())
+    assert finished
+    _assert_same(record, reference)
+    bv.reset(sim)
+    again, _ = bv.play_demonstrator(sim, _Recorder())
+    for key in record:
+        np.testing.assert_array_equal(again[key], record[key])
+
+
 class _FakeWindow:
     """Records what the command line asks of the window."""
 
     opened = []
 
     def __init__(self, sim, setup_text, slowdown):
-        self.calls = [("open", setup_text, slowdown)]
+        self.sim, self.calls = sim, [("open", setup_text, slowdown)]
         _FakeWindow.opened.append(self)
 
     def start(self, who):
@@ -202,6 +238,28 @@ def test_without_a_checkpoint_only_the_demonstrator_plays(monkeypatch):
     calls = _FakeWindow.opened[0].calls
     assert "200 N/m" in calls[0][1]
     assert [c[1] for c in calls if c[0] == "start"] == ["scripted demonstrator"]
+
+
+def test_the_spring_is_the_default_robot():
+    _FakeWindow.opened = []
+    bv.run(bv.build_parser().parse_args([]), make_window=_FakeWindow)
+    assert type(_FakeWindow.opened[0].sim) is bt._Sim
+    assert "FR3" not in _FakeWindow.opened[0].calls[0][1]
+
+
+@needs_menagerie
+def test_the_command_line_plays_on_the_fr3(capsys):
+    _FakeWindow.opened = []
+    bv.run(bv.build_parser().parse_args(["--robot", "fr3"]), make_window=_FakeWindow)
+    window = _FakeWindow.opened[0]
+    assert isinstance(window.sim, fr.FR3Sim)
+    assert "FR3" in window.calls[0][1] and "400 N/m" in window.calls[0][1]
+    assert "scripted demonstrator: clicked at" in capsys.readouterr().out
+
+
+def test_an_unknown_robot_is_refused():
+    with pytest.raises(SystemExit):
+        bv.build_parser().parse_args(["--robot", "ur5"])
 
 
 def test_no_reference_without_a_checkpoint_is_refused():
@@ -288,6 +346,24 @@ def test_the_window_marks_the_command_the_force_and_the_click(monkeypatch):
     window.wait_closed()  # returns at once once closed
 
 
+@needs_menagerie
+def test_on_the_fr3_the_window_looks_from_its_camera_and_colours_only_the_skins(monkeypatch):
+    handles = _fake_viewer(monkeypatch)
+    params = _setup(0)
+    sim = fr.FR3Sim(bt.ButtonTaskConfig(), params)
+    hand = np.flatnonzero(sim.model.geom_bodyid == sim.tcp_body)
+    others = np.setdiff1d(hand, sim.skin_geoms)
+    assert len(others)  # the hand's own geoms, besides the skins
+    before = sim.model.geom_rgba[others].copy()
+    bv.Window(sim, "setup", slowdown=1.0)
+    distance, elevation, azimuth, height = fr.FR3Sim.CAMERA
+    cam = handles[0].cam
+    np.testing.assert_allclose(cam.lookat, [*params.button_xy, height])
+    assert (cam.distance, cam.elevation, cam.azimuth) == (distance, elevation, azimuth)
+    np.testing.assert_allclose(sim.model.geom_rgba[sim.skin_geoms], [bv.FINGERTIP_RGBA] * 144)
+    np.testing.assert_array_equal(sim.model.geom_rgba[others], before)
+
+
 def test_space_pauses_the_window(monkeypatch):
     handles = _fake_viewer(monkeypatch)
     sim = bt._Sim(bt.ButtonTaskConfig(), _setup(0))
@@ -334,8 +410,11 @@ def _red_pixels(rgb):
     return int(((r > 80) & (r > 2.5 * g) & (r > 2.5 * b)).sum())
 
 
-@pytest.mark.parametrize("slowdown", (1.0, 2.0))
-def test_the_video_holds_the_whole_playback_and_the_cap_turns_green(tmp_path, slowdown):
+@pytest.mark.parametrize(
+    "robot, slowdown",
+    [("spring", 1.0), ("spring", 2.0), pytest.param("fr3", 1.0, marks=needs_menagerie)],
+)
+def test_the_video_holds_the_whole_playback_and_the_cap_turns_green(tmp_path, robot, slowdown):
     import os
     import subprocess
     import sys
@@ -346,7 +425,7 @@ def test_the_video_holds_the_whole_playback_and_the_cap_turns_green(tmp_path, sl
     out = tmp_path / "demo.mp4"
     done = subprocess.run(
         [sys.executable, bv.__file__, "--stiffness", "400", "--video", str(out),
-         "--video-size", "640x360", "--slowdown", str(slowdown)],
+         "--video-size", "640x360", "--slowdown", str(slowdown), "--robot", robot],
         env={**os.environ, "MUJOCO_GL": "egl"}, capture_output=True, text=True, timeout=600,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr[-3000:]
@@ -356,8 +435,9 @@ def test_the_video_holds_the_whole_playback_and_the_cap_turns_green(tmp_path, sl
         frames = [f.to_ndarray(format="rgb24") for f in container.decode(video=0)]
     assert frames[0].shape == (360, 640, 3)
     # the episode at `slowdown` times real time, then HOLD_S of its last picture
-    record = br.demonstrator_record(bt.ButtonTaskConfig(stiffness=400.0), _setup(0))
-    episode_s = len(record["tcp"]) / bt.RATE_HZ
+    make_sim = fr.FR3Sim if robot == "fr3" else None
+    episode = bt.run_episode(bt.ButtonTaskConfig(stiffness=400.0), _setup(0), make_sim=make_sim)
+    episode_s = len(episode.columns["action"]) / bt.RATE_HZ
     assert len(frames) / bv.VIDEO_FPS == pytest.approx(
         slowdown * episode_s + bv.HOLD_S, abs=0.2 * slowdown
     )

@@ -185,22 +185,41 @@ def pad_centres(cfg: ButtonTaskConfig) -> tuple[float, float]:
     return -offset, offset
 
 
-def model_xml(cfg: ButtonTaskConfig, params: EpisodeParams) -> str:
-    """The MuJoCo model of one episode as XML text (the button differs per episode)."""
-    spring = button_spring(params)
-    left, right = pad_centres(cfg)
-    damping = 2 * cfg.damping_ratio * math.sqrt(cfg.stiffness * cfg.mass)
-    button_damping = 2 * math.sqrt(spring["stiffness"] * cfg.button_mass)
-    cap_half = (spring["protrusion"] + 0.005) / 2  # the cap reaches 5 mm below the panel top
+def skin_sensors_xml(cfg: ButtonTaskConfig) -> str:
+    """The two touch-grid sensors, on the sites `skin_left` and `skin_right`."""
     fov_x = math.degrees(math.atan(FOV_MARGIN * cfg.pad_half_x / SITE_HEIGHT))
     fov_y = math.degrees(math.atan(FOV_MARGIN * cfg.pad_half_y / SITE_HEIGHT))
-    sensors = "\n    ".join(
+    return "\n    ".join(
         f'<plugin name="skin_{side}" plugin="mujoco.sensor.touch_grid" objtype="site" '
         f'objname="skin_{side}"><config key="size" value="{cfg.nx} {cfg.ny}"/>'
         f'<config key="fov" value="{fov_x:.6f} {fov_y:.6f}"/><config key="gamma" value="0"/>'
         f'<config key="nchannel" value="3"/></plugin>'
         for side in ("left", "right")
     )
+
+
+def panel_and_button_xml(cfg: ButtonTaskConfig, params: EpisodeParams) -> str:
+    """The panel (its top face at z = 0) and the spring button, as worldbody XML."""
+    spring = button_spring(params)
+    button_damping = 2 * math.sqrt(spring["stiffness"] * cfg.button_mass)
+    cap_half = (spring["protrusion"] + 0.005) / 2  # the cap reaches 5 mm below the panel top
+    bx, by = params.button_xy
+    return f"""<geom name="panel" type="box" pos="0 0 -0.01" size="0.2 0.2 0.01"/>
+    <body name="button" pos="{bx:.6f} {by:.6f} 0">
+      <joint name="button" type="slide" axis="0 0 1" range="{-params.travel:.6f} 0"
+             stiffness="{spring["stiffness"]:.6f}" springref="{spring["springref"]:.6f}"
+             damping="{button_damping:.6f}"/>
+      <inertial pos="0 0 0" mass="{cfg.button_mass}" diaginertia="1e-7 1e-7 1e-7"/>
+      <geom name="cap" type="cylinder" pos="0 0 {spring["protrusion"] - cap_half:.6f}"
+            size="{cfg.button_radius:.6f} {cap_half:.6f}"/>
+    </body>"""
+
+
+def model_xml(cfg: ButtonTaskConfig, params: EpisodeParams) -> str:
+    """The MuJoCo model of one episode as XML text (the button differs per episode)."""
+    left, right = pad_centres(cfg)
+    damping = 2 * cfg.damping_ratio * math.sqrt(cfg.stiffness * cfg.mass)
+    sensors = skin_sensors_xml(cfg)
     actuators = "\n    ".join(
         f'<position name="spring_{a}" joint="tcp_{a}" kp="{cfg.stiffness}" ctrlrange="-1 1"/>'
         for a in "xyz"
@@ -209,7 +228,6 @@ def model_xml(cfg: ButtonTaskConfig, params: EpisodeParams) -> str:
         f'<joint name="tcp_{a}" type="slide" axis="{axis}" damping="{damping:.6f}"/>'
         for a, axis in zip("xyz", ("1 0 0", "0 1 0", "0 0 1"))
     )
-    bx, by = params.button_xy
     return f"""
 <mujoco model="button_task">
   <extension><plugin plugin="mujoco.sensor.touch_grid"/></extension>
@@ -217,15 +235,7 @@ def model_xml(cfg: ButtonTaskConfig, params: EpisodeParams) -> str:
   <default><geom friction="{cfg.friction} 0.005 0.0001" solref="{CONTACT_SOLREF}"
                  solimp="{CONTACT_SOLIMP}"/></default>
   <worldbody>
-    <geom name="panel" type="box" pos="0 0 -0.01" size="0.2 0.2 0.01"/>
-    <body name="button" pos="{bx:.6f} {by:.6f} 0">
-      <joint name="button" type="slide" axis="0 0 1" range="{-params.travel:.6f} 0"
-             stiffness="{spring["stiffness"]:.6f}" springref="{spring["springref"]:.6f}"
-             damping="{button_damping:.6f}"/>
-      <inertial pos="0 0 0" mass="{cfg.button_mass}" diaginertia="1e-7 1e-7 1e-7"/>
-      <geom name="cap" type="cylinder" pos="0 0 {spring["protrusion"] - cap_half:.6f}"
-            size="{cfg.button_radius:.6f} {cap_half:.6f}"/>
-    </body>
+    {panel_and_button_xml(cfg, params)}
     <body name="tcp" pos="0 0 0">
       {joints}
       <inertial pos="0 0 0" mass="{cfg.mass}" diaginertia="1e-3 1e-3 1e-3"/>
@@ -258,7 +268,14 @@ def _mujoco() -> ModuleType:
 
 
 class _Sim:
-    """The compiled model of one episode with named access to what the recorder reads."""
+    """The compiled model of one episode with named access to what the recorder reads.
+
+    `fr3_button_task.FR3Sim` offers the same methods and attributes with the
+    FR3 arm and the Franka Hand in place of the spring-held fingertips.
+    """
+
+    # how a viewer looks at it: distance (m), elevation and azimuth (deg), height of the aim (m)
+    CAMERA = (0.16, -25.0, 135.0, 0.01)
 
     def __init__(self, cfg: ButtonTaskConfig, params: EpisodeParams) -> None:
         self.mj = _mujoco()
@@ -268,9 +285,15 @@ class _Sim:
         self.tcp_q = [int(self.model.joint(f"tcp_{a}").qposadr[0]) for a in "xyz"]
         self.button_q = int(self.model.joint("button").qposadr[0])
         self.tcp_body = int(self.model.body("tcp").id)
+        self.skin_geoms = np.flatnonzero(self.model.geom_bodyid == self.tcp_body)
         self.spring = button_spring(params)
-        self.data.qpos[self.tcp_q] = params.start
-        self.data.ctrl[:] = params.start
+        self.reset()
+
+    def reset(self) -> None:
+        """Back to the start of the episode: the fingertips at `params.start`, at rest."""
+        self.mj.mj_resetData(self.model, self.data)
+        self.data.qpos[self.tcp_q] = self.params.start
+        self.data.ctrl[:] = self.params.start
         self.mj.mj_forward(self.model, self.data)
 
     def tcp(self) -> np.ndarray:
@@ -445,8 +468,13 @@ def to_columns(raw: list[dict[str, np.ndarray]], cfg: ButtonTaskConfig) -> dict[
     return {k: v.astype(np.float32) for k, v in columns.items()}
 
 
-def run_episode(cfg: ButtonTaskConfig, params: EpisodeParams) -> Episode:
+def run_episode(
+    cfg: ButtonTaskConfig, params: EpisodeParams, make_sim: type[_Sim] | None = None
+) -> Episode:
     """Simulate one demonstration and return its columns at RATE_HZ.
+
+    `make_sim` builds the simulation (default `_Sim`, the spring-held
+    fingertips; `fr3_button_task.FR3Sim` for the arm and hand).
 
     The skins and the contact force are AVERAGED over each frame, as a sensor's
     filter would. Sliding with friction makes MuJoCo's fingertips hop by a few
@@ -454,7 +482,7 @@ def run_episode(cfg: ButtonTaskConfig, params: EpisodeParams) -> Episode:
     the push (seen at every contact setting tried, gone without friction); its
     average over a frame equals the push.
     """
-    sim = _Sim(cfg, params)
+    sim = (make_sim or _Sim)(cfg, params)
     demo = _Demonstrator(cfg, params, float(sim.model.opt.timestep))
     raw, phases = [], []
     total, count = sim.sensed() * 0.0, 0

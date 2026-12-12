@@ -26,6 +26,12 @@ viewer.
 Closing the window stops everything. After the last setup the window stays
 open until it is closed.
 
+`--robot fr3` plays the same setups on the FR3 and the Franka Hand under the
+Cartesian impedance controller (crisp_gym/sim/fr3_button_task.py; needs MuJoCo
+Menagerie) instead of the fingertips on an ideal spring; there the green ball
+is where the controller pulls the skins, and the blue skins sit under the
+hand's fingertips. A model trained on the spring then meets the arm.
+
 The window needs a screen: run it in a desktop session on the machine, not
 through a plain ssh login. Without one, `--video out.mp4` draws the same
 picture on the GPU (EGL; MUJOCO_GL=osmesa draws it on the CPU) into a video
@@ -37,6 +43,7 @@ tests/test_sim_button_view.py.
 
     python crisp_gym/sim/button_view.py --stiffness 400
     python crisp_gym/sim/button_view.py --stiffness 400 --video outputs/button_demo.mp4
+    python crisp_gym/sim/button_view.py --robot fr3 --video outputs/button_fr3.webm
     python crisp_gym/sim/button_view.py --setup 3 --slowdown 3 \
         --checkpoint outputs/train/sim_dit_k400_command/checkpoints/<step>/pretrained_model
 """
@@ -60,6 +67,7 @@ if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
 
 from crisp_gym.sim import button_rollout as br
 from crisp_gym.sim import button_task as bt
+from crisp_gym.sim import fr3_button_task as fr3
 
 SYNC_STEPS = bt.STEPS_PER_FRAME // 4  # draw every 16 physics steps: 60 Hz of simulated time
 HOLD_S = 2.0  # s of wall time the end of each playback stays on screen
@@ -75,6 +83,9 @@ PLAN_RGBA = (0.95, 0.8, 0.1, 0.8)
 FORCE_RGBA = (0.9, 0.1, 0.1, 1.0)
 LEGEND = "green ball: command    yellow: the model's plan    red arrow: contact force, 2 mm per N"
 VIDEO_FPS = 30
+# --robot: what presses the button
+SIMS = {"spring": bt._Sim, "fr3": fr3.FR3Sim}
+ROBOT_TEXT = {"spring": "", "fr3": "FR3, "}
 
 
 @dataclass
@@ -97,11 +108,8 @@ def _as_arrays(record: dict[str, list]) -> dict[str, np.ndarray]:
 
 
 def reset(sim: bt._Sim) -> None:
-    """Put a simulation back to its start, as a new `bt._Sim` of the same setup would be."""
-    sim.mj.mj_resetData(sim.model, sim.data)
-    sim.data.qpos[sim.tcp_q] = sim.params.start
-    sim.data.ctrl[:] = sim.params.start
-    sim.mj.mj_forward(sim.model, sim.data)
+    """Put a simulation back to its start, as a new one of the same setup would be."""
+    sim.reset()
 
 
 def play_demonstrator(sim: bt._Sim, show: Show) -> tuple[dict[str, np.ndarray], bool]:
@@ -212,18 +220,19 @@ def _hide_skin_bars(scn: object, mj: object) -> None:
             geom.size[:] = 0.0
 
 
-def _aim(cam: object, params: bt.EpisodeParams, mj: object) -> None:
-    """Point a free camera at the button from above and to the side."""
+def _aim(cam: object, sim: bt._Sim, mj: object) -> None:
+    """Point a free camera at the button from above and to the side, as `sim.CAMERA` says."""
+    distance, elevation, azimuth, height = sim.CAMERA
     cam.type = mj.mjtCamera.mjCAMERA_FREE
-    cam.lookat[:] = [*params.button_xy, 0.01]
-    cam.distance, cam.elevation, cam.azimuth = 0.16, -25.0, 135.0
+    cam.lookat[:] = [*sim.params.button_xy, height]
+    cam.distance, cam.elevation, cam.azimuth = distance, elevation, azimuth
 
 
 class _Overlay:
     """What the window and the video draw over the scene: colours, markers and text."""
 
     def __init__(self, sim: bt._Sim, setup_text: str, slowdown: float) -> None:
-        """Colour the scene of `sim`: see-through panel, blue fingertips, red cap."""
+        """Colour the scene of `sim`: see-through panel, blue skins, red cap."""
         import mujoco
 
         self.mj, self.sim = mujoco, sim
@@ -232,7 +241,7 @@ class _Overlay:
         m = sim.model
         self.cap = int(m.geom("cap").id)
         m.geom_rgba[int(m.geom("panel").id)] = PANEL_RGBA
-        m.geom_rgba[m.geom_bodyid == sim.tcp_body] = FINGERTIP_RGBA
+        m.geom_rgba[sim.skin_geoms] = FINGERTIP_RGBA
         m.geom_rgba[self.cap] = CAP_RGBA
         # MuJoCo's default headlight (ambient 0.1, diffuse 0.4) leaves the scene dark
         m.vis.headlight.ambient[:] = 0.35
@@ -314,7 +323,7 @@ class Window:
             sim.model, sim.data, key_callback=self._key, show_left_ui=False, show_right_ui=False
         )
         with self.handle.lock():
-            _aim(self.handle.cam, sim.params, mujoco)
+            _aim(self.handle.cam, sim, mujoco)
 
     def _key(self, keycode: int) -> None:
         if keycode == 32:  # space
@@ -481,7 +490,7 @@ class VideoWindow:
             mujoco.MjvPerturb(),
             mujoco.MjvCamera(),
         )
-        _aim(self.cam, sim.params, mujoco)
+        _aim(self.cam, sim, mujoco)
         self.rect = mujoco.MjrRect(0, 0, video.width, video.height)
         self.rgb = np.zeros((video.height, video.width, 3), dtype=np.uint8)
         self.frames = 0  # written for the current playback
@@ -573,8 +582,8 @@ def run(
         window = None
         for i in range(args.setup, args.setup + args.count):
             params = bt.sample_params(np.random.default_rng([args.seed, i]))
-            sim = bt._Sim(cfg, params)
-            setup_text = f"setup {i} of seed {args.seed}, {stiffness:g} N/m"
+            sim = SIMS[args.robot](cfg, params)
+            setup_text = f"setup {i} of seed {args.seed}, {ROBOT_TEXT[args.robot]}{stiffness:g} N/m"
             print(f"{setup_text}: button needs {params.activation_force:.1f} N")
             window = make_window(sim, setup_text, args.slowdown)
             for n, (who, client) in enumerate(players):
@@ -614,7 +623,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--stiffness",
         type=float,
-        help="spring, N/m (default: the checkpoint's dataset's, else 400)",
+        help="spring (or the FR3's impedance) stiffness, N/m "
+        "(default: the checkpoint's dataset's, else 400)",
+    )
+    p.add_argument(
+        "--robot",
+        choices=sorted(SIMS),
+        default="spring",
+        help="spring: the fingertips on an ideal spring, as in the datasets (default); "
+        "fr3: the FR3 and the Franka Hand under the impedance controller (needs MuJoCo Menagerie)",
     )
     p.add_argument("--setup", type=int, default=0, help="first setup to play (default 0)")
     p.add_argument(
