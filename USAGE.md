@@ -1959,6 +1959,27 @@ coupling), the real stack's timing, and a camera. Compare variants with it
 (measured against command label, stiffness against stiffness); do not carry
 its numbers to the robot.
 
+**Pick and place on the FR3.** `crisp_gym/sim/fr3_pick_place.py` puts one box
+on a table (30–56 × 30–60 × 40–80 mm, 50–500 g, friction 0.5–1.0, varied
+per setup) with a green target square, and a scripted demonstrator picks it
+up with the Franka Hand, lifts it 8 cm, carries it and sets it down on the
+target. The arm and its controller are the button task's
+(`crisp_gym/sim/fr3_arm.py`); here gravity is on, and MuJoCo cancels it on
+the arm and hand as the FR3 does in torque mode. Each finger carries two
+6 x 12 skins, one on the inner face and one on the tip. `--grip-force` is
+the force per finger (default 20 N), `--stiffness` the controller's K.
+`--video` writes the episodes to a file, with the hand's opening, the force
+on each inner skin and the box's height on screen; there is no live window.
+On 50 setups at 200, 400 and 800 N/m every box is placed within 1 mm and
+untilted. The tip skins read nothing in this task: the hand grips the box
+by its sides. There is no dataset writer, training or rollout for it yet.
+Needs Menagerie, as above.
+
+```bash
+python crisp_gym/sim/fr3_pick_place.py --stiffness 400 --count 3 \
+    --video outputs/pick_place_k400.webm
+```
+
 **Predict the command for handheld-style data (ROADMAP F8).** Handheld data
 records only the measured pose, and a policy trained on it does not push
 (HANDOFF §7). `relabel_command.py` fits a correction model on a dataset whose

@@ -125,9 +125,9 @@ controllers: crisp_controllers (1 kHz) ◄─ crisp_py (50 Hz re-publish) ◄─
 | `crisp_gym/record` | what is recorded (`RecordConfig`) and the writer (`RecordingManager`) | rclpy, lerobot (manager only) |
 | `crisp_gym/policy` | policy registry, relative policy, inference worker, remote transport | no ROS, torch or lerobot at import time |
 | `crisp_gym/scripts` | entry points: robot, training, dataset tools, diagnostics | depends on the file; see CODE_REVIEW A1 |
-| `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py`, its rollouts `button_rollout.py`, its viewer `button_view.py`, and the same task on the FR3 and the Franka Hand `fr3_button_task.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs; `button_view.py` a screen, or PyAV and EGL for `--video`; `fr3_button_task.py` MuJoCo Menagerie's `franka_fr3` and `franka_emika_panda` |
+| `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py`, its rollouts `button_rollout.py`, its viewer `button_view.py`, the same task on the FR3 and the Franka Hand `fr3_button_task.py`, a pick-and-place task on them `fr3_pick_place.py`, and the arm and controller both share `fr3_arm.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs; `button_view.py` a screen, or PyAV and EGL for `--video`; the `fr3_*.py` MuJoCo Menagerie's `franka_fr3` and `franka_emika_panda`; `fr3_pick_place.py` PyAV and EGL for `--video` |
 | `scripts/` (root) | `policy_server.py`, shell launchers | lerobot on the GPU PC |
-| `tests` | 53 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
+| `tests` | 54 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
 
 ### Where is it decided?
 
@@ -469,7 +469,7 @@ a shared ROS executor (A8) unless shutdown problems are seen.
 
 - **Goal.** An import error in a GPU-side script fails CI instead of failing on
   the GPU PC.
-- **As done.** `tests/test_cli_help.py` starts 22 scripts with `--help` in a
+- **As done.** `tests/test_cli_help.py` starts 23 scripts with `--help` in a
   subprocess: `add_environment_state`, `audit_command_residual`,
   `inspect_dataset`, `check_tactile_sync`, `check_schema_drift`,
   `fix_dataset_task`, `swap_action_offline`, `migrate_euler_delta_to_rot6d`,
@@ -478,7 +478,7 @@ a shared ROS executor (A8) unless shutdown problems are seen.
   `score_tactile_force`, `compare_tactile`, `scripts/code_metrics.py`,
   `scripts/policy_server.py`, `crisp_gym/sim/spring_pad.py`,
   `crisp_gym/sim/button_dataset.py`, `crisp_gym/sim/button_rollout.py`,
-  `crisp_gym/sim/button_view.py`. Two more
+  `crisp_gym/sim/button_view.py`, `crisp_gym/sim/fr3_pick_place.py`. Two more
   carry the `lerobot` marker
   (`check_policy_openloop`, `reencode_dataset_videos`); they have not run
   anywhere yet, so expect to look at them on the GPU PC.

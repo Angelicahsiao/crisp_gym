@@ -110,7 +110,7 @@ writing yet.
 | a check before a rollout | `scripts/deploy_preflight.py`; `_verify_state_dim`, `_verify_image_keys` | — |
 | a limit on commands | a pure function in `util/safety.py`, called from `ManipulatorCartesianEnv.step` | `limit_target_step` |
 | a look at recorded data | a step in `audit_command_residual.py`, or a small read-only script | `check_tactile_sync.py` |
-| a simulation | `crisp_gym/sim/` | `spring_pad.py`; `button_task.py` with its writer `button_dataset.py`, its rollouts `button_rollout.py` and its viewer `button_view.py`; `fr3_button_task.py`, the same task on the FR3 |
+| a simulation | `crisp_gym/sim/` | `spring_pad.py`; `button_task.py` with its writer `button_dataset.py`, its rollouts `button_rollout.py` and its viewer `button_view.py`; `fr3_button_task.py`, the same task on the FR3; `fr3_pick_place.py`, pick and place on the FR3 |
 
 Do not build a second mechanism beside one of these.
 
@@ -419,6 +419,13 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
   Joint friction left out (the FR3 compensates it in torque mode). Sheet 7's
   command model clicks 74 % on it (70 % on the spring), the measured one 0 %
   (sheet 17). Tests: `tests/test_sim_fr3_button_task.py`.
+- `crisp_gym/sim/fr3_pick_place.py`: pick and place on the FR3 and the
+  Franka Hand. A box of random size, mass and friction, a target, and a
+  scripted demonstrator; an inner and a tip skin on each finger; `--video`
+  into a file. The arm and controller it shares with `fr3_button_task.py`
+  are in `crisp_gym/sim/fr3_arm.py`. On 50 setups at 200, 400 and 800 N/m
+  every box is placed within 1 mm. No dataset writer, training or rollouts
+  yet. Tests: `tests/test_sim_fr3_pick_place.py`.
 
 **To finish.**
 1. **Done 2026-11-23 (commit `768f6ba`).** [cloud] A small task driven by a
@@ -468,6 +475,17 @@ task (the fixes are in `button_task.py`, the checks in its tests):
   Never read the contact at one physics step.
 - Sliding off the cap's edge pushes the button through its stop: the
   demonstrator lifts clear first.
+
+Found building pick and place on the FR3 (fixes in `fr3_arm.py` and
+`fr3_pick_place.py`, checks in `tests/test_sim_fr3_pick_place.py`):
+- With gravity in the controller's torque, the 0.5 Nm-per-step limit, from
+  zero torque at the start, let the hand sag 3 mm in the first second. The
+  FR3 takes gravity off in torque mode, so MuJoCo's `gravcomp` does it here
+  and the controller adds only the Coriolis term.
+- With crisp's damping of 2·√k on the real arm's inertia the arm sways for up
+  to 2 s after the lift. The demonstrator waits until the TCP is still (under
+  1 mm/s for 0.2 s) before it measures where the box sits in the hand; then
+  the sag is the box's weight over K to within 4 %.
 - The DiT launcher's dataset gate fails on "no cameras": `SKIP_PREFLIGHT=1` for
   simulated data, and nothing else fails. Simulated and robot contracts are
   deliberately not mixable (their state inputs differ).
