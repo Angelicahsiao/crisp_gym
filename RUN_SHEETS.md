@@ -1755,3 +1755,111 @@ unchanged.
 **Paste back:** the output of steps 1–3.
 
 **Result:** not run yet.
+
+---
+
+## Sheet 17 · Watch the button press: a video, or a MuJoCo window at the PC (ROADMAP F7)
+
+**Why.** Sheets 6 and 7 count clicks; this shows them.
+`crisp_gym/sim/button_view.py` plays one setup at a time: the scripted
+demonstrator first, then each `--checkpoint` on the same button. They are
+stepped by the same code as the numbers (the demonstrator as `button_task.py`
+steps it, a model as `button_rollout.py` steps it, through the deploy worker),
+and the terminal prints each playback's click, push/need and slide as sheet 6
+scores them. With `--video FILE` it draws on the GPU without a screen and
+writes every playback into one video file; without it, it opens a live window,
+which needs a screen. A diffusion model samples its actions, so the same setup
+can end differently from one run to the next: a playback is an example, sheet
+6's table is the measure.
+
+**The machine.** The new GPU PC (from 2026-12-12; the old one and its
+`/workspace/team/anglica` are gone). Repository `~/workspace/crisp_gym`; the
+environment `~/.venvs/lerobot` (Python 3.12, lerobot 0.6.1 from the clone in
+`~/workspace/lerobot`, torch 2.11 with CUDA 13.0, mujoco 4.1; the RTX 5070 Ti is
+`sm_120`, which this torch supports); datasets in `~/workspace/datasets`;
+training runs in `~/workspace/output/train`; the DiT launcher copied to
+`~/workspace/`, its CLIP cache in `~/workspace/.home`. Sheet 7's pair was
+retrained there with sheet 4's and sheet 7's commands at these paths; see the
+result.
+
+In the picture: the blue fingertips; the red button cap, which turns **green**
+when it clicks; the see-through panel; the **green ball**, the command (where
+the spring pulls the fingertips: in a press it sinks below the panel's top,
+and that gap is the push); the **yellow balls**, the rest of the model's
+current action chunk; the **red arrow**, the contact force (2 mm per N). Top
+left: who plays, the time, the phase or chunk, the push against what the
+button needs, the button's depth.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. The video: the demonstrator, the measured model and the command model on
+   three buttons. Any terminal works, an ssh login included.
+
+```bash
+cd ~/workspace && HF_HOME=$HOME/workspace/.home/.cache/huggingface ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/button_view.py --checkpoint output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model --checkpoint output/train/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model --setup 0 --count 3 --video output/videos/k400_setups0-2.webm
+```
+
+**Works:** per setup a line `setup N of seed 2, 400 N/m: button needs ... N`
+and three playback lines, then `wrote output/videos/k400_setups0-2.webm: ... s
+of video`, in about a minute. Messages from torchcodec about FFmpeg versions
+are expected (this PC has FFmpeg 6; the simulated data has no video). Open the
+file in VS Code with `code ~/workspace/output/videos/k400_setups0-2.webm`.
+`.webm` (VP9) because VS Code's player cannot decode H.264; an `.mp4` plays in
+a browser or a desktop player. `--setup N` picks another button, `--slowdown
+3` plays three times slower, `--video-size 1920x1080` makes it larger.
+
+3. The live window, only in a desktop session at the PC's own screen, in a
+   terminal there, as the user who runs it.
+
+```bash
+~/.venvs/lerobot/bin/python ~/workspace/crisp_gym/crisp_gym/sim/button_view.py --stiffness 400 --slowdown 3
+```
+
+**Works:** a window in which the demonstrator presses, the cap turns green, and
+the fingertips slide beside it; the terminal prints the result line. Space
+pauses, the mouse moves the camera, closing the window stops.
+**Does not work:**
+- `no screen (DISPLAY is not set)`: the terminal is an ssh login. Use step 2.
+- The window opens but nothing plays, and no result line comes: the screen is
+  locked or switched off, and a window there does not draw (seen 2026-12-12
+  on another user's locked desktop). Unlock it, or use step 2.
+
+The window also shows MuJoCo's own drawing of the skins, a tall red bar over
+every taxel in contact; it cannot be turned off there. The video leaves it out.
+
+**Paste back:** the terminal lines of step 2 (`setup`, the playback lines and
+`wrote`) and what the video showed.
+
+**Result (2026-12-12, the assistant on the new GPU PC; before commit).**
+- Sheet 4's dataset at 400 N/m (seed 0) came out the same: 200 episodes,
+  20,111 frames, 0 skipped. The command copy as in sheet 4.
+- Sheet 7's pair retrained (`IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500`,
+  learning rate 3e-4, seed 1000): 41 min each at 7.5 steps/s, the same
+  checkpoint steps (target 012570). Last loss lines: command 0.004, measured
+  0.002 (step 17598).
+- Sheet 6's rollouts on these checkpoints, 50 setups of seed 2:
+
+| | click | +slide | to click | push/need | peak F | artef |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 2.63 s | 1.03 | 14.9 N | 0 |
+| measured, 3e-4 | **0 %** | 0 % | – | – | 1.2 N | 0 |
+| command, 3e-4 | **70 %** | 68 % | 2.60 s | 1.19 | 14.4 N | 0 |
+
+  Sheet 7 read 0 % and 72 % / 66 %: the new PC reproduces the answer.
+- Step 2's video, setups 0–2 (11.0, 5.4 and 11.9 N buttons), kept as
+  `~/workspace/output/videos/k400_setups0-2.webm`: the demonstrator clicks all
+  three; the measured model clicks none and never pushes more than 1.1 N; the
+  command model misses the 11.0 N button (9.2 N at most), clicks the 5.4 N one
+  at 1.8 s pushing 1.7 times what it needs, and clicks the 11.9 N one only at
+  18.5 s. Two earlier runs of the same command clicked 2 and 3 of the three:
+  the model samples, so a playback is one draw.
+- The live window was not seen: it opened on a locked, switched-off screen
+  and did not draw.
+- The test suite in `~/.venvs/lerobot`: all pass but two in
+  `tests/test_lerobot_record.py` (`queue_capacity` missing on the test's
+  recording manager; a CPU tensor reaching a CUDA model), both outside the
+  simulation; F10.
