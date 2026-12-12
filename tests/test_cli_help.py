@@ -48,6 +48,7 @@ ROS_FREE = [
     REPO / "crisp_gym" / "sim" / "spring_pad.py",
     REPO / "crisp_gym" / "sim" / "button_dataset.py",
     REPO / "crisp_gym" / "sim" / "button_rollout.py",
+    REPO / "crisp_gym" / "sim" / "button_view.py",
 ]
 
 # Import torch or lerobot at the top, so they start only where those are.
@@ -104,5 +105,6 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "spring_pad.py",
         "button_dataset.py",
         "button_rollout.py",
+        "button_view.py",
     }
     assert (listed | excluded) - on_disk - elsewhere == set()

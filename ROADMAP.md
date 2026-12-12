@@ -110,7 +110,7 @@ writing yet.
 | a check before a rollout | `scripts/deploy_preflight.py`; `_verify_state_dim`, `_verify_image_keys` | — |
 | a limit on commands | a pure function in `util/safety.py`, called from `ManipulatorCartesianEnv.step` | `limit_target_step` |
 | a look at recorded data | a step in `audit_command_residual.py`, or a small read-only script | `check_tactile_sync.py` |
-| a simulation | `crisp_gym/sim/` | `spring_pad.py`; `button_task.py` with its writer `button_dataset.py` |
+| a simulation | `crisp_gym/sim/` | `spring_pad.py`; `button_task.py` with its writer `button_dataset.py`, its rollouts `button_rollout.py` and its viewer `button_view.py`; `fr3_button_task.py`, the same task on the FR3 |
 
 Do not build a second mechanism beside one of these.
 
@@ -409,6 +409,16 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
   new setups through the deploy worker and counts clicks, slides and forces,
   with the scripted demonstrator as the reference. Tests:
   `tests/test_sim_button_rollout.py`.
+- `crisp_gym/sim/button_view.py`: plays the same setups one at a time, the
+  demonstrator and then each checkpoint, in a MuJoCo window or with `--video`
+  into a file drawn on the GPU without a screen; stepped by the same code as
+  the numbers. RUN_SHEETS sheet 17. Tests: `tests/test_sim_button_view.py`.
+- `crisp_gym/sim/fr3_button_task.py`: the same task on MuJoCo Menagerie's FR3
+  and Franka Hand under a Cartesian impedance controller with the
+  crisp_controllers settings; `--robot fr3` in the rollouts and the viewer.
+  Joint friction left out (the FR3 compensates it in torque mode). Sheet 7's
+  command model clicks 74 % on it (70 % on the spring), the measured one 0 %
+  (sheet 17). Tests: `tests/test_sim_fr3_button_task.py`.
 
 **To finish.**
 1. **Done 2026-11-23 (commit `768f6ba`).** [cloud] A small task driven by a
