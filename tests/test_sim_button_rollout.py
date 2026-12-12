@@ -4,10 +4,12 @@ The scoring is checked on the scripted demonstrator, which must click and
 slide on every setup. The closed loop is checked with FAKE policy workers that
 speak the deploy worker's pipe protocol (meta first, then reset / infer): one
 that pushes past the button must click it, and one that commands the button's
-top, as a measured-pose label would, must not. The real worker with a real
-checkpoint needs lerobot and torch; RUN_SHEETS.md sheet 6 runs it.
+top, as a measured-pose label would, must not. The same on the FR3 and the
+Franka Hand (`--robot fr3`, crisp_gym/sim/fr3_button_task.py). The real worker
+with a real checkpoint needs lerobot and torch; RUN_SHEETS.md sheet 6 runs it.
 
-Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco.
+Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco. The
+FR3 cases also need MuJoCo Menagerie, and are skipped without it.
 """
 
 import json
@@ -19,8 +21,23 @@ pytest.importorskip("mujoco")
 
 from crisp_gym.sim import button_rollout as br  # noqa: E402
 from crisp_gym.sim import button_task as bt  # noqa: E402
+from crisp_gym.sim import fr3_button_task as fr  # noqa: E402
 
 IDENTITY_ROT6D = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+
+
+def _has_menagerie():
+    try:
+        fr.menagerie_root()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+needs_menagerie = pytest.mark.skipif(
+    not _has_menagerie(), reason="MuJoCo Menagerie (franka_fr3, franka_emika_panda) not found"
+)
+ROBOTS = ["spring", pytest.param("fr3", marks=needs_menagerie)]
 
 
 def _setup(i, seed=br.SETUP_SEED):
@@ -59,24 +76,26 @@ def _fake_worker(push_m, seen=None, fail=None):
     return worker
 
 
+@pytest.mark.parametrize("robot", ROBOTS)
 @pytest.mark.parametrize("stiffness", (200.0, 400.0, 800.0))
-def test_the_scripted_demonstrator_clicks_and_slides_on_every_setup(stiffness):
+def test_the_scripted_demonstrator_clicks_and_slides_on_every_setup(stiffness, robot):
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
     for i in range(4):
         params = _setup(i)
-        s = br.score(br.demonstrator_record(cfg, params), params)
+        s = br.score(br.demonstrator_record(cfg, params, br.SIMS[robot]), params)
         assert s.clicked and s.slid and not s.artefact, (i, s)
         # it holds after the click: just enough force, no slamming
         assert s.after_click_ratio == pytest.approx(1.0, abs=0.15)
         assert s.slide_m >= br.SLIDE_MIN_M
 
 
-def test_a_policy_that_pushes_past_the_button_clicks_it():
+@pytest.mark.parametrize("robot", ROBOTS)
+def test_a_policy_that_pushes_past_the_button_clicks_it(robot):
     cfg = bt.ButtonTaskConfig(stiffness=400.0)
     client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.06))
     try:
         params = _setup(0)
-        s = br.score(br.rollout(cfg, params, client, 6.0, 0.03), params)
+        s = br.score(br.rollout(cfg, params, client, 6.0, 0.03, br.SIMS[robot]), params)
     finally:
         client.close()
     assert s.clicked and not s.artefact, s
@@ -84,13 +103,14 @@ def test_a_policy_that_pushes_past_the_button_clicks_it():
     assert s.after_click_ratio > 1.5
 
 
-def test_a_policy_that_commands_the_buttons_top_never_clicks():
+@pytest.mark.parametrize("robot", ROBOTS)
+def test_a_policy_that_commands_the_buttons_top_never_clicks(robot):
     # what replaying measured poses does: the spring gets no gap, so no push
     cfg = bt.ButtonTaskConfig(stiffness=400.0)
     client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.0))
     try:
         params = _setup(0)
-        s = br.score(br.rollout(cfg, params, client, 6.0, 0.03), params)
+        s = br.score(br.rollout(cfg, params, client, 6.0, 0.03, br.SIMS[robot]), params)
     finally:
         client.close()
     assert not s.clicked and not s.slid, s
@@ -163,3 +183,35 @@ def test_the_stiffness_and_label_come_from_the_checkpoint(tmp_path):
     assert br.stiffness_of(ckpt) == 800.0
     assert br.label_of(ckpt) == "sim_dit_k800_command@012570"
     assert br.stiffness_of(tmp_path) is None
+
+
+@pytest.mark.parametrize("robot", ROBOTS)
+def test_the_command_line_scores_on_the_robot_it_names(robot):
+    args = br.build_parser().parse_args(
+        ["--checkpoint", "/x/run_a/checkpoints/10/pretrained_model", "--stiffness", "400",
+         "--rollouts", "2", "--time-limit", "6", "--robot", robot]
+    )  # fmt: skip
+    lines = []
+    report = br.evaluate(args, log=lines.append, worker=_fake_worker(push_m=0.06))
+    assert report["robot"] == robot
+    assert any(("FR3, 400 N/m" if robot == "fr3" else ", 400 N/m") in line for line in lines)
+    # the reference row is the demonstrator on that robot, the checkpoint row too
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    for i, row in enumerate(report["results"]["scripted demonstrator"]):
+        expected = br.score(br.demonstrator_record(cfg, _setup(i), br.SIMS[robot]), _setup(i))
+        assert row["time_to_click_s"] == expected.time_to_click_s
+        assert row["slide_m"] == pytest.approx(expected.slide_m)
+    client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.06))
+    try:
+        expected = br.rollout(cfg, _setup(1), client, 6.0, 0.03, br.SIMS[robot])
+    finally:
+        client.close()
+    row = report["results"]["run_a@10"][1]
+    assert row["peak_force_n"] == pytest.approx(br.score(expected, _setup(1)).peak_force_n)
+
+
+def test_the_spring_is_the_default_robot_and_others_are_refused():
+    argv = ["--checkpoint", "/x/pretrained_model"]
+    assert br.build_parser().parse_args(argv).robot == "spring"
+    with pytest.raises(SystemExit):
+        br.build_parser().parse_args([*argv, "--robot", "ur5"])

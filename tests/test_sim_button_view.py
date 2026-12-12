@@ -114,6 +114,22 @@ def test_the_viewer_plays_a_policy_exactly_as_the_rollout_scores_it():
     assert len(record["tcp"]) == 4 * bt.RATE_HZ
 
 
+@needs_menagerie
+def test_on_the_fr3_the_viewer_plays_a_policy_exactly_as_the_rollout_scores_it():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    params = _setup(1)
+    client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.06))
+    try:
+        reference = br.rollout(cfg, params, client, 4.0, 0.03, fr.FR3Sim)
+        sim = fr.FR3Sim(cfg, params)
+        record, finished = bv.play_policy(sim, client, _Recorder(), 4.0, 0.03)
+    finally:
+        client.close()
+    assert finished
+    _assert_same(record, reference)
+    assert br.score(record, params).clicked
+
+
 def test_the_policy_plan_is_shown_where_the_composed_targets_are():
     cfg = bt.ButtonTaskConfig(stiffness=400.0)
     params = _setup(1)

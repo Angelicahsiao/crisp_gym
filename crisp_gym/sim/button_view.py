@@ -67,7 +67,6 @@ if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
 
 from crisp_gym.sim import button_rollout as br
 from crisp_gym.sim import button_task as bt
-from crisp_gym.sim import fr3_button_task as fr3
 
 SYNC_STEPS = bt.STEPS_PER_FRAME // 4  # draw every 16 physics steps: 60 Hz of simulated time
 HOLD_S = 2.0  # s of wall time the end of each playback stays on screen
@@ -83,9 +82,6 @@ PLAN_RGBA = (0.95, 0.8, 0.1, 0.8)
 FORCE_RGBA = (0.9, 0.1, 0.1, 1.0)
 LEGEND = "green ball: command    yellow: the model's plan    red arrow: contact force, 2 mm per N"
 VIDEO_FPS = 30
-# --robot: what presses the button
-SIMS = {"spring": bt._Sim, "fr3": fr3.FR3Sim}
-ROBOT_TEXT = {"spring": "", "fr3": "FR3, "}
 
 
 @dataclass
@@ -582,8 +578,10 @@ def run(
         window = None
         for i in range(args.setup, args.setup + args.count):
             params = bt.sample_params(np.random.default_rng([args.seed, i]))
-            sim = SIMS[args.robot](cfg, params)
-            setup_text = f"setup {i} of seed {args.seed}, {ROBOT_TEXT[args.robot]}{stiffness:g} N/m"
+            sim = br.SIMS[args.robot](cfg, params)
+            setup_text = (
+                f"setup {i} of seed {args.seed}, {br.ROBOT_TEXT[args.robot]}{stiffness:g} N/m"
+            )
             print(f"{setup_text}: button needs {params.activation_force:.1f} N")
             window = make_window(sim, setup_text, args.slowdown)
             for n, (who, client) in enumerate(players):
@@ -628,7 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--robot",
-        choices=sorted(SIMS),
+        choices=sorted(br.SIMS),
         default="spring",
         help="spring: the fingertips on an ideal spring, as in the datasets (default); "
         "fr3: the FR3 and the Franka Hand under the impedance controller (needs MuJoCo Menagerie)",

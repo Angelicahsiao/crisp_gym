@@ -13,6 +13,12 @@ last one is used up, composes each action against the pose at observation time
 command over the frame rather than jumping it (see spring_pad.py). The
 gripper and the orientation stay fixed, as in the training data.
 
+`--robot fr3` plays the same setups on the FR3 and the Franka Hand under the
+Cartesian impedance controller instead of the ideal spring
+(crisp_gym/sim/fr3_button_task.py; needs MuJoCo Menagerie): the command then
+goes to the controller as the TCP target, the rest is unchanged. The models
+were trained on the spring, so this asks how they fare on the arm.
+
 Reported per checkpoint, and for the scripted demonstrator on the same setups
 as a reference: how often the button clicks; how often it clicks AND the
 fingertips then slide at least 10 mm on the panel with at least 1 N; time to
@@ -30,6 +36,8 @@ lerobot only when it runs. Tests: tests/test_sim_button_rollout.py.
         --checkpoint outputs/train/sim_dit_k400_measured/checkpoints/<step>/pretrained_model \
         --checkpoint outputs/train/sim_dit_k400_command/checkpoints/<step>/pretrained_model \
         --out outputs/sim_rollouts_k400.json
+    python crisp_gym/sim/button_rollout.py --robot fr3 \
+        --checkpoint ... --out outputs/sim_rollouts_k400_fr3.json
 
 Only observation.state, the task text and images reach the model: the deploy
 path drops `observation.environment_state` (numpy_obs_to_torch), so this
@@ -54,7 +62,11 @@ if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from crisp_gym.sim import button_task as bt
+from crisp_gym.sim import fr3_button_task as fr3
 
+# --robot: what presses the button
+SIMS: dict[str, type] = {"spring": bt._Sim, "fr3": fr3.FR3Sim}
+ROBOT_TEXT = {"spring": "", "fr3": "FR3, "}
 SETUP_SEED = 2  # training data: seed 0; held-out open-loop data: seed 1
 # A slide counts from this far along the panel. The scripted demonstrations
 # slide 16-37 mm (50 setups at 200, 400 and 800 N/m): at low stiffness the
@@ -112,9 +124,14 @@ def score(record: dict[str, np.ndarray], params: bt.EpisodeParams) -> Score:
     )
 
 
-def demonstrator_record(cfg: bt.ButtonTaskConfig, params: bt.EpisodeParams) -> dict:
-    """The scripted demonstrator on one setup, as the arrays `score` reads."""
-    c = bt.run_episode(cfg, params).columns
+def demonstrator_record(
+    cfg: bt.ButtonTaskConfig, params: bt.EpisodeParams, make_sim: type | None = None
+) -> dict:
+    """The scripted demonstrator on one setup, as the arrays `score` reads.
+
+    `make_sim` builds the simulation, as in `bt.run_episode` (default the spring).
+    """
+    c = bt.run_episode(cfg, params, make_sim).columns
     return {
         "tcp": c["observation.state.cartesian"][:, :3].astype(np.float64),
         "force": c["extra.contact_force"].astype(np.float64),
@@ -206,12 +223,16 @@ def rollout(
     client: PolicyClient,
     time_limit_s: float,
     max_step_m: float | None,
+    make_sim: type | None = None,
 ) -> dict:
-    """One closed-loop rollout; returns the per-frame arrays `score` reads."""
+    """One closed-loop rollout; returns the per-frame arrays `score` reads.
+
+    `make_sim` builds the simulation (default `bt._Sim`, the spring; `SIMS` names them).
+    """
     from crisp_gym.policy.relative_lerobot_policy import build_obs_frame, compose_relative_pose
     from crisp_gym.util.rot6d import pose9d_to_mat
 
-    sim = bt._Sim(cfg, params)
+    sim = (make_sim or bt._Sim)(cfg, params)
     client.reset()
     history: deque = deque(maxlen=client.n_obs_steps)
     command = np.array(params.start, dtype=np.float64)
@@ -278,8 +299,13 @@ TABLE_HEADER = (
 )
 
 
-def evaluate(args: argparse.Namespace, log: Callable[[str], None] = print) -> dict:
-    """Score the demonstrator and every checkpoint on the same setups."""
+def evaluate(
+    args: argparse.Namespace, log: Callable[[str], None] = print, worker: Callable | None = None
+) -> dict:
+    """Score the demonstrator and every checkpoint on the same setups.
+
+    `worker` is the policy worker (default the deploy one); the tests pass a fake.
+    """
     stiffness = args.stiffness
     for checkpoint in args.checkpoint:
         trained = stiffness_of(checkpoint)
@@ -292,14 +318,17 @@ def evaluate(args: argparse.Namespace, log: Callable[[str], None] = print) -> di
     if stiffness is None:
         raise SystemExit("no stiffness recorded with the checkpoint: pass --stiffness")
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
+    make_sim = SIMS[args.robot]
     setups = [bt.sample_params(np.random.default_rng([args.seed, i])) for i in range(args.rollouts)]
     results: dict[str, list[Score]] = {}
     if not args.no_reference:
-        results["scripted demonstrator"] = [score(demonstrator_record(cfg, p), p) for p in setups]
+        results["scripted demonstrator"] = [
+            score(demonstrator_record(cfg, p, make_sim), p) for p in setups
+        ]
     max_step = None if args.max_step_mm <= 0 else args.max_step_mm / 1e3
     for checkpoint in args.checkpoint:
         name = label_of(checkpoint)
-        client = PolicyClient(checkpoint)
+        client = PolicyClient(checkpoint, worker=worker)
         log(
             f"{name}: arm action = {client.meta.get('action_source')}, state = {client.meta.get('state_input')}"
         )
@@ -307,18 +336,22 @@ def evaluate(args: argparse.Namespace, log: Callable[[str], None] = print) -> di
         try:
             for i, params in enumerate(setups):
                 scores.append(
-                    score(rollout(cfg, params, client, args.time_limit, max_step), params)
+                    score(rollout(cfg, params, client, args.time_limit, max_step, make_sim), params)
                 )
                 if (i + 1) % 10 == 0 or i + 1 == len(setups):
                     log(f"  {name}: {i + 1}/{len(setups)} rollouts")
         finally:
             client.close()
         results[name] = scores
-    log(f"\n{len(setups)} setups (seed {args.seed}), {stiffness:g} N/m, {args.time_limit:g} s each")
+    log(
+        f"\n{len(setups)} setups (seed {args.seed}), {ROBOT_TEXT[args.robot]}{stiffness:g} N/m, "
+        f"{args.time_limit:g} s each"
+    )
     log(TABLE_HEADER)
     for name, scores in results.items():
         log(summary_row(name, scores))
     return {
+        "robot": args.robot,
         "stiffness": stiffness,
         "seed": args.seed,
         "time_limit_s": args.time_limit,
@@ -342,7 +375,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--stiffness",
         type=float,
-        help="spring, N/m (default: the one the checkpoint's dataset was made with)",
+        help="spring (or the FR3's impedance) stiffness, N/m "
+        "(default: the one the checkpoint's dataset was made with)",
+    )
+    p.add_argument(
+        "--robot",
+        choices=sorted(SIMS),
+        default="spring",
+        help="spring: the fingertips on an ideal spring, as in the datasets (default); "
+        "fr3: the FR3 and the Franka Hand under the impedance controller (needs MuJoCo Menagerie)",
     )
     p.add_argument("--rollouts", type=int, default=50, help="setups per checkpoint (default 50)")
     p.add_argument("--seed", type=int, default=SETUP_SEED, help="setup seed (default 2)")
