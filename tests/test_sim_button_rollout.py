@@ -9,8 +9,11 @@ Franka Hand (`--robot fr3`, crisp_gym/sim/fr3_button_task.py). A tactile
 corrector on top (`--corrector`) must add its push to the command, get the
 skins, the pose and the chunk's next rows, and change nothing when it adds
 nothing; replaying the command label must click and the measured label not
-(`--replay`). The real worker with a real checkpoint needs lerobot and torch;
-RUN_SHEETS.md sheets 6 and 19 run it.
+(`--replay`). A button offset (`--button-offset-mm`) must move only the button
+position the model reads: a policy aiming at it presses beside the cap, while
+the simulation and the scripted reference keep the true button. A touch counts
+only on the cap. The real worker with a real checkpoint needs lerobot and torch;
+RUN_SHEETS.md sheets 6, 19 and 20 run it.
 
 Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco. The
 FR3 cases also need MuJoCo Menagerie, and are skipped without it.
@@ -356,3 +359,107 @@ def test_the_command_line_needs_a_checkpoint_or_a_replay(capsys):
     with pytest.raises(SystemExit):
         br.main(["--rollouts", "1"])
     assert "--checkpoint or --replay" in capsys.readouterr().err
+
+
+# ---- a misplaced button: the model reads a wrong position (--button-offset-mm) ----
+
+
+def test_a_button_offset_moves_only_the_button_the_model_reads():
+    cfg = bt.ButtonTaskConfig()
+    sim = bt._Sim(cfg, _setup(0))
+    cap = sim.cap_top().copy()
+    plain = br.observation(sim, cfg)
+    moved = br.observation(sim, cfg, np.array([0.004, -0.006, 0.002]))
+    # the TCP frame: x = world y, y = world x (the jaw axis), z = world -z
+    np.testing.assert_allclose(
+        moved["observation.state.button_in_tcp"] - plain["observation.state.button_in_tcp"],
+        [-0.006, 0.004, -0.002],
+        atol=1e-12,
+    )
+    for key in ("observation.state.cartesian", "observation.state.gripper"):
+        np.testing.assert_array_equal(moved[key], plain[key])
+    assert moved["task"] == plain["task"]
+    np.testing.assert_array_equal(sim.cap_top(), cap)
+
+
+def test_a_zero_button_offset_changes_nothing():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    params = _setup(0)
+    client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.06))
+    try:
+        plain = br.rollout(cfg, params, client, 4.0, 0.03)
+        zero = br.rollout(cfg, params, client, 4.0, 0.03, button_offset=np.zeros(3))
+    finally:
+        client.close()
+    for key in plain:
+        np.testing.assert_array_equal(zero[key], plain[key])
+
+
+def test_a_policy_aiming_at_a_misplaced_button_presses_beside_it():
+    # 20 mm along the jaw axis: the fingertips (1-13 mm either side of the TCP)
+    # come down beside the cap (radius 6 mm), on the panel. The same policy
+    # clicks the button where it really is.
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    params = _setup(0)
+    client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.06))
+    try:
+        true = br.score(br.rollout(cfg, params, client, 6.0, 0.03), params)
+        off = br.rollout(cfg, params, client, 6.0, 0.03, button_offset=np.array([0.02, 0.0, 0.0]))
+    finally:
+        client.close()
+    assert true.touched and true.clicked, true
+    s = br.score(off, params)
+    assert not s.touched and not s.clicked, s
+    assert s.peak_force_n > params.activation_force  # it pushed, on the panel
+    assert abs(off["tcp"][-1, 0] - (params.button_xy[0] + 0.02)) < 0.003
+
+
+def test_score_counts_a_touch_only_on_the_cap():
+    params = _setup(0)
+    n = 10
+    record = {"tcp": np.zeros((n, 3)), "force": np.zeros((n, 3)), "depth": np.zeros(n)}
+    record["tcp"][:, 2] = 0.003  # the fingertip faces at the cap's top
+    assert not br.score(record, params).touched  # no push: in the air
+    record["force"][4, 2] = 1.0
+    s = br.score(record, params)
+    assert s.touched and not s.clicked, s
+    record["tcp"][:, 2] = 0.0  # the same push on the panel's top
+    assert not br.score(record, params).touched
+
+
+def test_the_table_has_a_touched_column():
+    params = _setup(0)
+    n = 10
+    air = {"tcp": np.zeros((n, 3)), "force": np.zeros((n, 3)), "depth": np.zeros(n)}
+    cap = {key: value.copy() for key, value in air.items()}
+    cap["tcp"][:, 2], cap["force"][:, 2] = 0.003, 1.0
+    row = br.summary_row("made-up", [br.score(air, params), br.score(cap, params)]).split()
+    assert "touched" in br.TABLE_HEADER.splitlines()[0]
+    assert row[1:4] == ["2", "50%", "0%"]  # runs, touched, click
+
+
+def test_the_command_line_offsets_the_button_for_the_models_only():
+    args = br.build_parser().parse_args(
+        ["--checkpoint", "/x/run_a/checkpoints/10/pretrained_model", "--stiffness", "400",
+         "--rollouts", "2", "--time-limit", "6", "--button-offset-mm", "20", "0", "0"]
+    )  # fmt: skip
+    lines = []
+    report = br.evaluate(args, log=lines.append, worker=_fake_worker(push_m=0.06))
+    assert report["button_offset_mm"] == [20.0, 0.0, 0.0]
+    assert any("button the models read" in line and "+20, +0, +0 mm" in line for line in lines)
+    # the scripted reference presses the true button; the model presses beside it
+    reference = report["results"]["scripted demonstrator"]
+    assert all(row["touched"] and row["clicked"] for row in reference)
+    assert not any(row["touched"] for row in report["results"]["run_a@10"])
+    default = br.build_parser().parse_args(["--replay", "measured"])
+    assert default.button_offset_mm == [0.0, 0.0, 0.0]
+
+
+def test_replays_are_told_the_button_offset_does_not_reach_them():
+    args = br.build_parser().parse_args(
+        ["--replay", "command", "--rollouts", "1", "--time-limit", "1", "--no-reference",
+         "--button-offset-mm", "0", "0", "5"]
+    )  # fmt: skip
+    lines = []
+    br.evaluate(args, log=lines.append)
+    assert any("replays read no observation" in line for line in lines)

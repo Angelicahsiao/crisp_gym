@@ -31,8 +31,17 @@ predicts to the command, before the step limit. Its rows are named
 "<source> + corrector". It is meant for a policy trained on the measured,
 UMI-style label, which never pushes alone.
 
+`--button-offset-mm DX DY DZ` tells the models the button is that far from
+where it is (world frame: x along the jaw axis, y along the fingertips, z up):
+the simulation's stand-in for a camera that places it wrongly. Only the
+button position the models read moves; the simulation, the scoring, the
+scripted reference and the corrector keep the true button (the corrector
+does not read it). Replays read no observation, so it does not reach them.
+
 Reported per checkpoint, and for the scripted demonstrator on the same setups
-as a reference: how often the button clicks; how often it clicks AND the
+as a reference: how often the fingertips touch the cap (push at least 0.5 N
+while their faces are above the panel's top, which only the cap allows); how
+often the button clicks; how often it clicks AND the
 fingertips then slide at least 10 mm on the panel with at least 1 N; time to
 the click; how hard it pushes after the click (the largest force in the next
 second over the force that button needs: about 1 = just enough); the peak
@@ -54,6 +63,8 @@ crisp_gym/scripts/tactile_corrector.py only with --corrector. Tests: tests/test_
     python crisp_gym/sim/button_rollout.py --replay measured \
         --checkpoint outputs/train/sim_dit_k400_measured/checkpoints/<step>/pretrained_model \
         --corrector outputs/correctors/button_k400 --out outputs/sim_rollouts_k400_corrected.json
+    python crisp_gym/sim/button_rollout.py --button-offset-mm 0 0 -5 \
+        --checkpoint ... --out outputs/sim_rollouts_k400_offset_z-5.json
 
 Only observation.state, the task text and images reach the model: the deploy
 path drops `observation.environment_state` (numpy_obs_to_torch), so this
@@ -90,6 +101,10 @@ SETUP_SEED = 2  # training data: seed 0; held-out open-loop data: seed 1
 SLIDE_MIN_M = 0.01
 SLIDE_MIN_N = 1.0  # ... pushing at least this hard
 ON_PANEL_M = 0.0003  # fingertip faces this close to the panel's top: on it, not on the cap
+# A touch of the cap: this push while the fingertip faces are higher than
+# ON_PANEL_M, where only the cap can hold them (its top stands at least 0.5 mm
+# above the panel, PROTRUSION_MARGIN).
+TOUCH_MIN_N = 0.5
 # How hard a model pushes is read in the second AFTER the click. AT the click
 # the force always equals what the button needs (that is what makes it click),
 # and the recorded force is a frame average, which a fast press drags down.
@@ -105,6 +120,7 @@ REPLAY_ROWS = 16  # rows of a replayed chunk: the DiT's horizon
 class Score:
     """What one rollout achieved."""
 
+    touched: bool  # the fingertips pushed on the cap's top
     clicked: bool
     slid: bool  # clicked, then slid on the panel
     time_to_click_s: float | None
@@ -128,7 +144,9 @@ def score(record: dict[str, np.ndarray], params: bt.EpisodeParams) -> Score:
         steps = np.linalg.norm(np.diff(tcp[click:, :2], axis=0), axis=1)
         slide = float(steps[both].sum())
     artefact = bool((tcp[:, 2] < -0.002).any() or (depth > params.travel + 0.001).any())
+    touched = bool(((force[:, 2] >= TOUCH_MIN_N) & (tcp[:, 2] > ON_PANEL_M)).any())
     return Score(
+        touched=touched,
         clicked=click is not None,
         slid=click is not None and slide >= SLIDE_MIN_M,
         time_to_click_s=None if click is None else click / bt.RATE_HZ,
@@ -279,13 +297,20 @@ def load_corrector(path: Path) -> object:
     return tactile_corrector.Corrector.load(path)
 
 
-def observation(sim: bt._Sim, cfg: bt.ButtonTaskConfig) -> dict:
-    """The raw observation the deploy env would give: the dataset's observation.state.* keys."""
+def observation(
+    sim: bt._Sim, cfg: bt.ButtonTaskConfig, button_offset: np.ndarray | None = None
+) -> dict:
+    """The raw observation the deploy env would give: the dataset's observation.state.* keys.
+
+    `button_offset` (m, world frame) is added to the button position the model
+    reads, and to nothing else.
+    """
     tcp = sim.tcp()
+    button = sim.cap_top() if button_offset is None else sim.cap_top() + button_offset
     return {
         "observation.state.cartesian": np.concatenate([tcp, bt.TCP_ROT6D]),
         "observation.state.gripper": np.array([cfg.gripper]),
-        "observation.state.button_in_tcp": bt.TCP_ROT.T @ (sim.cap_top() - tcp),
+        "observation.state.button_in_tcp": bt.TCP_ROT.T @ (button - tcp),
         "task": bt.TASK,
     }
 
@@ -321,12 +346,14 @@ def rollout(
     max_step_m: float | None,
     make_sim: type | None = None,
     corrector: object | None = None,
+    button_offset: np.ndarray | None = None,
 ) -> dict:
     """One closed-loop rollout; returns the per-frame arrays `score` reads.
 
     `make_sim` builds the simulation (default `bt._Sim`, the spring; `SIMS` names
     them). `corrector` (a `tactile_corrector.Corrector`, or anything with its
     `plan_frames`, `reset` and `offset`) adds its push to every command.
+    `button_offset` (m, world frame) moves the button the policy reads.
     """
     from crisp_gym.policy.relative_lerobot_policy import build_obs_frame, compose_relative_pose
     from crisp_gym.util.rot6d import pose9d_to_mat
@@ -342,7 +369,7 @@ def rollout(
     chunk, index, base = None, 0, None
     record: dict[str, list] = {"tcp": [], "force": [], "depth": []}
     for _ in range(int(round(time_limit_s * bt.RATE_HZ))):
-        raw = observation(sim, cfg)
+        raw = observation(sim, cfg, button_offset)
         history.append(build_obs_frame(raw, REFERENCE_WIDTH, DEVICE_MAX_WIDTH))
         record["tcp"].append(sim.tcp())
         record["force"].append(sensed[-3:])
@@ -398,7 +425,8 @@ def summary_row(name: str, scores: list[Score]) -> str:
     times = [s.time_to_click_s for s in clicked]
     median = lambda v: f"{np.median(v):.2f}" if v else "  -  "  # noqa: E731
     return (
-        f"{name:<34} {n:>4}  {100 * len(clicked) / n:5.0f}%  "
+        f"{name:<34} {n:>4}  {100 * sum(s.touched for s in scores) / n:6.0f}%  "
+        f"{100 * len(clicked) / n:5.0f}%  "
         f"{100 * sum(s.slid for s in scores) / n:5.0f}%  {median(times):>8} s  "
         f"{median(ratio):>9}  {max(s.peak_force_n for s in scores):7.1f} N  "
         f"{sum(s.artefact for s in scores):>4}"
@@ -406,9 +434,10 @@ def summary_row(name: str, scores: list[Score]) -> str:
 
 
 TABLE_HEADER = (
-    f"{'':<34} {'runs':>4}  {'click':>6}  {'+slide':>6}  {'to click':>10}  "
+    f"{'':<34} {'runs':>4}  {'touched':>7}  {'click':>6}  {'+slide':>6}  {'to click':>10}  "
     f"{'push/need':>9}  {'peak F':>9}  {'artef':>5}\n"
-    f"{'':<34} {'':>4}  {'':>6}  {'':>6}  {'(median)':>10}  {'(median)':>9}  {'(max)':>9}"
+    f"{'':<34} {'':>4}  {'':>7}  {'':>6}  {'':>6}  {'(median)':>10}  {'(median)':>9}  "
+    f"{'(max)':>9}"
 )
 
 
@@ -444,6 +473,13 @@ def evaluate(
         log(f"corrector {args.corrector}: fitted at {trained} N/m, run at {stiffness:g} N/m")
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
     make_sim = SIMS[args.robot]
+    offset_mm = [float(v) for v in args.button_offset_mm]
+    button_offset = np.array(offset_mm) / 1e3 if any(offset_mm) else None
+    offset_text = ", ".join(f"{v:+g}" for v in offset_mm)
+    if button_offset is not None and args.replay:
+        log(
+            f"note: replays read no observation, so the button offset ({offset_text} mm) does not reach them"
+        )
     setups = [bt.sample_params(np.random.default_rng([args.seed, i])) for i in range(args.rollouts)]
     results: dict[str, list[Score]] = {}
     if not args.no_reference:
@@ -467,7 +503,14 @@ def evaluate(
         try:
             for i, params in enumerate(setups):
                 record = rollout(
-                    cfg, params, client, args.time_limit, max_step, make_sim, corrector
+                    cfg,
+                    params,
+                    client,
+                    args.time_limit,
+                    max_step,
+                    make_sim,
+                    corrector,
+                    button_offset=button_offset,
                 )
                 scores.append(score(record, params))
                 if (i + 1) % 10 == 0 or i + 1 == len(setups):
@@ -478,6 +521,11 @@ def evaluate(
     log(
         f"\n{len(setups)} setups (seed {args.seed}), {ROBOT_TEXT[args.robot]}{stiffness:g} N/m, "
         f"{args.time_limit:g} s each"
+        + (
+            ""
+            if button_offset is None
+            else f", the button the models read moved ({offset_text} mm)"
+        )
     )
     log(TABLE_HEADER)
     for name, scores in results.items():
@@ -489,6 +537,7 @@ def evaluate(
         "time_limit_s": args.time_limit,
         "max_step_mm": args.max_step_mm,
         "corrector": None if args.corrector is None else str(args.corrector),
+        "button_offset_mm": offset_mm,
         "results": {name: [asdict(s) for s in scores] for name, scores in results.items()},
     }
 
@@ -527,6 +576,16 @@ def build_parser() -> argparse.ArgumentParser:
         default="spring",
         help="spring: the fingertips on an ideal spring, as in the datasets (default); "
         "fr3: the FR3 and the Franka Hand under the impedance controller (needs MuJoCo Menagerie)",
+    )
+    p.add_argument(
+        "--button-offset-mm",
+        type=float,
+        nargs=3,
+        default=[0.0, 0.0, 0.0],
+        metavar=("DX", "DY", "DZ"),
+        help="move the button the models read by this much, mm, world frame: x along the jaw "
+        "axis, y along the fingertips, z up; the simulation, the reference and the corrector "
+        "keep the true button (default 0 0 0)",
     )
     p.add_argument("--rollouts", type=int, default=50, help="setups per source (default 50)")
     p.add_argument("--seed", type=int, default=SETUP_SEED, help="setup seed (default 2)")
