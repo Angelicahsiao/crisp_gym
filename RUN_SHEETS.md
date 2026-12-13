@@ -2178,3 +2178,120 @@ cd ~/workspace/crisp_gym && C=~/workspace/output/correctors && M=~/workspace/out
 - Not run: a corrector that sees the button; a policy that sees the skins
   (ROADMAP F2); the DiT's other checkpoints; other stiffnesses; hand-held
   demonstrations (sheet 9's); a robot.
+
+---
+
+## Sheet 20 · A wrong button position: the corrector and the DiTs (ROADMAP F8, online)
+
+**Why.** In this simulation the button position (3 numbers,
+`observation.state.button_in_tcp`) is the DiT's stand-in for vision and, with
+its pose input relative to the present frame, its only clue to where the panel
+is. A camera that places the button wrongly is that input off by a constant.
+The corrector of sheet 19 does not read it. This asks how the measured DiT
+alone, the same DiT with the corrector and the command DiT fare when the
+position they read is wrong: the baseline before passing the DiT's state (a
+latent) to the corrector (the owner's question, 2026-12-13).
+`button_rollout.py --button-offset-mm DX DY DZ` moves only what the models
+read; the button, the scoring, the scripted reference and the corrector keep
+the true button.
+
+**The machine.** As sheet 19, with its corrector `button_k400` (step 2).
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. 13 offsets in mm, world frame: x along the jaw axis, y along the
+   fingertips, z up (+z: the button believed higher than it is). Two calls
+   each: both DiTs, then the measured DiT with the corrector. 50 setups (seed
+   2), 20 s each. About 2.5 minutes per offset one after the other; this PC ran
+   four calls at a time in 10 minutes.
+
+```bash
+cd ~/workspace/crisp_gym && O=~/workspace/output/offsets && mkdir -p $O && T=~/workspace/output/train && M=$T/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && C=$T/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model && K=~/workspace/output/correctors/button_k400 && R="$HOME/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py" && for o in "none 0 0 0" "z-10 0 0 -10" "z-5 0 0 -5" "z-2 0 0 -2" "z+2 0 0 2" "z+5 0 0 5" "x+4 4 0 0" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+6 0 6 0" "y+12 0 12 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; ref=--no-reference; [ $n = none ] && ref=; $R --button-offset-mm "$@" --checkpoint $M --checkpoint $C $ref --out $O/${n}_models.json > $O/${n}_models.log 2>&1; $R --button-offset-mm "$@" --checkpoint $M --corrector $K --no-reference --out $O/${n}_corrected.json > $O/${n}_corrected.log 2>&1; done; tail -n 4 $O/*.log
+```
+
+**Works:** every log ends with its table, whose header names the offset ("the
+button the models read moved (…)"); the scripted demonstrator row is in
+`none_models.log` only (it presses the true button). The logs also hold
+lerobot's video-decoder probe ("Could not load this library: libavutil…"):
+harmless here, as in sheet 19.
+
+3. A second draw of the corrector where it came within 10 points of the DiT
+   alone (0 %), in the same shell:
+
+```bash
+for o in "z+2 0 0 2" "z+5 0 0 5" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; $R --button-offset-mm "$@" --checkpoint $M --corrector $K --no-reference --out $O/${n}_corrected_draw2.json > $O/${n}_corrected_draw2.log 2>&1; done
+```
+
+### Result (2026-12-13, this PC)
+
+50 setups (seed 2), spring, 400 N/m; buttons need 5–15 N. Per cell: touched
+the cap / clicked / clicked and slid, in %. Where a second draw was run, the
+two draws are given as first · second. The corrector's peak force is the
+median over the 50 setups, the largest in brackets; "> 2×" counts setups whose
+peak passed twice what their button needs. No artefacts in any run.
+
+| offset (mm) | measured DiT | measured DiT + corrector | its peak force | > 2× | command DiT |
+|---|---|---|---|---|---|
+| none | 96 / 0 / 0 | 100 / 28 / 18 | 8.3 N (26.4) | 6 | 100 / 80 / 80 |
+| z −10 | 100 / 0 / 0 | 100 / **100** / 12 | **76.3 N (261.0)** | **50** | 100 / 4 / 0 |
+| z −5 | 100 / 0 / 0 | 100 / **100** / 80 | **43.9 N (117.1)** | **49** | 100 / 4 / 0 |
+| z −2 | 100 / 0 / 0 | 100 / 92 / 60 | 19.6 N (237.9) | 29 | 100 / 60 / 38 |
+| z +2 | 44 / 0 / 0 | 92 / 4 / 0 · 98 / 0 / 0 | 4.8 N (20.6) | 0 | 100 / 82 / 82 |
+| z +5 | 2 / 0 / 0 | 36 / 0 / 0 · 24 / 0 / 0 | 0.4 N (7.8) | 0 | 100 / 86 / 84 |
+| x +4 | 86 / 0 / 0 | 100 / 30 / 8 | 7.9 N (28.6) | 5 | 100 / 78 / 78 |
+| x +8 | 92 / 0 / 0 | 100 / 8 / 2 · 98 / 22 / 4 | 5.6 N (26.5) | 3 | 100 / 74 / 74 |
+| x +12 | 96 / 0 / 0 | 100 / 10 / 0 · 98 / 8 / 2 | 6.3 N (20.5) | 1 | 100 / 76 / 74 |
+| x +16 | 80 / 0 / 0 | 92 / 2 / 0 · 96 / 14 / 2 | 5.0 N (19.7) | 2 | 100 / 62 / 58 |
+| y +6 | 90 / 0 / 0 | 100 / 22 / 6 | 7.0 N (30.1) | 10 | 100 / 86 / 86 |
+| y +12 | 88 / 0 / 0 | 100 / 12 / 2 | 7.7 N (18.2) | 2 | 100 / 78 / 72 |
+| y +16 | 74 / 0 / 0 | 86 / 8 / 2 · 90 / 10 / 2 | 5.5 N (20.6) | 1 | 94 / 54 / 50 |
+
+The scripted demonstrator: 100 / 100 / 100, peak 9.4 N (14.9).
+
+- **Button believed lower (z −2 to −10): the corrector pushes without a
+  ceiling.** It clicks 92–100 %, but at 2–10 × the force the button needs
+  (median) and up to 261 N; at −5 and −10 mm nearly every setup goes past
+  twice the need. Traced on setups 0–2 at 0, −5 and −10 mm
+  (`offset_trace.py`): the DiT's own target stays 6–10 mm below the true cap
+  top (it believes it has not arrived yet), and the corrector adds its push on
+  top of the force that target already makes; its added offset climbs to
+  63–205 mm. The force rises 12–39 N in the 10 frames after the first touch,
+  against 2–7 N without the offset. The corrector was fitted with a plan that
+  never enters the surface (the measured label), so for it the felt force is
+  its own push; under a target that already pushes, it raises the force again
+  every frame. The command DiT, which pushes by itself, mostly fails here
+  instead (60 %, 4 %, 4 %; peaks 5–9 N): not traced; it reaches the cap but
+  does not ramp its push as it does without the offset.
+- **Button believed higher (z +2, +5): the corrector cannot reach it.** The
+  measured DiT stops above the cap (touched 44 % and 2 %). The corrector's
+  lead before contact (about 3.5 mm) gets it there more often (92–98 %,
+  24–36 %), but it clicks 0–4 % in two draws. The command DiT is unaffected
+  (82 %, 86 %): believing the cap higher, it starts its press early and its
+  command keeps descending.
+- **Sideways: the corrector pushes less.** The cap is still touched on
+  86–100 %. The corrector's clicks go from 28 % (22–32 % over three draws
+  without an offset) to 30 % at 4 mm and 2–22 % from 8 mm on, and its push
+  weakens in both draws: the median peak force over the need is 0.58–0.73 from
+  8 mm on, against 0.92 without an offset. From about 7 mm along x only one
+  fingertip is on the cap, and off-centre contact is outside what the
+  corrector was fitted on (the demonstrator aims within 3 mm); not traced.
+  The command DiT holds 74–86 % to 12 mm, 54–62 % at 16 mm.
+- So the contact-only corrector does not make the measured DiT robust to a
+  wrong button position: a button believed higher it never reaches, one
+  believed lower it pushes without bound, an off-centre one it pushes less.
+  Passing it the DiT's state (a latent) would pass the same wrong position.
+  The runaway needs a ceiling on its push, or a corrector fitted on plans that
+  already enter the surface; neither is tried.
+- The figure (one-off, not in the repository):
+  `~/workspace/output/plots/offset_sweep.png` (and `.svg`), drawn by
+  `~/workspace/output/plots/offset_sweep.py`.
+- Kept: `~/workspace/output/offsets/` (the logs and JSON of steps 2 and 3;
+  `offset_trace.py` and its `offset_trace.pkl`).
+- Not run: the FR3; more than two draws; the command DiT with the corrector
+  (it already pushes, so by the reading above it would over-push too); a
+  ceiling on the corrector's push; an offset that changes from setup to
+  setup; a camera.

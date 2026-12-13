@@ -1902,7 +1902,7 @@ episode.phases                # the demonstrator's phase at each frame
 
 **Roll a trained checkpoint out in the simulation.** `button_rollout.py` plays
 each checkpoint, closed loop, on new button setups (seed 2) and prints a table:
-how often the button clicks, how often it clicks and then slides on the panel,
+how often the fingertips touch the cap, how often the button clicks, how often it clicks and then slides on the panel,
 time to the click, how hard it pushes after the click against what the button
 needs, the peak force, and simulation artefacts. The scripted demonstrator on
 the same setups is the reference row. The model side is the deploy worker of
@@ -2161,3 +2161,25 @@ measured label, replayed, clicks 86 % (0 % alone) at the force the button
 needs; the measured-label DiT clicks 22–40 % over two draws on the spring and
 the FR3 (0 % alone, the command DiT 72–74 %): the corrector pushes, but the DiT
 leaves the button on its own timing, before most clicks.
+
+**A wrong button position (`--button-offset-mm`).** `button_rollout.py
+--button-offset-mm DX DY DZ` moves the button position the models read by that
+much (mm, world frame: x along the jaw axis, y along the fingertips, z up), the
+simulation's stand-in for a camera that places it wrongly. The button itself,
+the scoring, the reference and the corrector keep the true position; replays
+read no observation, so it does not reach them. The table's "touched" column
+counts rollouts whose fingertips pushed on the cap. RUN_SHEETS sheet 20 has the
+sweep.
+
+```bash
+python crisp_gym/sim/button_rollout.py --button-offset-mm 0 0 -5 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model \
+    --corrector /path/to/correctors/button_k400 --no-reference
+```
+
+On the simulated button at 400 N/m (2026-12-13): with the button believed 2–10
+mm lower the measured DiT with the corrector clicks 92–100 % but pushes 2–10 ×
+what the button needs (median; up to 261 N): the corrector has no ceiling.
+Believed 2–5 mm higher it clicks 0–4 %, and sideways it pushes less. The
+command DiT holds the higher and sideways offsets (to 12 mm) and fails the lower
+ones (4 % at −5 mm).
