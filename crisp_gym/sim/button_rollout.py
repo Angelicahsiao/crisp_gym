@@ -19,6 +19,18 @@ Cartesian impedance controller instead of the ideal spring
 goes to the controller as the TCP target, the rest is unchanged. The models
 were trained on the spring, so this asks how they fare on the arm.
 
+`--replay measured` / `--replay command` play, in place of a model, each
+setup's own demonstration LABEL (on the spring, as in the datasets) back
+through the same path: what a model that learned its label perfectly would
+command, open loop in time.
+
+`--corrector DIR` puts a tactile corrector (crisp_gym/scripts/tactile_corrector.py)
+on top of every source: on every frame it reads the two skins, the measured
+position and the next rows of the chunk, and adds the push R f / K it
+predicts to the command, before the step limit. Its rows are named
+"<source> + corrector". It is meant for a policy trained on the measured,
+UMI-style label, which never pushes alone.
+
 Reported per checkpoint, and for the scripted demonstrator on the same setups
 as a reference: how often the button clicks; how often it clicks AND the
 fingertips then slide at least 10 mm on the panel with at least 1 N; time to
@@ -29,8 +41,9 @@ into the panel or the button pushed through its stop), which are listed, not
 hidden.
 
 Runs on the GPU PC (or any machine with lerobot, torch and mujoco; CPU works,
-slower). Imports numpy and mujoco; crisp_gym's deploy helpers, scipy and
-lerobot only when it runs. Tests: tests/test_sim_button_rollout.py.
+slower); the replays need no lerobot. Imports numpy and mujoco; crisp_gym's
+deploy helpers, scipy and lerobot only when it runs; torch and
+crisp_gym/scripts/tactile_corrector.py only with --corrector. Tests: tests/test_sim_button_rollout.py.
 
     python crisp_gym/sim/button_rollout.py \
         --checkpoint outputs/train/sim_dit_k400_measured/checkpoints/<step>/pretrained_model \
@@ -38,6 +51,9 @@ lerobot only when it runs. Tests: tests/test_sim_button_rollout.py.
         --out outputs/sim_rollouts_k400.json
     python crisp_gym/sim/button_rollout.py --robot fr3 \
         --checkpoint ... --out outputs/sim_rollouts_k400_fr3.json
+    python crisp_gym/sim/button_rollout.py --replay measured \
+        --checkpoint outputs/train/sim_dit_k400_measured/checkpoints/<step>/pretrained_model \
+        --corrector outputs/correctors/button_k400 --out outputs/sim_rollouts_k400_corrected.json
 
 Only observation.state, the task text and images reach the model: the deploy
 path drops `observation.environment_state` (numpy_obs_to_torch), so this
@@ -81,6 +97,8 @@ AFTER_CLICK_FRAMES = int(bt.RATE_HZ)
 # the recording contract's gripper scale (umi_robot_full_record.yaml); the
 # simulated gripper reads 0, which is 0 in either unit
 REFERENCE_WIDTH, DEVICE_MAX_WIDTH = 0.09, 0.085
+LABELS = ("measured", "command")  # --replay
+REPLAY_ROWS = 16  # rows of a replayed chunk: the DiT's horizon
 
 
 @dataclass
@@ -186,6 +204,81 @@ class PolicyClient:
         self._thread.join(timeout=30)
 
 
+def replay_path(label: str) -> Path:
+    """The stand-in checkpoint path of a replay (it names the source; nothing is read)."""
+    return Path(f"replay-{label}")
+
+
+class ReplayWorker:
+    """Plays each setup's demonstration LABEL back, with the deploy worker's pipe protocol.
+
+    The label is what the dataset's action holds: `measured` the next measured
+    pose (the dataset as written), `command` the commanded pose (the command
+    copy). The demonstration runs on the spring, as the datasets do. Every
+    chunk is that label, frame by frame from the episode's start, made relative
+    to the pose at observation time: composed by the rollout, it commands the
+    label exactly. A new setup (the next in `setups`) starts at every reset.
+    """
+
+    def __init__(
+        self,
+        cfg: bt.ButtonTaskConfig,
+        label: str,
+        setups: list[bt.EpisodeParams],
+        n_action_steps: int = 12,
+    ) -> None:
+        """Replay `label` ("measured" or "command") of each of `setups`, in turn."""
+        if label not in LABELS:
+            raise ValueError(f"label must be one of {LABELS}, not {label!r}")
+        self.cfg, self.label, self.setups, self.n_action_steps = cfg, label, setups, n_action_steps
+
+    def labels(self, params: bt.EpisodeParams) -> np.ndarray:
+        """The demonstration's label, one [pose9 absolute, gripper] row per frame."""
+        c = bt.run_episode(self.cfg, params).columns
+        action = c["action"].astype(np.float64)
+        if self.label == "measured":
+            return action
+        return np.concatenate([c["extra.target_cartesian"], action[:, 9:]], axis=1)
+
+    def __call__(self, conn: object, *_: object) -> None:
+        """Serve the pipe until it sends None."""
+        from crisp_gym.util.rot6d import mat_to_pose9d, pose9d_to_mat
+
+        conn.send(
+            {
+                "n_obs_steps": 2,
+                "n_action_steps": self.n_action_steps,
+                "action_source": f"replay of the {self.label} label",
+                "state_input": "replay",
+            }
+        )
+        setup, t, labels = -1, 0, np.zeros((1, 10))
+        while (message := conn.recv()) is not None:
+            kind, payload = message
+            if kind == "reset":
+                setup, t = setup + 1, 0
+                labels = self.labels(self.setups[setup % len(self.setups)])
+            elif kind == "infer":
+                to_base = np.linalg.inv(pose9d_to_mat(payload[-1]["observation.state.cartesian"]))
+                rows = []
+                for i in range(REPLAY_ROWS):
+                    label = labels[min(t + i, len(labels) - 1)]
+                    relative = mat_to_pose9d(to_base @ pose9d_to_mat(label[:9]))
+                    rows.append(np.concatenate([relative, label[9:]]))
+                t += self.n_action_steps
+                conn.send(np.asarray(rows))
+
+
+def load_corrector(path: Path) -> object:
+    """The tactile corrector saved in `path` (crisp_gym/scripts/tactile_corrector.py)."""
+    scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import tactile_corrector
+
+    return tactile_corrector.Corrector.load(path)
+
+
 def observation(sim: bt._Sim, cfg: bt.ButtonTaskConfig) -> dict:
     """The raw observation the deploy env would give: the dataset's observation.state.* keys."""
     tcp = sim.tcp()
@@ -198,11 +291,14 @@ def observation(sim: bt._Sim, cfg: bt.ButtonTaskConfig) -> dict:
 
 
 def _step_frame(sim: bt._Sim, start: np.ndarray, target: np.ndarray) -> np.ndarray:
-    """Move the command from `start` to `target` over one frame; return the mean contact force."""
-    total = np.zeros(3)
+    """Move the command from `start` to `target` over one frame; return the mean of `sensed()`.
+
+    That is both skins' taxels, then the contact force on the fingertips (the last 3).
+    """
+    total = np.zeros_like(sim.sensed())
     for i in range(1, bt.STEPS_PER_FRAME + 1):
         sim.step(start + (target - start) * (i / bt.STEPS_PER_FRAME))
-        total += sim.sensed()[-3:]
+        total += sim.sensed()
     return total / bt.STEPS_PER_FRAME
 
 
@@ -224,35 +320,52 @@ def rollout(
     time_limit_s: float,
     max_step_m: float | None,
     make_sim: type | None = None,
+    corrector: object | None = None,
 ) -> dict:
     """One closed-loop rollout; returns the per-frame arrays `score` reads.
 
-    `make_sim` builds the simulation (default `bt._Sim`, the spring; `SIMS` names them).
+    `make_sim` builds the simulation (default `bt._Sim`, the spring; `SIMS` names
+    them). `corrector` (a `tactile_corrector.Corrector`, or anything with its
+    `plan_frames`, `reset` and `offset`) adds its push to every command.
     """
     from crisp_gym.policy.relative_lerobot_policy import build_obs_frame, compose_relative_pose
     from crisp_gym.util.rot6d import pose9d_to_mat
 
     sim = (make_sim or bt._Sim)(cfg, params)
     client.reset()
+    if corrector is not None:
+        corrector.reset()
     history: deque = deque(maxlen=client.n_obs_steps)
     command = np.array(params.start, dtype=np.float64)
-    force = sim.sensed()[-3:]
+    sensed = sim.sensed()  # the frame's mean: skins, then the contact force
+    taxels = cfg.nx * cfg.ny
     chunk, index, base = None, 0, None
     record: dict[str, list] = {"tcp": [], "force": [], "depth": []}
     for _ in range(int(round(time_limit_s * bt.RATE_HZ))):
         raw = observation(sim, cfg)
         history.append(build_obs_frame(raw, REFERENCE_WIDTH, DEVICE_MAX_WIDTH))
         record["tcp"].append(sim.tcp())
-        record["force"].append(force)
+        record["force"].append(sensed[-3:])
         record["depth"].append(sim.depth())
         if chunk is None or index >= min(client.n_action_steps, len(chunk)):
             # the base is the pose of THIS observation (HANDOFF §1.1)
             base = pose9d_to_mat(raw["observation.state.cartesian"])
             chunk, index = client.infer(list(history)), 0
         target = compose_relative_pose(chunk[index], base)[:3, 3]
+        if corrector is not None:
+            plan = np.stack(
+                [
+                    compose_relative_pose(chunk[min(index + h, len(chunk) - 1)], base)[:3, 3]
+                    for h in corrector.plan_frames
+                ]
+            )
+            left, right = sensed[:taxels], sensed[taxels : 2 * taxels]
+            target = target + corrector.offset(
+                sim.tcp(), bt.TCP_ROT, left, right, plan, cfg.stiffness
+            )
         index += 1
         target = _limit(command, target, max_step_m)
-        force = _step_frame(sim, command, target)
+        sensed = _step_frame(sim, command, target)
         command = target
     return {key: np.asarray(value, dtype=np.float64) for key, value in record.items()}
 
@@ -300,14 +413,19 @@ TABLE_HEADER = (
 
 
 def evaluate(
-    args: argparse.Namespace, log: Callable[[str], None] = print, worker: Callable | None = None
+    args: argparse.Namespace,
+    log: Callable[[str], None] = print,
+    worker: Callable | None = None,
+    corrector: object | None = None,
 ) -> dict:
-    """Score the demonstrator and every checkpoint on the same setups.
+    """Score the demonstrator, every replay and every checkpoint on the same setups.
 
-    `worker` is the policy worker (default the deploy one); the tests pass a fake.
+    `worker` is the checkpoints' policy worker (default the deploy one);
+    `corrector` replaces the one `args.corrector` names. The tests pass fakes.
     """
+    checkpoints = list(args.checkpoint or [])
     stiffness = args.stiffness
-    for checkpoint in args.checkpoint:
+    for checkpoint in checkpoints:
         trained = stiffness_of(checkpoint)
         if stiffness is None:
             stiffness = trained
@@ -316,7 +434,14 @@ def evaluate(
                 f"WARNING: {label_of(checkpoint)} was trained at {trained:g} N/m, not {stiffness:g}"
             )
     if stiffness is None:
-        raise SystemExit("no stiffness recorded with the checkpoint: pass --stiffness")
+        if checkpoints:
+            raise SystemExit("no stiffness recorded with the checkpoint: pass --stiffness")
+        stiffness = bt.ButtonTaskConfig().stiffness
+    if corrector is None and args.corrector is not None:
+        corrector = load_corrector(args.corrector)
+    if corrector is not None:
+        trained = getattr(corrector, "meta", {}).get("stiffness")
+        log(f"corrector {args.corrector}: fitted at {trained} N/m, run at {stiffness:g} N/m")
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
     make_sim = SIMS[args.robot]
     setups = [bt.sample_params(np.random.default_rng([args.seed, i])) for i in range(args.rollouts)]
@@ -326,18 +451,25 @@ def evaluate(
             score(demonstrator_record(cfg, p, make_sim), p) for p in setups
         ]
     max_step = None if args.max_step_mm <= 0 else args.max_step_mm / 1e3
-    for checkpoint in args.checkpoint:
-        name = label_of(checkpoint)
-        client = PolicyClient(checkpoint, worker=worker)
+    sources = [(f"replay: {label} label", replay_path(label), label) for label in args.replay or []]
+    sources += [(label_of(c), c, None) for c in checkpoints]
+    for name, path, label in sources:
+        if label is None:
+            client = PolicyClient(path, worker=worker)
+        else:
+            client = PolicyClient(path, worker=ReplayWorker(cfg, label, setups))
+        if corrector is not None:
+            name = f"{name} + corrector"
         log(
             f"{name}: arm action = {client.meta.get('action_source')}, state = {client.meta.get('state_input')}"
         )
         scores = []
         try:
             for i, params in enumerate(setups):
-                scores.append(
-                    score(rollout(cfg, params, client, args.time_limit, max_step, make_sim), params)
+                record = rollout(
+                    cfg, params, client, args.time_limit, max_step, make_sim, corrector
                 )
+                scores.append(score(record, params))
                 if (i + 1) % 10 == 0 or i + 1 == len(setups):
                     log(f"  {name}: {i + 1}/{len(setups)} rollouts")
         finally:
@@ -356,6 +488,7 @@ def evaluate(
         "seed": args.seed,
         "time_limit_s": args.time_limit,
         "max_step_mm": args.max_step_mm,
+        "corrector": None if args.corrector is None else str(args.corrector),
         "results": {name: [asdict(s) for s in scores] for name, scores in results.items()},
     }
 
@@ -369,14 +502,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--checkpoint",
         type=Path,
         action="append",
-        required=True,
         help="a pretrained_model directory; repeat to compare several",
+    )
+    p.add_argument(
+        "--replay",
+        choices=LABELS,
+        action="append",
+        help="play each setup's demonstration label back instead of a model; repeatable",
+    )
+    p.add_argument(
+        "--corrector",
+        type=Path,
+        help="a tactile corrector directory (tactile_corrector.py) to put on top of every source",
     )
     p.add_argument(
         "--stiffness",
         type=float,
         help="spring (or the FR3's impedance) stiffness, N/m "
-        "(default: the one the checkpoint's dataset was made with)",
+        "(default: the one the checkpoint's dataset was made with; 400 for replays alone)",
     )
     p.add_argument(
         "--robot",
@@ -385,7 +528,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="spring: the fingertips on an ideal spring, as in the datasets (default); "
         "fr3: the FR3 and the Franka Hand under the impedance controller (needs MuJoCo Menagerie)",
     )
-    p.add_argument("--rollouts", type=int, default=50, help="setups per checkpoint (default 50)")
+    p.add_argument("--rollouts", type=int, default=50, help="setups per source (default 50)")
     p.add_argument("--seed", type=int, default=SETUP_SEED, help="setup seed (default 2)")
     p.add_argument(
         "--time-limit", type=float, default=20.0, help="seconds per rollout (default 20)"
@@ -402,8 +545,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Roll out every checkpoint and print the comparison."""
-    args = build_parser().parse_args(argv)
+    """Roll out every source and print the comparison."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.checkpoint and not args.replay:
+        parser.error("give at least one --checkpoint or --replay")
     report = evaluate(args)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

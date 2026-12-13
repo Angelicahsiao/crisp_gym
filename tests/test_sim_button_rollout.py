@@ -5,14 +5,20 @@ slide on every setup. The closed loop is checked with FAKE policy workers that
 speak the deploy worker's pipe protocol (meta first, then reset / infer): one
 that pushes past the button must click it, and one that commands the button's
 top, as a measured-pose label would, must not. The same on the FR3 and the
-Franka Hand (`--robot fr3`, crisp_gym/sim/fr3_button_task.py). The real worker
-with a real checkpoint needs lerobot and torch; RUN_SHEETS.md sheet 6 runs it.
+Franka Hand (`--robot fr3`, crisp_gym/sim/fr3_button_task.py). A tactile
+corrector on top (`--corrector`) must add its push to the command, get the
+skins, the pose and the chunk's next rows, and change nothing when it adds
+nothing; replaying the command label must click and the measured label not
+(`--replay`). The real worker with a real checkpoint needs lerobot and torch;
+RUN_SHEETS.md sheets 6 and 19 run it.
 
 Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco. The
 FR3 cases also need MuJoCo Menagerie, and are skipped without it.
 """
 
 import json
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -215,3 +221,138 @@ def test_the_spring_is_the_default_robot_and_others_are_refused():
     assert br.build_parser().parse_args(argv).robot == "spring"
     with pytest.raises(SystemExit):
         br.build_parser().parse_args([*argv, "--robot", "ur5"])
+
+
+# ---- the tactile corrector on top of a policy, and the label replays ----
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "crisp_gym" / "scripts"))
+import tactile_corrector as tc  # noqa: E402
+
+
+class _ContactPush:
+    """A stand-in corrector model: `force_n` along the TCP's z once the skins feel contact."""
+
+    def __init__(self, force_n):
+        self.force_n = force_n
+
+    def predict(self, inputs):
+        taxels = inputs["tactile_left"].shape[1] // tc.SKIN_FRAMES
+        now = inputs["tactile_left"][:, -taxels:].sum(1) + inputs["tactile_right"][:, -taxels:].sum(
+            1
+        )
+        return np.c_[np.zeros((len(now), 2)), self.force_n * (now > 0.5)]
+
+
+def _pushing_corrector(force_n):
+    return tc.Corrector(_ContactPush(force_n), {"stiffness": 400.0})
+
+
+def test_a_corrector_adds_the_push_a_measured_label_policy_lacks():
+    # the policy commands the cap's top, as a measured-pose label does: no click
+    # alone; a corrector that asks for twice the button's force along the TCP's
+    # z (down) makes it click
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    params = _setup(0)
+    client = br.PolicyClient("unused", worker=_fake_worker(push_m=0.0))
+    try:
+        plain = br.rollout(cfg, params, client, 6.0, 0.03)
+        zero = br.rollout(cfg, params, client, 6.0, 0.03, corrector=_pushing_corrector(0.0))
+        pushed = br.rollout(
+            cfg, params, client, 6.0, 0.03,
+            corrector=_pushing_corrector(2 * params.activation_force),
+        )  # fmt: skip
+    finally:
+        client.close()
+    for key in plain:
+        np.testing.assert_array_equal(zero[key], plain[key])
+    assert not br.score(plain, params).clicked
+    s = br.score(pushed, params)
+    assert s.clicked and not s.artefact, s
+
+
+class _Recorder:
+    """A corrector that adds nothing and keeps what it was given."""
+
+    plan_frames = tc.PLAN
+
+    def __init__(self):
+        self.calls, self.resets = [], 0
+
+    def reset(self):
+        self.resets += 1
+
+    def offset(self, pos, rot, left, right, plan, stiffness):
+        self.calls.append((pos.copy(), left.copy(), right.copy(), plan.copy(), stiffness))
+        return np.zeros(3)
+
+
+def _stepping_worker(rows=12):
+    """A policy whose chunk row i is 1 mm per row past the pose at observation time."""
+
+    def worker(conn, path, overrides, state_input="auto"):
+        conn.send({"n_obs_steps": 2, "n_action_steps": 12, "state_input": state_input})
+        while (msg := conn.recv()) is not None:
+            if msg[0] == "infer":
+                steps = np.arange(rows)[:, None] * np.array([0.0, 0.0, 0.001])
+                conn.send(np.c_[steps, np.tile([*IDENTITY_ROT6D, 0.0], (rows, 1))])
+
+    return worker
+
+
+def test_the_corrector_gets_the_skins_the_pose_and_the_policys_plan():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    recorder = _Recorder()
+    client = br.PolicyClient("unused", worker=_stepping_worker(rows=12))
+    try:
+        record = br.rollout(cfg, _setup(0), client, 1.0, None, corrector=recorder)
+    finally:
+        client.close()
+    assert recorder.resets == 1 and len(recorder.calls) == 15
+    for frame, (pos, left, right, plan, stiffness) in enumerate(recorder.calls):
+        assert stiffness == 400.0
+        np.testing.assert_allclose(pos, record["tcp"][frame])
+        assert left.shape == right.shape == (cfg.nx * cfg.ny,)
+        assert plan.shape == (len(tc.PLAN), 3)
+        # row index+h of the chunk, composed against the pose at observation
+        # time (z of the TCP points down); the chunk's last row repeats
+        index = frame % 12
+        rows = [min(index + h, 11) for h in tc.PLAN]
+        np.testing.assert_allclose(plan[:, 2] - plan[0, 2], -0.001 * (np.array(rows) - index))
+    # the fingertips start in the air: the skins feel nothing
+    assert recorder.calls[0][1].sum() == 0.0 and recorder.calls[0][2].sum() == 0.0
+
+
+def test_replaying_the_command_label_clicks_and_the_measured_label_does_not():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    setups = [_setup(i) for i in range(2)]
+    for label, clicks in (("measured", False), ("command", True)):
+        client = br.PolicyClient("unused", worker=br.ReplayWorker(cfg, label, setups))
+        try:
+            for params in setups:
+                s = br.score(br.rollout(cfg, params, client, 20.0, 0.03), params)
+                assert s.clicked is clicks, (label, s)
+        finally:
+            client.close()
+    with pytest.raises(ValueError, match="label"):
+        br.ReplayWorker(cfg, "relabelled", setups)
+
+
+def test_the_command_line_runs_replays_with_a_corrector():
+    args = br.build_parser().parse_args(
+        ["--replay", "measured", "--corrector", "/x/corrector", "--rollouts", "2",
+         "--time-limit", "12", "--no-reference"]
+    )  # fmt: skip
+    assert args.checkpoint is None and args.stiffness is None
+    lines = []
+    report = br.evaluate(args, log=lines.append, corrector=_pushing_corrector(30.0))
+    assert report["stiffness"] == 400.0  # replays alone: the datasets' stiffness
+    assert report["corrector"] == "/x/corrector"
+    rows = report["results"]["replay: measured label + corrector"]
+    assert all(row["clicked"] for row in rows)
+    assert any("replay: measured label + corrector" in line for line in lines)
+
+
+def test_the_command_line_needs_a_checkpoint_or_a_replay(capsys):
+    with pytest.raises(SystemExit):
+        br.main(["--rollouts", "1"])
+    assert "--checkpoint or --replay" in capsys.readouterr().err

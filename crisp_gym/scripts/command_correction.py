@@ -136,7 +136,9 @@ class TactileEncoder:
     and the motion window go through a 2-layer network to the 3 forces. About
     10k weights: it trains on a CPU in minutes. `grid_shape=None` assumes no
     layout: each skin's raw taxels go through one dense layer to 16 features
-    instead (for skins whose row/column order is not known).
+    instead (for skins whose row/column order is not known). `skin_frames` > 1
+    reads several frames of each skin, oldest first, one after the other in its
+    input row; they enter the convolution as channels (tactile_corrector.py).
     """
 
     def __init__(
@@ -146,6 +148,7 @@ class TactileEncoder:
         batch: int = 256,
         lr: float = 1e-3,
         seed: int = 0,
+        skin_frames: int = 1,
     ) -> None:
         """Training settings; `seed` makes a fit repeatable."""
         self.grid_shape, self.epochs, self.batch, self.lr, self.seed = (
@@ -155,6 +158,7 @@ class TactileEncoder:
             lr,
             seed,
         )
+        self.skin_frames = int(skin_frames)
 
     def _net(self, motion_dim: int, taxels: int) -> Any:
         import torch.nn as nn
@@ -164,7 +168,7 @@ class TactileEncoder:
             return self._modules(skin, motion_dim)
         rows, cols = self.grid_shape
         skin = nn.Sequential(
-            nn.Conv2d(1, 8, 3, padding=1),
+            nn.Conv2d(self.skin_frames, 8, 3, padding=1),
             nn.ReLU(),
             nn.Conv2d(8, 16, 3, stride=2, padding=1),
             nn.ReLU(),
@@ -186,7 +190,8 @@ class TactileEncoder:
     def _tensors(self, inputs: dict) -> tuple:
         import torch
 
-        shape = (-1, 1, *self.grid_shape) if self.grid_shape else (len(inputs["motion"]), -1)
+        n = len(inputs["motion"])
+        shape = (n, self.skin_frames, *self.grid_shape) if self.grid_shape else (n, -1)
         grids = [
             torch.as_tensor(inputs[k] / self.tactile_scale, dtype=torch.float32).reshape(shape)
             for k in ("tactile_left", "tactile_right")
