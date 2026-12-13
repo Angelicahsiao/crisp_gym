@@ -28,8 +28,8 @@ ends upright, resting on the table, released, its centre within 15 mm of the
 target's.
 
 Needs numpy, mujoco and MuJoCo Menagerie (`fr3_arm.menagerie_root`); the
-video also PyAV and EGL, as `button_view.py --video`. No dataset writer or
-policy yet: this round is the scripted demonstrator and its video.
+video also PyAV and EGL, as `button_view.py --video`. The dataset writer is
+`pick_place_dataset.py`, the rollouts of trained models `pick_place_rollout.py`.
 
     python crisp_gym/sim/fr3_pick_place.py --count 5             # print the results
     python crisp_gym/sim/fr3_pick_place.py --count 3 --video outputs/pick_place.webm
@@ -56,6 +56,7 @@ if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
 
 from crisp_gym.sim import button_task as bt
 from crisp_gym.sim.fr3_arm import HAND, FR3Arm, attach_fr3
+from crisp_gym.util.rot6d import mat_to_rot6d
 
 RATE_HZ = bt.RATE_HZ  # frames per second
 STEPS_PER_FRAME = bt.STEPS_PER_FRAME
@@ -506,9 +507,9 @@ class Episode:
     """One demonstration: per-frame records and how it ended."""
 
     params: PickPlaceParams
-    record: dict[
-        str, np.ndarray
-    ]  # per frame: tcp, command, width, width_command, box, box_up, skin.*, force.*
+    # per frame: tcp, tcp_rot6d, command, width, width_command, box, box_rot6d, box_up,
+    # skin.*, force.* (world frame; rot6d = the first two rows of the rotation matrix)
+    record: dict[str, np.ndarray]
     phases: list[str]
     lifted: bool = False
     dropped: bool = False
@@ -579,10 +580,12 @@ def run_episode(
             rows.append(
                 {
                     "tcp": sim.tcp(),
+                    "tcp_rot6d": mat_to_rot6d(sim.tcp_rot()),
                     "command": demo.command.copy(),
                     "width": np.array([sim.width()]),
                     "width_command": np.array([demo.width]),
                     "box": sim.box_pos(),
+                    "box_rot6d": mat_to_rot6d(sim.box_rot()),
                     "box_up": sim.box_rot()[:, 2],
                     **_split(mean),
                 }
@@ -606,13 +609,21 @@ def run_episode(
 class _VideoPlayer:
     """Draws one setup's playback into a `button_view.VideoWriter`, without a screen."""
 
-    def __init__(self, video: object, sim: PickPlaceSim, setup_text: str, slowdown: float) -> None:
+    def __init__(
+        self,
+        video: object,
+        sim: PickPlaceSim,
+        setup_text: str,
+        slowdown: float,
+        title: str = "scripted demonstrator",
+    ) -> None:
         import mujoco
 
         from crisp_gym.sim import button_view as bv
 
         self.mj, self.bv, self.video, self.sim = mujoco, bv, video, sim
         self.setup_text, self.slowdown, self.frames = setup_text, slowdown, 0
+        self.title = title
         m = sim.model
         m.geom_rgba[sim.skin_geoms] = bv.FINGERTIP_RGBA
         m.vis.headlight.ambient[:] = 0.35
@@ -646,7 +657,7 @@ class _VideoPlayer:
         # the box rests a few hundredths of a millimetre into the table: show that as 0
         lift = max(1e3 * (sim.box_pos()[2] - sim.params.box_half[2]), 0.0)
         rows = [
-            ("", "scripted demonstrator"),
+            ("", self.title),
             ("setup", self.setup_text),
             ("time", f"{moment.t:5.2f} s" + (f"  (x{self.slowdown:g} slower)" if self.slowdown != 1 else "")),
             ("", moment.note),
