@@ -1972,13 +1972,48 @@ the force per finger (default 20 N), `--stiffness` the controller's K.
 on each inner skin and the box's height on screen; there is no live window.
 On 50 setups at 200, 400 and 800 N/m every box is placed within 1 mm and
 untilted. The tip skins read nothing in this task: the hand grips the box
-by its sides. There is no dataset writer, training or rollout for it yet.
-Needs Menagerie, as above.
+by its sides. Needs Menagerie, as above.
 
 ```bash
 python crisp_gym/sim/fr3_pick_place.py --stiffness 400 --count 3 \
     --video outputs/pick_place_k400.webm
 ```
+
+**Pick and place: the UMI-style label against the command.**
+`crisp_gym/sim/pick_place_dataset.py` writes the demonstrations as a LeRobot
+dataset with the Franka recording's columns, UMI-style: the action is the pose
+and the opening MEASURED one frame later (gripper = width / 0.09). The
+commanded pose and opening are kept in `extra.target_cartesian` and
+`extra.gripper_target`; `swap_action_offline.py --gripper-source
+extra.gripper_target` makes the command copy, arm and hand. No camera: the
+box's centre and size and the target's centre, in the TCP frame, follow the
+gripper in `observation.state`. `--preview` prints one episode and writes
+nothing. `crisp_gym/sim/pick_place_rollout.py` runs checkpoints closed loop on
+50 new setups through the deploy worker, the model driving the hand as well,
+with the demonstrator as reference; `--replay measured` / `--replay command`
+play each setup's demonstration label back in place of a model; `--video`
+draws the first two setups of each.
+
+```bash
+python crisp_gym/sim/pick_place_dataset.py --root /path/to/datasets/sim_pick_place_k400/lerobot \
+    --stiffness 400 --episodes 200
+python crisp_gym/scripts/swap_action_offline.py --input /path/to/datasets/sim_pick_place_k400/lerobot \
+    --output /path/to/datasets/sim_pick_place_k400_cmd/lerobot --gripper-source extra.gripper_target
+python crisp_gym/sim/pick_place_rollout.py --replay measured --replay command \
+    --checkpoint outputs/train/sim_pp_dit_k400_measured/checkpoints/<step>/pretrained_model \
+    --checkpoint outputs/train/sim_pp_dit_k400_command/checkpoints/<step>/pretrained_model \
+    --video outputs/sim_pp_rollouts_k400.webm
+```
+
+At 400 N/m, with sheet 7's training settings (RUN_SHEETS sheet 18): the model
+trained on the command label grasps, lifts and places every box once; the
+one trained on the measured label places none. Both follow their own label
+on held-out data. While the hand holds a box, the measured opening is the
+box's width, and a model taught it closes to that width and grips with
+almost nothing. A model does not stop once the box is placed (the
+demonstrations end there): the table counts the first placement and the
+state at the end apart, and "touched again" counts a model coming back for
+the box.
 
 **Predict the command for handheld-style data (ROADMAP F8).** Handheld data
 records only the measured pose, and a policy trained on it does not push

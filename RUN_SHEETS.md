@@ -1911,3 +1911,165 @@ itself in torque mode; left in, the hand stayed on the cap and never slid.
   close to the 0.3 mm under which sheet 6 counts a slide.
 - Not run: the live window with `--robot fr3`; the models trained at 200 and
   800 N/m on the FR3.
+
+---
+
+## Sheet 18 · Pick and place on the FR3: the UMI-style label against the command (ROADMAP F7)
+
+**Why.** On the button (sheets 6–10, 17) a model trained on the measured pose,
+the label a handheld UMI recording holds, never pushes. Pick and place adds
+the hand: while it holds a box, the measured opening is the box's width (the
+skins barely give), while the command is closed, and the 20 N grip comes from
+that difference. Does a model trained on the measured pose and opening still
+grasp, lift and place? The pair is trained as sheet 7's: same settings and
+seed, the two datasets differ only in the action column. No camera: the box's
+centre and size and the target's centre, in the TCP frame, are in
+`observation.state` after the gripper (as the button's position is).
+
+**The machine.** As sheet 17: the new GPU PC, `~/workspace/crisp_gym`,
+`~/.venvs/lerobot`, the DiT launcher in `~/workspace/`, MuJoCo Menagerie in
+`~/workspace/mujoco_menagerie`. Messages from torchcodec about FFmpeg versions
+are expected throughout.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. One demonstration, nothing written.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --preview --stiffness 400
+```
+
+**Works:** `400 N/m | box 47 x 38 x 42 mm, 471 g | 255 frames, 17.0 s`, the box
+placed 0.0 mm from the target, `hand while holding: measured 54.2 mm,
+commanded 0.0 mm`, the inner skin at 20.0 N.
+
+3. The datasets at 400 N/m: 200 episodes (seed 0) for training, 20 (seed 1)
+   held out. About 6 minutes and 35 seconds.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --root ~/workspace/datasets/sim_pick_place_k400/lerobot --stiffness 400 --episodes 200 --seed 0
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --root ~/workspace/datasets/sim_pick_place_k400_heldout/lerobot --stiffness 400 --episodes 20 --seed 1
+```
+
+**Works:** `Done: 200 episodes, 51687 frames, 0 skipped (failed), at 400 N/m`
+and `Done: 20 episodes, 5293 frames, 0 skipped (failed), at 400 N/m`.
+
+4. The command copies: the arm from `extra.target_cartesian` and, new here,
+   the hand from `extra.gripper_target` (without `--gripper-source` the copy
+   would keep the measured opening).
+
+```bash
+cd ~/workspace && for ds in sim_pick_place_k400 sim_pick_place_k400_heldout; do ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/$ds/lerobot --output datasets/${ds}_cmd/lerobot --gripper-source extra.gripper_target; done
+```
+
+**Works:** each copy's `meta/action_repr.json` has `"source":
+"extra.target_cartesian"` and `"gripper_source": "extra.gripper_target"`.
+
+5. The labels alone, before any training: each setup's demonstration label
+   played back through the deploy path, on 50 new setups (seed 2). About 7
+   minutes.
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/pick_place_rollout.py --replay measured --replay command --stiffness 400 --out output/pick_place/replays_k400.json
+```
+
+6. The pair, sheet 7's settings (`IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500`,
+   learning rate 3e-4, seed 1000), command first. About 1 h 45 min each; the
+   target checkpoint is 032305 (200 epochs).
+
+```bash
+cd ~/workspace && source ~/.venvs/lerobot/bin/activate && for run in command measured; do if [ "$run" = command ]; then ds=sim_pick_place_k400_cmd; else ds=sim_pick_place_k400; fi; SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=$HOME/workspace/datasets/$ds/lerobot DATASET_NAME=$ds OUT=$HOME/workspace/output/train/sim_pp_dit_k400_$run ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4 > output/train/sim_pp_dit_k400_$run.console.log 2>&1; echo "$run exit $?"; done
+```
+
+**Works:** `command exit 0`, `measured exit 0`; the console logs say
+`observation.state: widened 19 -> 25 dims`.
+
+7. Open loop on the held-out data, each model on its own label.
+
+```bash
+cd ~/workspace && for run in command measured; do if [ "$run" = command ]; then ds=sim_pick_place_k400_heldout_cmd; else ds=sim_pick_place_k400_heldout; fi; echo "== $run"; ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/check_policy_openloop.py --path output/train/sim_pp_dit_k400_$run/checkpoints/032305/pretrained_model --repo-id $ds --root $HOME/workspace/datasets/$ds/lerobot --episodes 0 1 2 3 4 2>&1 | grep -E "re-observe after|verdict:"; done
+```
+
+8. Closed loop: the demonstrator, both replays and both models on the same 50
+   setups, 30 s each, and a video of the first two setups of each. About 20
+   minutes.
+
+```bash
+cd ~/workspace && HF_HOME=$HOME/workspace/.home/.cache/huggingface MUJOCO_GL=egl ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/pick_place_rollout.py --checkpoint output/train/sim_pp_dit_k400_measured/checkpoints/032305/pretrained_model --checkpoint output/train/sim_pp_dit_k400_command/checkpoints/032305/pretrained_model --replay measured --replay command --out output/pick_place/rollouts_k400.json --video output/videos/pick_place_models_k400.webm
+```
+
+**Works:** the table under `50 setups (seed 2), FR3, 400 N/m, grip 20 N, 30 s
+each`, the reasons per source, `wrote output/videos/pick_place_models_k400.webm`
+and `wrote output/pick_place/rollouts_k400.json`. "Placed once" counts a box
+set down on the target and let go at any moment; "placed at end" one still
+there, untouched, at 30 s; "touched again" one the model came back for after
+placing it. The demonstrations end once the hand is clear, so a model has
+never seen what to do after that.
+
+**Paste back:** the `Done:` lines of step 3, the tables of steps 5 and 8, the
+two verdict lines of step 7, and what the video showed.
+
+**Result (2026-12-12, the assistant on the new GPU PC; before commit).**
+- Step 2 as above: the hand holds the box's 46.6 mm side at 54.2 mm measured
+  (box + skins) while commanded to 0.0 mm; the 20 N come from that gap.
+- Step 3: `Done: 200 episodes, 51687 frames, 0 skipped` and `Done: 20
+  episodes, 5293 frames, 0 skipped`, in 6 min and 35 s (written side by side).
+- Step 5, the labels alone (7 min 19 s):
+
+| | grasp | lift | placed | error | grip | slip | placed at |
+|---|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.6 s |
+| replay: measured label | 0 % | 0 % | 0 % | 145.8 mm | – | – | – |
+| replay: command label | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.7 s |
+
+  The measured label commands the opening the hand measured while holding,
+  the box plus its skins, so the hand's servo has almost no gap to push
+  across: 0.09 N on a 36.8 mm box, 0.25 N on a 53.3 mm one, and the box stays
+  on the table. A
+  one-off replay (not in the script) of the measured ARM with the commanded
+  OPENING placed all 50 (0.4 mm, 20.0 N): at 400 N/m the opening decides it.
+- Step 6: both trainings exit 0, 1 h 44 min each (45,227 steps, ~7.3 steps/s;
+  the target checkpoint 032305 is 200 epochs). Last loss lines: command
+  0.002, measured 0.001.
+- Step 7, held out, 200 frames: command `err/move 0.17; predicted motion =
+  0.99x`, GOOD, gripper error 0.018; measured `err/move 0.14; 1.03x`, GOOD,
+  gripper error 0.009. Each model follows its own label.
+- Step 8 (12 min 14 s), with the first run in brackets (that run scored two
+  boxes the measured model knocked over as off the table; the scoring was
+  corrected and step 8 run again):
+
+| | grasp | lift | placed once | placed at end | error at end | grip | slip | placed at (first) | touched again |
+|---|---|---|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.6 s | 0 % |
+| replay: measured label | 0 % | 0 % | 0 % | 0 % | 145.8 mm | – | – | – | – |
+| replay: command label | 100 % | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.7 s | 0 % |
+| measured model | **0 %** (4 %) | 0 % (0 %) | **0 %** (0 %) | 0 % (0 %) | 148.3 mm | – | – | – | – |
+| command model | **100 %** (100 %) | 100 % (100 %) | **100 %** (100 %) | 86 % (84 %) | 2.8 mm (2.9 mm) | 20.0 N | 0.2 mm | 17.1 s (17.4 s) | 82 % (74 %) |
+
+  Why not placed at the end: the measured model `not grasped 50, not lifted
+  50, off the target 50, tilted 1` (one tall box knocked over); the command
+  model `still held 7` (8): it had placed those boxes, came back, and was
+  holding them again at 30 s. The command model first places a box at
+  13.5–23.8 s, the demonstrator at 12.9–18.2 s; on four setups traced phase
+  by phase it grasps 0–1.6 s and lets go 0.3–6.5 s later than the
+  demonstrator, and is slower, not lost.
+- The video, `~/workspace/output/videos/pick_place_models_k400.webm`, 295 s:
+  the demonstrator, the two replays, the measured model and the command
+  model on setups 0 and 1. The measured model closes the hand to 44.4 mm on
+  setup 0's box, held at 44.5 mm (0.0 N and 0.1 N on the skins, against the
+  demonstrator's 20 N), and to 60.9 mm on setup 1's, held at 61.0 mm (0.3 N
+  and 0.0 N), then lifts an empty hand and leaves the box where it stood.
+  The command model commands the hand shut on the box (20.0 N on each skin),
+  lifts it, sets it on the target and has let go by 17.8 s. In the first
+  run's video (`..._run1.webm`, kept) the same, and the command model comes
+  down around the placed box again at 23.8 s.
+- Kept: `~/workspace/output/pick_place/` (the logs, `replays_k400.json`,
+  `rollouts_k400.json`, `rollouts_k400_run1.json`, the training script
+  `train_pair_k400.sh`), the runs in
+  `~/workspace/output/train/sim_pp_dit_k400_{command,measured}`.
+- Not run: the pair at 200 and 800 N/m; the `last` checkpoints (045227);
+  a stop at the end of the task; a robot.
