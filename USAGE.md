@@ -2130,3 +2130,34 @@ is the better one on held-out ROBOT episodes (0.7 against 2.0 mm) but carries
 less over to data held differently; shorter training or keeping the motion out
 of its network (R² 0.88) did not close the gap. Use `--model linear` for data
 that a different holder produced; `best` picks by the robot data's score alone.
+
+**A tactile corrector on top of a UMI-style policy (`tactile_corrector.py`).**
+The online alternative to relabelling: keep the policy trained on the measured
+label and add, every frame, the push a second, small model predicts from both
+skins (this frame and the two before), the measured position of the two frames
+before and the policy's next targets (no task state): the command becomes the
+policy's target + R f̂ / K. It is fitted on a dataset whose command is known,
+on the push one frame ahead, K R^T (command[t+1] − label[t]); the dataset must
+be the one as written (its `action` is the label), not a command copy. It
+writes `corrector.json` and `model.pt`, and prints its error on contact and
+free-motion frames against no correction and against holding the present push.
+`button_rollout.py --corrector DIR` puts it on top of every source; `--replay
+measured` / `--replay command` play each setup's own demonstration label
+instead of a model. RUN_SHEETS sheet 19 has the run.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400
+```
+
+```bash
+python crisp_gym/sim/button_rollout.py --replay measured --corrector /path/to/correctors/button_k400 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model
+```
+
+On the simulated button at 400 N/m (2026-12-13): with the corrector the
+measured label, replayed, clicks 86 % (0 % alone) at the force the button
+needs; the measured-label DiT clicks 22–40 % over two draws on the spring and
+the FR3 (0 % alone, the command DiT 72–74 %): the corrector pushes, but the DiT
+leaves the button on its own timing, before most clicks.

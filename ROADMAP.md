@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3) | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -579,6 +579,38 @@ from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
 a different gain), so a model fitted on `franka_electricbox` would label UMI
 data from patterns it never saw. Record the same task with the same grasp on
 both devices, and run `compare_tactile.py` on the pair before relabelling.
+**Online variant, tried in simulation 2026-12-13 (owner's choices; sheet
+19).** Instead of relabelling the data and training on the label, keep the
+model trained on the measured (UMI-style) label and put a second, small
+tactile model on top of it at run time: `crisp_gym/scripts/tactile_corrector.py`,
+run by `button_rollout.py --corrector`. Every frame it reads both skins (t-2..t),
+the measured position (t-2, t-1) and the policy's next targets (t..t+3; in
+training the dataset's label), no task state, and adds R f̂ / K to the
+command. Its target is the push ONE FRAME AHEAD, K R^T (command[t+1] −
+label[t]), which leads the push already there while pressing; that is what
+gets past the trap below. Fitted on `sim_button_k400` (7 s): on held-out
+contact frames 0.39 N (1.0 mm) from the target, against 0.96 N for holding
+the present push read without error and 6.63 N for no correction; on press
+frames it asks 0.33 N beyond the present push (true 0.52 N, same sign on
+97 %). Results on 50 setups (seed 2):
+- the measured LABEL replayed with the corrector on top clicks 86 % on the
+  spring and on the FR3 (alone 0 %, the command label 100 %), at 1.03–1.05 ×
+  the force the button needs, the demonstrator's 1.03–1.04: the corrector
+  supplies the push;
+- the measured-label DiT with the corrector clicks 22 % and 32 % on the
+  spring, 40 % and 30 % on the FR3 (two draws each; alone 0 %; the command
+  DiT 72–74 %, the relabelled one 78–80 %). The misses build to 0.77–0.81 ×
+  the needed force (median) and stop: the DiT lifts the fingertips on its
+  own learned timing, before the click (spring setups 1–4 traced), and the
+  corrector follows the lift. Neither model can tell when the click comes:
+  the DiT never saw a push, and the skins feel no click in this button (a
+  plain spring). In the replay the lift is the demonstration's own, after
+  its click. It also rarely slides on the panel afterwards (8–14 %; the
+  command DiT 72 %).
+Open: what decides when to leave the button. The DiT would need to see the
+contact (the skins as its input, F2) or the click; a corrector that sees
+the button (not tried: the owner chose contact-only inputs) would not move
+the DiT's lift.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
@@ -590,7 +622,8 @@ both devices, and run `compare_tactile.py` on the pair before relabelling.
 3. Relabel handheld data into a NEW column. Never overwrite `action`.
 
 **Traps.** It is a labelling model, not a controller: applied online it only
-sustains whatever force is already there. The residual means something only
+sustains whatever force is already there (the online corrector above is trained
+on the push one frame ahead for that reason). The residual means something only
 together with the stiffness it was recorded at; use `K × residual`. Tactile is
 on hold (F9), so on the Franka the input today is joint torque, which a
 handheld device does not have.

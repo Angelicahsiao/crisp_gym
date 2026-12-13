@@ -2073,3 +2073,108 @@ two verdict lines of step 7, and what the video showed.
   `~/workspace/output/train/sim_pp_dit_k400_{command,measured}`.
 - Not run: the pair at 200 and 800 N/m; the `last` checkpoints (045227);
   a stop at the end of the task; a robot.
+
+---
+
+## Sheet 19 · A tactile corrector on top of the UMI-style button model (ROADMAP F8, online)
+
+**Why.** The DiT trained on the measured pose (the label a handheld UMI
+recording holds) never pushes the button: 0 % clicks (sheets 6–10). Sheet 8
+fixed the LABEL offline (relabel, then train). This tries the other way: keep
+that model as it is and put a second, small tactile model on top of it at run
+time, which adds the push every frame. Its inputs are what exists at run time:
+both skins (this frame and the two before), the measured position (the two
+frames before) and the DiT's next four targets; no button position (owner's
+choice: contact only). Its target is the push one frame ahead, which leads the
+push already there while pressing (ROADMAP F8's trap: a model that only reads
+the present push never raises it).
+
+**The machine.** As sheet 18: `~/workspace/crisp_gym`, `~/.venvs/lerobot`, the
+datasets of sheet 7 in `~/workspace/datasets` (`sim_button_k400`,
+`sim_button_k400_heldout`), the measured-label DiT in
+`~/workspace/output/train/sim_dit_k400_measured_lr3e-4`.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Fit the corrector on the 200 demonstrations, score it on the 20 held out.
+   Seconds.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/scripts/tactile_corrector.py --dataset ~/workspace/datasets/sim_button_k400/lerobot --heldout ~/workspace/datasets/sim_button_k400_heldout/lerobot --stiffness 400 --output ~/workspace/output/correctors/button_k400
+```
+
+**Works:** two tables (train, heldout); on the held-out contact frames the
+corrector's RMSE is well under "hold the push" and far under "no correction".
+
+3. The labels replayed: each setup's demonstration label played back through
+   the deploy path, without and with the corrector, on the spring and on the
+   FR3 (50 setups, seed 2). About 1 minute on the spring, 3.5 on the FR3.
+
+```bash
+cd ~/workspace/crisp_gym && C=~/workspace/output/correctors && for robot in spring fr3; do ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --replay measured --replay command --out $C/replay_$robot.json; ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --replay measured --corrector $C/button_k400 --no-reference --out $C/replay_corrected_$robot.json; done
+```
+
+**Works:** the measured label clicks 0 %, the command label 100 %, the
+measured label with the corrector most setups.
+
+4. The measured-label DiT with the corrector, spring and FR3. About 1 and 2
+   minutes.
+
+```bash
+cd ~/workspace/crisp_gym && C=~/workspace/output/correctors && M=~/workspace/output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && for robot in spring fr3; do ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --checkpoint $M --corrector $C/button_k400 --no-reference --out $C/rollouts_corrected_$robot.json; done
+```
+
+**Works:** a row `sim_dit_k400_measured_lr3e-4@012570 + corrector` in each table.
+
+### Result (2026-12-13, this PC)
+
+- Step 2 (7 s): on the 20 held-out episodes, against the push one frame ahead:
+
+| | contact frames | free motion |
+|---|---|---|
+| no correction | 6.63 N (16.6 mm) | 3.33 N (8.3 mm) |
+| hold the push of this frame, read without error | 0.96 N (2.4 mm) | 0.93 N (2.3 mm) |
+| corrector | **0.39 N (1.0 mm)**, R² 0.99 | 0.17 N (0.4 mm) |
+
+  On held-out press frames it asks 0.33 N beyond the push already there (the
+  true lead 0.52 N; the same sign on 97 % of them), on release frames 1.83 N
+  below it (true 1.86 N).
+- Steps 3 and 4, 50 setups (seed 2), 400 N/m, 20 s each. The DiT with the
+  corrector was run twice: once by the one-off comparison script
+  (`~/workspace/output/plots/button_compare.py --add`, which calls the same
+  `rollout`), then by step 4's command; both draws are given (first / second).
+  The DiTs without it are from the same setups, run earlier the same day:
+
+| | spring: click | +slide | push/need | FR3: click | +slide | push/need |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 1.03 | 100 % | 100 % | 1.04 |
+| replay: measured label | 0 % | 0 % | – | 0 % | 0 % | – |
+| replay: command label | 100 % | 100 % | 1.02 | 100 % | 100 % | 1.04 |
+| replay: measured label + corrector | **86 %** | 86 % | 1.03 | **86 %** | 22 % | 1.05 |
+| measured DiT | 0 % | 0 % | – | 0 % | 0 % | – |
+| measured DiT + corrector | **22 % / 32 %** | 12 % / 14 % | 1.12 / 1.22 | **40 % / 30 %** | 8 % / 14 % | 1.25 / 1.12 |
+| command DiT | 72 % | 72 % | 1.36 | 74 % | 72 % | 1.26 |
+| tactile-relabelled DiT (sheet 8's way) | 78 % | – | 1.34 | 80 % | – | 1.25 |
+
+- Reading: the corrector supplies the push. On the measured label's own
+  timing it clicks 86 %, at the force the button needs (the demonstrator's
+  1.03–1.04), the time to click 2.53–2.60 s against 2.63 s. On the DiT it
+  clicks 22–40 %. The DiT's misses build to 0.81 (spring) and 0.77 (FR3) of
+  the needed force (median) and stop: on spring setups 1–4, traced frame by
+  frame, the DiT lifts the fingertips on its own learned timing before the
+  click, and the corrector follows the lift. Neither model knows when the
+  click comes: the DiT never saw a push, and this button has no snap for
+  the skins to feel. The difference between the two robots is within the
+  spread of two draws (22–32 % against 30–40 %).
+- The figures (one-off, not in the repository):
+  `~/workspace/output/plots/button_compare_spring_corrected.png` and
+  `..._fr3_corrected.png` (and `.svg`), the first draw.
+- Kept: `~/workspace/output/correctors/` (`button_k400/`, the logs and JSON of
+  steps 2–4), `~/workspace/output/plots/traces_{spring,fr3}_corrected.pkl`.
+- Not run: a corrector that sees the button; a policy that sees the skins
+  (ROADMAP F2); the DiT's other checkpoints; other stiffnesses; hand-held
+  demonstrations (sheet 9's); a robot.
