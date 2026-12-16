@@ -2295,3 +2295,157 @@ The scripted demonstrator: 100 / 100 / 100, peak 9.4 N (14.9).
   (it already pushes, so by the reading above it would over-push too); a
   ceiling on the corrector's push; an offset that changes from setup to
   setup; a camera.
+
+---
+
+## Sheet 21 · Correctors that see the button, fitted on shifted plans, and a ceiling (ROADMAP F8, online)
+
+**Why.** Sheet 20: with the button position the DiT reads off, the corrector
+of sheet 19 pushed without a ceiling on a button believed lower (up to 261 N)
+and never reached one believed higher. The owner's idea (2026-12-13): let the
+corrector see where the button is. Seeing it cannot help if the data never
+shows the reading disagree with the contact (the demonstrator aims within
+3 mm, so in contact it always reads about 0), so three correctors are fitted
+on the same data (the owner's choices: all three, height only, a ceiling):
+
+- **A** `--button`: also reads the button position the DiT reads
+  (`observation.state.button_in_tcp`, this frame only);
+- **B** `--button --shift-height-mm -10 5`: also fitted on 4 copies whose plan
+  (the label) and button reading are moved by one height d per episode,
+  uniform in −10..+5 mm; the target, computed from the moved label, drops by
+  K Rᵀd, the push that plan already makes. Height only: the skins and the past
+  stay as recorded, which holds for a height shift (the same press);
+- **C** `--shift-height-mm -10 5`: the shifts without the button;
+
+and each, with the original, is run without and with a ceiling on its push,
+`button_rollout.py --push-ceiling-n 15.2`: the largest push in the recorded
+data (`largest_push_n` in corrector.json, 15.21 N for all four).
+
+**The machine.** As sheet 20.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Fit the three, score each on the 20 held-out episodes, as recorded and
+   with one copy shifted in height. 7 s, 27 s, 27 s.
+
+```bash
+cd ~/workspace/crisp_gym && D=~/workspace/datasets && C=~/workspace/output/correctors && TC="$HOME/.venvs/lerobot/bin/python crisp_gym/scripts/tactile_corrector.py --dataset $D/sim_button_k400/lerobot --heldout $D/sim_button_k400_heldout/lerobot --stiffness 400" && $TC --button --score-shift-mm -10 5 --output $C/button_k400_A_button && $TC --button --shift-height-mm -10 5 --output $C/button_k400_B_button_shift && $TC --shift-height-mm -10 5 --output $C/button_k400_C_shift
+```
+
+**Works:** three tables each; the third, "heldout, shifted in height", is the
+held-out data with one shifted copy (seed 1).
+
+3. The measured DiT with each corrector, without and with the ceiling, on
+   sheet 20's 13 offsets: 91 calls (the original without a ceiling is sheet
+   20's). About 80 minutes one after the other; this PC ran 8 at a time in 19
+   minutes.
+
+```bash
+cd ~/workspace/crisp_gym && O=~/workspace/output/offsets/sheet21 && mkdir -p $O && M=~/workspace/output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && C=~/workspace/output/correctors && R="$HOME/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py" && for o in "none 0 0 0" "z-10 0 0 -10" "z-5 0 0 -5" "z-2 0 0 -2" "z+2 0 0 2" "z+5 0 0 5" "x+4 4 0 0" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+6 0 6 0" "y+12 0 12 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; for c in orig:button_k400 A:button_k400_A_button B:button_k400_B_button_shift C:button_k400_C_shift; do for cap in free cap15; do [ $c$cap = orig:button_k400free ] && continue; ceil=; [ $cap = cap15 ] && ceil="--push-ceiling-n 15.2"; $R --button-offset-mm "$@" --checkpoint $M --corrector $C/${c#*:} $ceil --no-reference --out $O/${n}_${c%%:*}_$cap.json > $O/${n}_${c%%:*}_$cap.log 2>&1; done; done; done
+```
+
+**Works:** each log's header line names the corrector, "push ceiling 15.2 N"
+or "no push ceiling", and "reads the button: True" for A and B.
+
+### Result (2026-12-13, this PC)
+
+- Step 2, held-out contact frames, RMSE against the corrector's target:
+
+| | as recorded | plans shifted in height (one copy) |
+|---|---|---|
+| no correction | 6.63 N | 5.96 N |
+| hold the push of this frame | 0.96 N | 2.27 N |
+| original (sheet 19) | 0.39 N | 6.13 N |
+| A: + button position | 0.38 N | 5.16 N |
+| B: + button position + shifted plans | **0.30 N** | **0.30 N** |
+| C: + shifted plans | 0.46 N | 0.46 N |
+
+  The test `test_fitted_on_shifted_plans_it_takes_off_the_push_the_plan_already_makes`
+  (16 + 6 simulated episodes, model seeds 0–2): with the plan and the button
+  5 mm deeper on held-out contact frames, a corrector fitted with the shifts
+  asks 2.01–2.06 N less (the right answer: K × 5 mm = 2.00 N); fitted on the
+  recorded plans only it asks 3.1–3.5 N MORE, sheet 20's runaway offline.
+- Step 3, 50 setups (seed 2), spring, 400 N/m, one draw per cell; buttons
+  need 5–15 N. Clicked % / clicked and slid %; the command DiT (no corrector,
+  sheet 20) for reference:
+
+| offset (mm) | original | A | B | C | original, ceiling | A, ceiling | B, ceiling | C, ceiling | command DiT |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 28 / 18 | 44 / 20 | 62 / 54 | 40 / 28 | 26 / 14 | 42 / 22 | 74 / 70 | 50 / 42 | 80 / 80 |
+| z −10 | 100 / 12 | 100 / 24 | 78 / 22 | 90 / 44 | 100 / 32 | 100 / 32 | 80 / 18 | 88 / 58 | 4 / 0 |
+| z −5 | 100 / 80 | 100 / 74 | 52 / 32 | 90 / 72 | 100 / 88 | 100 / 74 | 58 / 44 | 92 / 86 | 4 / 0 |
+| z −2 | 92 / 60 | 74 / 44 | 52 / 48 | 66 / 52 | 84 / 64 | 72 / 36 | 50 / 46 | 70 / 62 | 60 / 38 |
+| z +2 | 4 / 0 | 8 / 2 | 60 / 56 | 24 / 14 | 4 / 2 | 10 / 2 | 64 / 58 | 24 / 18 | 82 / 82 |
+| z +5 | 0 / 0 | 0 / 0 | 52 / 48 | 10 / 4 | 0 / 0 | 0 / 0 | 62 / 60 | 16 / 8 | 86 / 84 |
+| x +4 | 30 / 8 | 32 / 14 | 32 / 24 | 36 / 20 | 24 / 12 | 26 / 12 | 34 / 28 | 44 / 26 | 78 / 78 |
+| x +8 | 8 / 2 | 18 / 4 | 10 / 0 | 24 / 12 | 12 / 6 | 14 / 4 | 20 / 8 | 12 / 4 | 74 / 74 |
+| x +12 | 10 / 0 | 4 / 0 | 12 / 6 | 14 / 6 | 8 / 0 | 4 / 2 | 10 / 4 | 20 / 6 | 76 / 74 |
+| x +16 | 2 / 0 | 4 / 0 | 6 / 2 | 18 / 10 | 8 / 0 | 6 / 2 | 18 / 6 | 12 / 8 | 62 / 58 |
+| y +6 | 22 / 6 | 20 / 8 | 20 / 16 | 48 / 30 | 16 / 4 | 14 / 8 | 18 / 12 | 42 / 38 | 86 / 86 |
+| y +12 | 12 / 2 | 2 / 0 | 16 / 10 | 36 / 22 | 10 / 2 | 0 / 0 | 16 / 8 | 24 / 16 | 78 / 72 |
+| y +16 | 8 / 2 | 2 / 2 | 12 / 6 | 32 / 26 | 6 / 2 | 0 / 0 | 12 / 10 | 20 / 10 | 54 / 50 |
+
+  Peak force, median over the 50 setups (largest), N; then how many setups
+  passed twice the force their button needs:
+
+| offset (mm) | original | A | B | C | original, ceiling | A, ceiling | B, ceiling | C, ceiling |
+|---|---|---|---|---|---|---|---|---|
+| none | 8.3 (26); 6 | 9.2 (24); 5 | 10.1 (17); 2 | 6.6 (76); 5 | 7.9 (16); 1 | 10.0 (16); 3 | 11.3 (21); 1 | 8.3 (16); 3 |
+| z −10 | 76.3 (261); 50 | 37.3 (178); 50 | 11.3 (123); 4 | 18.1 (95); 26 | 17.8 (21); 22 | 17.8 (19); 22 | 12.0 (23); 4 | 17.0 (26); 15 |
+| z −5 | 43.9 (117); 49 | 26.6 (185); 43 | 9.5 (45); 1 | 12.9 (66); 7 | 16.6 (18); 20 | 16.5 (18); 19 | 9.8 (19); 1 | 14.5 (18); 7 |
+| z −2 | 19.6 (238); 29 | 13.1 (208); 20 | 8.7 (30); 3 | 10.9 (73); 5 | 15.7 (16); 13 | 15.1 (17); 8 | 9.6 (16); 1 | 11.2 (16); 4 |
+| z +2 | 4.8 (21); 0 | 4.6 (15); 0 | 9.7 (21); 1 | 6.0 (94); 4 | 4.6 (14); 0 | 5.0 (15); 0 | 10.7 (17); 0 | 6.0 (16); 2 |
+| z +5 | 0.4 (8); 0 | 0.2 (9); 0 | 10.3 (59); 5 | 4.6 (18); 1 | 0.2 (5); 0 | 0.4 (8); 0 | 9.9 (16); 1 | 4.7 (15); 1 |
+| x +4 | 7.9 (29); 5 | 7.6 (18); 2 | 6.9 (14); 0 | 7.5 (31); 5 | 9.3 (20); 4 | 8.1 (15); 2 | 6.6 (15); 1 | 8.0 (16); 3 |
+| x +8 | 5.6 (26); 3 | 7.0 (20); 2 | 5.8 (16); 0 | 5.6 (24); 3 | 6.8 (16); 4 | 7.1 (16); 1 | 6.3 (18); 2 | 4.8 (15); 0 |
+| x +12 | 6.3 (21); 1 | 5.9 (12); 0 | 5.9 (18); 1 | 5.1 (20); 1 | 5.3 (16); 3 | 6.0 (12); 0 | 5.3 (16); 1 | 4.4 (20); 2 |
+| x +16 | 5.0 (20); 2 | 5.9 (23); 1 | 5.6 (17); 0 | 4.4 (22); 3 | 5.1 (16); 4 | 5.3 (30); 2 | 5.9 (17); 2 | 4.8 (18); 3 |
+| y +6 | 7.0 (30); 10 | 7.4 (18); 1 | 5.7 (16); 1 | 8.4 (46); 7 | 8.7 (17); 2 | 7.8 (16); 3 | 6.1 (21); 1 | 7.9 (17); 4 |
+| y +12 | 7.7 (18); 2 | 6.4 (18); 0 | 5.6 (30); 4 | 5.6 (319); 6 | 7.6 (16); 3 | 6.4 (15); 3 | 5.7 (16); 0 | 5.8 (16); 1 |
+| y +16 | 5.5 (21); 1 | 6.0 (23); 2 | 6.1 (25); 6 | 6.2 (43); 9 | 6.9 (23); 1 | 6.8 (19); 1 | 6.5 (19); 3 | 6.0 (18); 2 |
+
+- **The shifted plans are what take the plan's push off; the button position
+  alone does not.** Offline, B and C hold 0.30 and 0.46 N on shifted plans,
+  A 5.16 N and the original 6.13 N. In the loop, A behaves like the original:
+  on a button believed lower it clicks 74–100 % at a median 13–37 N, up to
+  208 N.
+- **The button position is what finds a button believed higher.** B clicks
+  52–64 % at +2 and +5 mm (with and without the ceiling), where the original
+  and A click 0–10 % and C 10–24 %. Without the button, a plan hovering above
+  the cap looks like any other moment in the air; with it, "the DiT is at the
+  button and the skins feel nothing" is a reading B was fitted on. So the
+  owner's point holds, with a condition: seeing the button matters once the
+  corrector was fitted on examples where the reading and the contact disagree.
+- **Believed lower, B pushes about what the button needs**: a median 8.7–11.3 N
+  (1.0–1.3 × the need), clicks 52–78 %, 1–4 setups of 50 past twice the need.
+  C pushes harder (11–18 N, 5–26 setups past twice the need) and clicks more
+  (66–90 %).
+- **Without an offset B clicks 62 % (74 % with the ceiling) and slides 54–70 %**,
+  against 26–28 % for the original, near the command DiT's 80 %. Not traced;
+  it may read the DiT's early lift as a plan above the button and keep
+  pushing.
+- **The ceiling bounds every corrector**: the largest force in any run with it
+  is 30 N (the ceiling plus the push of the DiT's own target), against 319 N
+  without. It barely changes the clicks. The original and A still push past
+  twice the need of the weak buttons when the button is believed lower (8–22
+  setups of 50), since 15.2 N is twice a 7.6 N button. B with the ceiling:
+  50–80 % clicks on every height offset, 0–4 setups past twice the need, the
+  largest force 23 N. Without the ceiling even B has outliers (123 N at
+  −10 mm), and C reached 319 N at y +12 mm.
+- **Sideways, no corrector helps**: 0–48 % against the command DiT's
+  54–86 %. The shifts were in height only; off-centre contact needs
+  demonstrations that press off-centre.
+- One draw per cell; sheet 20's two draws of the same setups differed by up to
+  14 points, so differences under about 15 points are within the noise.
+- The figure (one-off, not in the repository):
+  `~/workspace/output/plots/corrector_variants.png` (and `.svg`), drawn by
+  `~/workspace/output/plots/corrector_variants.py`.
+- Kept: `~/workspace/output/correctors/button_k400_{A_button,B_button_shift,C_shift}/`
+  and their logs, `~/workspace/output/offsets/sheet21/` (91 logs and JSON).
+- Not run: second draws; the FR3; shifts sideways (needs off-centre
+  demonstrations); B on top of the command DiT; other ceilings; B's own
+  traces (why it clicks more without an offset).

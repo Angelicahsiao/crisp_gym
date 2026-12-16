@@ -6,8 +6,12 @@ a later frame, except the policy's plan (in training the dataset's label);
 the target is the next frame's command over the label; the run-time history
 gives the same inputs as the training builder, frame by frame; a saved
 corrector loads back the same; and, on simulated demonstrations (MuJoCo), it
-predicts the push better than holding the push already there. The model needs
-torch and those tests are skipped without it.
+predicts the push better than holding the push already there. Optionally it
+also reads the button position the policy reads (this frame's only), and is
+fitted on copies whose plan and button are shifted in height together, with
+the target lowered by the push the shifted plan already makes; fitted so, it
+takes that push off. A ceiling holds its push to a size. The model needs torch
+and those tests are skipped without it.
 """
 
 import json
@@ -169,14 +173,25 @@ def test_a_saved_corrector_loads_back_the_same(tmp_path):
         tc.save(model, out, {"stiffness": 400.0})
 
 
+_SIMULATED: dict = {}
+
+
 def _simulated(n_episodes, seed, stiffness=400.0):
     pytest.importorskip("mujoco")
+    key = (n_episodes, seed, stiffness)
+    if key not in _SIMULATED:
+        _SIMULATED[key] = _run_simulated(n_episodes, seed, stiffness)
+    return _SIMULATED[key]
+
+
+def _run_simulated(n_episodes, seed, stiffness):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from crisp_gym.sim import button_task as bt
     from crisp_gym.util.rot6d import rot6d_to_mat
 
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
-    parts = {k: [] for k in ("pos", "rot", "command", "label", "left", "right", "episode")}
+    keys = ("pos", "rot", "command", "label", "left", "right", "button", "episode")
+    parts = {k: [] for k in keys}
     for i in range(n_episodes):
         c = bt.run_episode(cfg, bt.sample_params(np.random.default_rng([seed, i]))).columns
         cart = c["observation.state.cartesian"].astype(np.float64)
@@ -186,6 +201,7 @@ def _simulated(n_episodes, seed, stiffness=400.0):
         parts["label"].append(c["action"][:, :3].astype(np.float64))
         parts["left"].append(c["extra.tactile.left"].astype(np.float64))
         parts["right"].append(c["extra.tactile.right"].astype(np.float64))
+        parts["button"].append(c[tc.BUTTON_KEY].astype(np.float64))
         parts["episode"].append(np.full(len(cart), i))
     return {k: np.concatenate(v) for k, v in parts.items()}
 
@@ -218,3 +234,250 @@ def test_on_simulated_demonstrations_it_asks_for_more_than_the_push_already_ther
     assert pressing.sum() > 50 and releasing.sum() > 20
     assert asked[pressing].mean() > 0.3 * lead[pressing].mean(), asked[pressing].mean()
     assert asked[releasing].mean() < 0.5 * lead[releasing].mean(), asked[releasing].mean()
+
+
+# ---- the button position, plans shifted in height, a ceiling ----
+
+
+def _with_button(f, seed=1):
+    return dict(f, button=np.random.default_rng(seed).normal(size=(len(f["pos"]), 3)))
+
+
+def _button_inputs(f, label=None, button=None):
+    return tc.build_inputs(
+        f["pos"], f["rot"], f["episode"], f["left"], f["right"],
+        f["label"] if label is None else label, f["button"] if button is None else button,
+    )  # fmt: skip
+
+
+def test_the_button_enters_as_this_frames_reading_and_no_other():
+    f = _with_button(_episodes())
+    plain, inputs = _inputs(f), _button_inputs(f)
+    # the motion of before, then the button as the policy reads it at t (TCP frame)
+    np.testing.assert_array_equal(inputs["motion"][:, :-3], plain["motion"])
+    np.testing.assert_array_equal(inputs["motion"][:, -3:], f["button"])
+    for key in ("tactile_left", "tactile_right"):
+        np.testing.assert_array_equal(inputs[key], plain[key])
+
+
+def test_a_height_shift_moves_the_plan_and_the_button_together_and_lowers_the_target():
+    f = _with_button(_episodes())
+    k = 400.0
+    rng = np.random.default_rng(0)
+    label, button = tc.shift_height(f["rot"], f["episode"], f["label"], f["button"], (-10, 5), rng)
+    d = label - f["label"]
+    # one shift per episode, along the world's z only, inside the range (mm)
+    assert np.all(d[:, :2] == 0.0)
+    for e in np.unique(f["episode"]):
+        dz = d[f["episode"] == e, 2]
+        assert np.ptp(dz) < 1e-12 and -0.010 <= dz[0] <= 0.005
+    assert len(np.unique(np.round(d[:, 2], 9))) == 2  # two episodes, two draws
+    in_tcp = d @ TCP_ROT  # R^T d, row by row
+    np.testing.assert_allclose(button - f["button"], in_tcp)
+    # the target drops by the push the shifted plan already makes
+    before = tc.target_force(f["rot"], f["episode"], f["command"], f["label"], k)
+    after = tc.target_force(f["rot"], f["episode"], f["command"], label, k)
+    np.testing.assert_allclose(after - before, -k * in_tcp, atol=1e-9)
+    # without a button only the plan moves
+    label2, none = tc.shift_height(f["rot"], f["episode"], f["label"], None, (-10, 5), rng)
+    assert none is None and not np.array_equal(label2, f["label"])
+
+
+def test_the_training_set_holds_the_data_and_its_shifted_copies():
+    f = _with_button(_episodes())
+    k = 400.0
+    n, motion = len(f["pos"]), 3 * (len(tc.PAST) + len(tc.PLAN))
+    inputs, target = tc.training_set(f, k, button=True, shift_mm=(-10, 5), copies=3, seed=0)
+    assert len(target) == 4 * n and inputs["motion"].shape == (4 * n, motion + 3)
+    # the first copy is the data as recorded
+    np.testing.assert_array_equal(inputs["motion"][:n], _button_inputs(f)["motion"])
+    np.testing.assert_array_equal(
+        target[:n], tc.target_force(f["rot"], f["episode"], f["command"], f["label"], k)
+    )
+    # every copy keeps the skins and the past; the plan, the button and the target move
+    past = 3 * len(tc.PAST)
+    for c in range(1, 4):
+        rows = slice(c * n, (c + 1) * n)
+        np.testing.assert_array_equal(inputs["tactile_left"][rows], inputs["tactile_left"][:n])
+        np.testing.assert_array_equal(inputs["motion"][rows, :past], inputs["motion"][:n, :past])
+        assert not np.allclose(target[rows], target[:n])
+    # the same seed draws the same copies
+    again, _ = tc.training_set(f, k, button=True, shift_mm=(-10, 5), copies=3, seed=0)
+    np.testing.assert_array_equal(again["motion"], inputs["motion"])
+    plain_inputs, plain_target = tc.training_set(f, k, button=False)
+    assert plain_inputs["motion"].shape == (n, motion) and len(plain_target) == n
+    with pytest.raises(ValueError, match="shift"):
+        tc.training_set(f, k, button=False, shift_mm=(5, -10), copies=1)
+    with pytest.raises(ValueError, match="button"):
+        tc.training_set({key: v for key, v in f.items() if key != "button"}, k, button=True)
+
+
+def test_at_run_time_a_corrector_that_reads_the_button_gets_this_frames_reading():
+    f = _with_button(_episodes(lengths=(9,)))
+    batch = _button_inputs(f)
+    model = _Echo()
+    corrector = tc.Corrector(model, {"stiffness": 400.0, "button": True})
+    n = len(f["pos"])
+    for t in range(n):
+        plan = np.stack([f["label"][min(t + h, n - 1)] for h in tc.PLAN])
+        corrector.force(f["pos"][t], TCP_ROT, f["left"][t], f["right"][t], plan, f["button"][t])
+    for t, seen in enumerate(model.seen):
+        for key in batch:
+            np.testing.assert_allclose(seen[key][0], batch[key][t], err_msg=f"{key} at {t}")
+    with pytest.raises(ValueError, match="button"):
+        corrector.force(f["pos"][0], TCP_ROT, f["left"][0], f["right"][0], plan)
+    # a corrector fitted without it ignores it
+    plain = tc.Corrector(_Echo(), {"stiffness": 400.0})
+    plain.force(f["pos"][0], TCP_ROT, f["left"][0], f["right"][0], plan, f["button"][0])
+    assert plain.model.seen[0]["motion"].shape[1] == batch["motion"].shape[1] - 3
+
+
+def test_a_ceiling_holds_the_push_to_its_size_and_keeps_its_direction():
+    skins, plan, pos = np.zeros(TAXELS), np.zeros((len(tc.PLAN), 3)), np.zeros(3)
+    capped = tc.Corrector(_Constant([0.0, 30.0, 40.0]), {"stiffness": 400.0}, max_push_n=10.0)
+    np.testing.assert_allclose(capped.force(pos, TCP_ROT, skins, skins, plan), [0.0, 6.0, 8.0])
+    np.testing.assert_allclose(
+        capped.offset(pos, TCP_ROT, skins, skins, plan, 400.0), TCP_ROT @ [0.0, 6.0, 8.0] / 400.0
+    )
+    under = tc.Corrector(_Constant([0.0, 3.0, 4.0]), {"stiffness": 400.0}, max_push_n=10.0)
+    np.testing.assert_allclose(under.force(pos, TCP_ROT, skins, skins, plan), [0.0, 3.0, 4.0])
+    assert tc.Corrector(_Constant([0.0, 0.0, 1.0]), {"stiffness": 400.0}).max_push_n is None
+    with pytest.raises(ValueError, match="ceiling"):
+        tc.Corrector(_Constant([0.0, 0.0, 1.0]), {"stiffness": 400.0}, max_push_n=0.0)
+
+
+def test_a_saved_corrector_with_the_button_and_shifts_loads_back_the_same(tmp_path):
+    pytest.importorskip("torch")
+    f = _with_button(_episodes(lengths=(40, 30)))
+    inputs, target = tc.training_set(f, 400.0, button=True, shift_mm=(-10, 5), copies=1, seed=0)
+    model = tc.make_model(epochs=2, seed=0).fit(inputs, target)
+    out = tmp_path / "corrector"
+    tc.save(model, out, {"stiffness": 400.0, "button": True, "largest_push_n": 12.5})
+    meta = json.loads((out / "corrector.json").read_text())
+    assert meta["button"] is True and meta["largest_push_n"] == 12.5
+    loaded = tc.Corrector.load(out, max_push_n=7.0)
+    assert loaded.reads_button and loaded.max_push_n == 7.0
+    np.testing.assert_allclose(loaded.model.predict(inputs), model.predict(inputs), atol=1e-6)
+    assert tc.Corrector.load(out).max_push_n is None  # no ceiling unless asked
+
+
+def test_fitted_on_shifted_plans_it_takes_off_the_push_the_plan_already_makes():
+    # RUN_SHEETS sheet 20: under a plan already inside the surface, the corrector
+    # fitted on recorded plans only added its push on top. On held-out contact
+    # frames whose plan (and button) sits 5 mm deeper, the right answer is to ask
+    # K x 5 mm = 2 N less. Measured on 16 + 6 episodes, seeds 0-2 of the model:
+    # fitted with height shifts it asks 2.01-2.06 N less; fitted on the recorded
+    # plans only it asks 3.1-3.5 N MORE.
+    pytest.importorskip("torch")
+    train, held = _simulated(16, seed=0), _simulated(6, seed=1)
+    k = 400.0
+    contact = cc.contact_frames(held["left"], held["right"])
+    d = np.array([0.0, 0.0, -0.005])  # the plan and the button 5 mm lower, world frame
+    deeper = _button_inputs(held, label=held["label"] + d, button=held["button"] + d @ TCP_ROT)
+    drops = {}
+    for name, shift in (("shifted", (-10, 5)), ("recorded only", None)):
+        model = tc.make_model(seed=0).fit(
+            *tc.training_set(train, k, button=True, shift_mm=shift, copies=4, seed=0)
+        )
+        pushes = model.predict(_button_inputs(held)) - model.predict(deeper)
+        drops[name] = pushes[contact, 2].mean()
+    assert abs(drops["shifted"] - k * 0.005) < 0.5, drops
+    assert drops["recorded only"] < 0.0, drops
+
+
+# ---- force-excess copies: felt forces past the training range, the push kept ----
+
+
+def test_force_excess_copies_put_the_skins_past_the_training_range_and_keep_the_target():
+    f = _with_button(_episodes())
+    k = 400.0
+    n = len(f["pos"])
+    total = tc.skin_total(f["left"], f["right"])
+    np.testing.assert_allclose(total, f["left"].sum(axis=1) + f["right"].sum(axis=1))
+    largest = total.max()
+    rows = np.flatnonzero(total >= tc.EXCESS_MIN_SHARE * largest)
+    assert len(rows) > 0
+    inputs, target = tc.training_set(f, k, button=True, excess=(1.5, 3.0), excess_copies=2, seed=0)
+    recorded = _button_inputs(f)
+    assert len(target) == n + 2 * len(rows)
+    # the data as recorded comes first, unchanged
+    for key in recorded:
+        np.testing.assert_array_equal(inputs[key][:n], recorded[key])
+    np.testing.assert_array_equal(
+        target[:n], tc.target_force(f["rot"], f["episode"], f["command"], f["label"], k)
+    )
+    for c in range(2):
+        copy = slice(n + c * len(rows), n + (c + 1) * len(rows))
+        # the motion, the plan, the button and the target stay those of the frame
+        np.testing.assert_array_equal(inputs["motion"][copy], recorded["motion"][rows])
+        np.testing.assert_array_equal(target[copy], target[:n][rows])
+        # the skins at t now total 1.5-3 times the largest total of the data
+        now = sum(
+            inputs[key][copy].reshape(len(rows), tc.SKIN_FRAMES, -1)[:, -1].sum(axis=1)
+            for key in ("tactile_left", "tactile_right")
+        )
+        assert np.all(now >= 1.5 * largest - 1e-9) and np.all(now <= 3.0 * largest + 1e-9)
+        # one gain per row: both skins, all three frames
+        gain = inputs["tactile_left"][copy] / recorded["tactile_left"][rows]
+        np.testing.assert_allclose(gain, np.broadcast_to(gain[:, :1], gain.shape))
+        np.testing.assert_allclose(
+            inputs["tactile_right"][copy] / recorded["tactile_right"][rows], gain
+        )
+    # the same seed draws the same copies
+    again, _ = tc.training_set(f, k, button=True, excess=(1.5, 3.0), excess_copies=2, seed=0)
+    np.testing.assert_array_equal(again["tactile_left"], inputs["tactile_left"])
+    # with height shifts, every version (recorded and shifted) gets its copies
+    _, both = tc.training_set(
+        f, k, button=True, shift_mm=(-10, 5), copies=1, excess=(1.5, 3.0), excess_copies=1, seed=0
+    )
+    assert len(both) == 2 * n + 2 * len(rows)
+    # the copies must start past the training range, low end first
+    with pytest.raises(ValueError, match="excess"):
+        tc.training_set(f, k, excess=(0.8, 2.0))
+    with pytest.raises(ValueError, match="excess"):
+        tc.training_set(f, k, excess=(3.0, 2.0))
+
+
+def test_fitted_on_force_excess_copies_it_backs_off_past_the_training_range():
+    # The stress tests (2026-12-15): fitted on the recorded data only, the
+    # corrector pushes what its skins feel, past the training range too, and with
+    # an outside push it ran away (up to 900 N). On held-out presses felt at twice
+    # the training's largest total (29.7 N; the demonstrations pushed 7.9 N there),
+    # measured over seeds 0-2 of the model: fitted with force-excess copies it asks
+    # 7.6-7.9 N (at eight times, 5.5-6.9 N); fitted without, 24.7-26.2 N (at eight
+    # times, 93-99 N). The copies cost some accuracy on the presses as recorded:
+    # contact RMSE 1.29-1.58 N against 1.05-1.19 N (1.39 times on seed 0).
+    pytest.importorskip("torch")
+    train, held = _simulated(16, seed=0), _simulated(6, seed=1)
+    k = 400.0
+    largest = tc.skin_total(train["left"], train["right"]).max()
+    total = tc.skin_total(held["left"], held["right"])
+    contact = cc.contact_frames(held["left"], held["right"])
+    rows = contact & (total >= tc.EXCESS_MIN_SHARE * largest)
+    recorded = _button_inputs(held)
+    gain = 2.0 * largest / total[rows]
+    over = {key: value[rows] for key, value in recorded.items()}
+    for key in ("tactile_left", "tactile_right"):
+        over[key] = over[key] * gain[:, None]
+    target = tc.target_force(held["rot"], held["episode"], held["command"], held["label"], k)
+    asked, rmse = {}, {}
+    for name, excess in (("excess", (1.1, 4.0)), ("recorded only", None)):
+        model = tc.make_model(seed=0).fit(
+            *tc.training_set(train, k, button=True, excess=excess, seed=0)
+        )
+        asked[name] = model.predict(over)[:, 2].mean()
+        rmse[name] = cc.score(model.predict(recorded), target, contact, k)["contact"]["rmse_n"]
+    felt = 2.0 * largest
+    assert asked["excess"] < 0.35 * felt, (asked, felt)
+    assert asked["recorded only"] > 0.75 * felt, (asked, felt)
+    assert rmse["excess"] < 1.6 * rmse["recorded only"], rmse
+
+
+def test_the_command_line_takes_the_force_excess_range_and_its_copies():
+    base = ["--dataset", "d", "--stiffness", "400", "--output", "o"]
+    args = tc.build_parser().parse_args(
+        [*base, "--force-excess", "1.1", "4", "--excess-copies", "2"]
+    )
+    assert args.force_excess == [1.1, 4.0] and args.excess_copies == 2
+    plain = tc.build_parser().parse_args(base)
+    assert plain.force_excess is None and plain.excess_copies == tc.EXCESS_COPIES

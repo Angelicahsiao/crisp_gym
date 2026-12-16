@@ -29,7 +29,12 @@ on top of every source: on every frame it reads the two skins, the measured
 position and the next rows of the chunk, and adds the push R f / K it
 predicts to the command, before the step limit. Its rows are named
 "<source> + corrector". It is meant for a policy trained on the measured,
-UMI-style label, which never pushes alone.
+UMI-style label, which never pushes alone. A corrector fitted with `--button`
+also gets the button position the models read (offset included).
+`--push-ceiling-n N` holds the size of its push to N (corrector.json's
+`largest_push_n` is the largest push of its data); without it there is no
+ceiling, and under a policy whose target already lies inside the surface it
+raises the force every frame (RUN_SHEETS sheet 20).
 
 `--button-offset-mm DX DY DZ` tells the models the button is that far from
 where it is (world frame: x along the jaw axis, y along the fingertips, z up):
@@ -287,14 +292,14 @@ class ReplayWorker:
                 conn.send(np.asarray(rows))
 
 
-def load_corrector(path: Path) -> object:
+def load_corrector(path: Path, max_push_n: float | None = None) -> object:
     """The tactile corrector saved in `path` (crisp_gym/scripts/tactile_corrector.py)."""
     scripts = str(Path(__file__).resolve().parents[1] / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import tactile_corrector
 
-    return tactile_corrector.Corrector.load(path)
+    return tactile_corrector.Corrector.load(path, max_push_n=max_push_n)
 
 
 def observation(
@@ -352,8 +357,9 @@ def rollout(
 
     `make_sim` builds the simulation (default `bt._Sim`, the spring; `SIMS` names
     them). `corrector` (a `tactile_corrector.Corrector`, or anything with its
-    `plan_frames`, `reset` and `offset`) adds its push to every command.
-    `button_offset` (m, world frame) moves the button the policy reads.
+    `plan_frames`, `reset` and `offset`) adds its push to every command; it gets
+    the button position the policy reads. `button_offset` (m, world frame) moves
+    the button the policy reads.
     """
     from crisp_gym.policy.relative_lerobot_policy import build_obs_frame, compose_relative_pose
     from crisp_gym.util.rot6d import pose9d_to_mat
@@ -388,8 +394,9 @@ def rollout(
             )
             left, right = sensed[:taxels], sensed[taxels : 2 * taxels]
             target = target + corrector.offset(
-                sim.tcp(), bt.TCP_ROT, left, right, plan, cfg.stiffness
-            )
+                sim.tcp(), bt.TCP_ROT, left, right, plan, cfg.stiffness,
+                button=raw["observation.state.button_in_tcp"],
+            )  # fmt: skip
         index += 1
         target = _limit(command, target, max_step_m)
         sensed = _step_frame(sim, command, target)
@@ -469,8 +476,18 @@ def evaluate(
     if corrector is None and args.corrector is not None:
         corrector = load_corrector(args.corrector)
     if corrector is not None:
-        trained = getattr(corrector, "meta", {}).get("stiffness")
-        log(f"corrector {args.corrector}: fitted at {trained} N/m, run at {stiffness:g} N/m")
+        if args.push_ceiling_n is not None:
+            corrector.max_push_n = args.push_ceiling_n
+        meta = getattr(corrector, "meta", {})
+        ceiling = (
+            "no push ceiling"
+            if args.push_ceiling_n is None
+            else f"push ceiling {args.push_ceiling_n:g} N"
+        )
+        log(
+            f"corrector {args.corrector}: fitted at {meta.get('stiffness')} N/m, run at "
+            f"{stiffness:g} N/m, {ceiling}; reads the button: {meta.get('button', False)}"
+        )
     cfg = bt.ButtonTaskConfig(stiffness=stiffness)
     make_sim = SIMS[args.robot]
     offset_mm = [float(v) for v in args.button_offset_mm]
@@ -538,8 +555,16 @@ def evaluate(
         "max_step_mm": args.max_step_mm,
         "corrector": None if args.corrector is None else str(args.corrector),
         "button_offset_mm": offset_mm,
+        "push_ceiling_n": args.push_ceiling_n,
         "results": {name: [asdict(s) for s in scores] for name, scores in results.items()},
     }
+
+
+def _positive(text: str) -> float:
+    value = float(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"{text}: give a positive number of N")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -563,6 +588,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--corrector",
         type=Path,
         help="a tactile corrector directory (tactile_corrector.py) to put on top of every source",
+    )
+    p.add_argument(
+        "--push-ceiling-n",
+        type=_positive,
+        help="hold the size of the corrector's push to this, N (default: no ceiling)",
     )
     p.add_argument(
         "--stiffness",

@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -633,6 +633,33 @@ position. Open: a ceiling on the corrector's push; fitting it on plans that
 already enter the surface (the plan shifted by d, the target shifted by
 −K R^T d); the FR3.
 
+**Correctors that see the button, fitted on shifted plans, tried 2026-12-13
+(owner's choices; sheet 21).** `tactile_corrector.py --button` adds the button
+position the DiT reads; `--shift-height-mm -10 5` also fits on copies whose
+plan and button reading are moved by one height d per episode, the target
+dropping by K R^T d (height only: the skins stay valid);
+`button_rollout.py --push-ceiling-n` holds the push to a size (15.2 N, the
+largest push in the data). Three correctors, the same data: A (button), B
+(button + shifts), C (shifts). On sheet 20's offsets (50 setups, one draw):
+- the shifts are what take the plan's push off (held out, shifted plans:
+  B 0.30 N, C 0.46 N, A 5.16 N, the original 6.13 N); A behaves like the
+  original in the loop;
+- the button is what finds a button believed higher: B clicks 52–64 % at +2
+  and +5 mm, the original and A 0–10 %, C 10–24 %. The owner's point holds
+  once the corrector is fitted on examples where the reading and the contact
+  disagree;
+- B with the ceiling clicks 50–80 % at every height offset (none: 74 %), 0–4
+  setups of 50 past twice the force needed, the largest force 23 N; the
+  command DiT 4–86 % on the same offsets. Without an offset B clicks 62–74 %
+  against the original's 26–28 % (not traced);
+- the ceiling bounds every corrector (the largest force 30 N, against 319 N
+  without) but leaves the original and A pushing twice what weak buttons need
+  on a button believed lower;
+- sideways no corrector helps (0–48 %; the command DiT 54–86 %).
+Open: shifts sideways, which need demonstrations that press off-centre; the
+FR3; second draws; B on top of the command DiT; why B clicks more without an
+offset.
+
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
    `stiffness × (command − measured)` from tactile and velocity on
@@ -649,7 +676,9 @@ fitted under a plan that never enters the surface (the measured label), so for
 it the felt force is its own push: under a policy whose target already lies
 inside the surface it raises the force every frame, with no ceiling (sheet 20:
 up to 261 N with the button believed 2–10 mm lower). Do not run it on a robot
-without a ceiling, nor on top of a policy that pushes by itself. The residual means something only
+without a ceiling, nor on top of a policy that pushes by itself. Fitting it on
+plans shifted in height teaches it to take that push off (sheet 21); reading
+the button without those shifts does not. The residual means something only
 together with the stiffness it was recorded at; use `K × residual`. Tactile is
 on hold (F9), so on the Franka the input today is joint torque, which a
 handheld device does not have.

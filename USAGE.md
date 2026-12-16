@@ -2183,3 +2183,44 @@ what the button needs (median; up to 261 N): the corrector has no ceiling.
 Believed 2–5 mm higher it clicks 0–4 %, and sideways it pushes less. The
 command DiT holds the higher and sideways offsets (to 12 mm) and fails the lower
 ones (4 % at −5 mm).
+
+**A corrector that sees the button, fitted on shifted plans, with a ceiling.**
+`tactile_corrector.py --button` also reads the button position the policy reads
+(`observation.state.button_in_tcp`); `--shift-height-mm LO HI` also fits on
+`--shift-copies` (default 4) copies whose plan and button reading are moved by
+one height per episode in [LO, HI] mm, the target dropping by the push the moved
+plan already makes; `--score-shift-mm LO HI` scores the held-out data shifted
+too. corrector.json records `largest_push_n`, the largest push of the data;
+`button_rollout.py --push-ceiling-n N` holds the corrector's push to N.
+RUN_SHEETS sheet 21 has the runs.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --button --shift-height-mm -10 5 \
+    --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400_B_button_shift
+python crisp_gym/sim/button_rollout.py --button-offset-mm 0 0 -5 --push-ceiling-n 15.2 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model \
+    --corrector /path/to/correctors/button_k400_B_button_shift --no-reference
+```
+
+On the simulated button at 400 N/m (2026-12-13), the measured DiT with that
+corrector and a 15.2 N ceiling clicks 50–80 % with the button believed 10 mm
+lower to 5 mm higher (74 % without an offset; the command DiT 4–86 %), at about
+the force the button needs; reading the button without the shifts does not
+help, and sideways no corrector helps.
+
+**Past the training range.** `tactile_corrector.py --force-excess LO HI` also
+fits on `--excess-copies` (default 1) copies of the contact frames whose skins
+are scaled so that their total at t lands in [LO, HI] times the largest total
+of `--dataset` (1 <= LO <= HI), the target kept: it learns to push less than it
+feels where it feels more than the data ever held. Only frames whose total is
+at least a quarter of the largest are copied. The held-out data is scored the
+same way.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --button --shift-height-mm -10 5 \
+    --force-excess 1.1 4 --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400_BE
+```

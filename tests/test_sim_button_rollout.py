@@ -12,7 +12,9 @@ nothing; replaying the command label must click and the measured label not
 (`--replay`). A button offset (`--button-offset-mm`) must move only the button
 position the model reads: a policy aiming at it presses beside the cap, while
 the simulation and the scripted reference keep the true button. A touch counts
-only on the cap. The real worker with a real checkpoint needs lerobot and torch;
+only on the cap. A corrector gets the button position the models read, the
+offset included, and `--push-ceiling-n` holds its push to a size. The real
+worker with a real checkpoint needs lerobot and torch;
 RUN_SHEETS.md sheets 6, 19 and 20 run it.
 
 Needs `mujoco` and scipy (tests/requirements.txt); skipped without mujoco. The
@@ -279,13 +281,14 @@ class _Recorder:
     plan_frames = tc.PLAN
 
     def __init__(self):
-        self.calls, self.resets = [], 0
+        self.calls, self.resets, self.buttons = [], 0, []
 
     def reset(self):
         self.resets += 1
 
-    def offset(self, pos, rot, left, right, plan, stiffness):
+    def offset(self, pos, rot, left, right, plan, stiffness, button=None):
         self.calls.append((pos.copy(), left.copy(), right.copy(), plan.copy(), stiffness))
+        self.buttons.append(None if button is None else np.array(button))
         return np.zeros(3)
 
 
@@ -463,3 +466,39 @@ def test_replays_are_told_the_button_offset_does_not_reach_them():
     lines = []
     br.evaluate(args, log=lines.append)
     assert any("replays read no observation" in line for line in lines)
+
+
+def test_the_corrector_gets_the_button_the_models_read_offset_included():
+    cfg = bt.ButtonTaskConfig(stiffness=400.0)
+    seen = []
+    for offset in (None, np.array([0.0, 0.0, -0.005])):
+        recorder = _Recorder()
+        client = br.PolicyClient("unused", worker=_stepping_worker(rows=12))
+        try:
+            br.rollout(cfg, _setup(0), client, 1.0, None, corrector=recorder, button_offset=offset)
+        finally:
+            client.close()
+        seen.append(np.array(recorder.buttons))
+    # the stepping policy ignores the button: the same motion, so the readings
+    # differ by the offset alone, in the TCP frame (z down)
+    assert seen[0].shape == (15, 3)
+    np.testing.assert_allclose(seen[1] - seen[0], np.tile([0.0, 0.0, 0.005], (15, 1)), atol=1e-12)
+    sim = bt._Sim(cfg, _setup(0))
+    np.testing.assert_allclose(
+        seen[0][0], br.observation(sim, cfg)["observation.state.button_in_tcp"]
+    )
+
+
+def test_a_push_ceiling_holds_the_corrector_back():
+    argv = ["--replay", "measured", "--corrector", "/x/corrector", "--rollouts", "2",
+            "--time-limit", "12", "--no-reference"]  # fmt: skip
+    assert br.build_parser().parse_args(argv).push_ceiling_n is None
+    args = br.build_parser().parse_args([*argv, "--push-ceiling-n", "2"])
+    lines = []
+    report = br.evaluate(args, log=lines.append, corrector=_pushing_corrector(30.0))
+    # it asks for 30 N; held to 2 N the buttons (5-15 N) do not click
+    assert report["push_ceiling_n"] == 2.0
+    assert not any(
+        row["clicked"] for row in report["results"]["replay: measured label + corrector"]
+    )
+    assert any("push ceiling 2 N" in line for line in lines)
