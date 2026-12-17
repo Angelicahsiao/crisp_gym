@@ -42,6 +42,12 @@ when it feels more than the data ever held: it backs off. Only rows whose total
 at t is at least EXCESS_MIN_SHARE of the largest are copied; copies at or under
 the largest would contradict the recorded frames at the same force.
 
+A corrector.json holding `felt_totals: {"largest_skin_total": L}` reads also the
+felt total of both skins at t-2, t-1 and t over L, ending the motion block
+(`with_felt_totals`; `Corrector.force` adds them): 1 at the largest total of its
+training data, more past it, so one model can notice that it presses harder than
+the data ever did. This command line does not fit such models yet.
+
 At run time `Corrector(..., max_push_n=N)` (`button_rollout.py
 --push-ceiling-n`) holds the size of f̂ to N, its direction kept; corrector.json
 records the largest push of the recorded data, `largest_push_n`.
@@ -149,6 +155,24 @@ def features(
         "tactile_left": np.asarray(left, dtype=np.float64).reshape(len(pos), -1),
         "tactile_right": np.asarray(right, dtype=np.float64).reshape(len(pos), -1),
     }
+
+
+def with_felt_totals(inputs: dict[str, np.ndarray], largest: float) -> dict[str, np.ndarray]:
+    """The inputs with the felt total of both skins at t-2, t-1 and t over `largest` ending the motion block.
+
+    `largest` is the largest total of the training data (corrector.json's
+    `felt_totals.largest_skin_total`): 1 there, more past anything trained on, so
+    a model can notice that it presses harder than the data ever did. A new dict;
+    the inputs given are left as they were.
+    """
+    if not largest > 0:
+        raise ValueError(f"felt totals over the largest total {largest}: give a positive size")
+    n = len(inputs["motion"])
+    total = sum(
+        np.asarray(inputs[key], dtype=np.float64).reshape(n, SKIN_FRAMES, -1).sum(axis=2)
+        for key in ("tactile_left", "tactile_right")
+    )
+    return {**inputs, "motion": np.concatenate([inputs["motion"], total / largest], axis=1)}
 
 
 def build_inputs(
@@ -377,13 +401,21 @@ class Corrector:
     def __init__(self, model: Any, meta: dict, max_push_n: float | None = None) -> None:
         """`model` has predict(inputs) -> [N, 3] forces; `meta` holds at least the stiffness.
 
-        `meta["button"]` says whether it reads the button position; `max_push_n`,
-        when given, holds the size of f̂ to it (its direction kept).
+        `meta["button"]` says whether it reads the button position;
+        `meta["felt_totals"]["largest_skin_total"]`, when there, that it reads the
+        felt totals over it (`with_felt_totals`); `max_push_n`, when given, holds
+        the size of f̂ to it (its direction kept).
         """
         if max_push_n is not None and max_push_n <= 0:
             raise ValueError(f"push ceiling {max_push_n} N: give a positive size, or none")
         self.model, self.meta, self.max_push_n = model, meta, max_push_n
         self.reads_button = bool(meta.get("button", False))
+        felt = meta.get("felt_totals")
+        self.felt_largest = None if felt is None else float(felt["largest_skin_total"])
+        if self.felt_largest is not None and not self.felt_largest > 0:
+            raise ValueError(
+                f"felt totals over the largest total {self.felt_largest}: give a positive size"
+            )
         self.reset()
 
     @classmethod
@@ -430,6 +462,8 @@ class Corrector:
             pos[None], np.asarray(rot)[None], past[None], np.asarray(plan)[None],
             skins[0][None], skins[1][None], reading,
         )  # fmt: skip
+        if self.felt_largest is not None:
+            inputs = with_felt_totals(inputs, self.felt_largest)
         force = np.asarray(self.model.predict(inputs), dtype=np.float64)[0]
         size = float(np.linalg.norm(force))
         if self.max_push_n is not None and size > self.max_push_n:

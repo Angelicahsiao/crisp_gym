@@ -481,3 +481,73 @@ def test_the_command_line_takes_the_force_excess_range_and_its_copies():
     assert args.force_excess == [1.1, 4.0] and args.excess_copies == 2
     plain = tc.build_parser().parse_args(base)
     assert plain.force_excess is None and plain.excess_copies == tc.EXCESS_COPIES
+
+
+# ---- felt totals: a corrector that reads how hard both skins press ----
+
+
+def test_the_felt_totals_end_the_motion_block_one_per_skin_frame_over_the_largest():
+    f = _episodes(lengths=(9,))
+    inputs = _inputs(f)
+    width = inputs["motion"].shape[1]
+    out = tc.with_felt_totals(inputs, 4.0)
+    assert out["motion"].shape == (len(f["pos"]), width + tc.SKIN_FRAMES)
+    np.testing.assert_array_equal(out["motion"][:, :width], inputs["motion"])
+    for key in ("tactile_left", "tactile_right"):
+        np.testing.assert_array_equal(out[key], inputs[key])
+    # both skins summed, frame by frame, oldest first: t-2, t-1, t
+    n = len(f["pos"])
+    frames = (
+        inputs["tactile_left"].reshape(n, tc.SKIN_FRAMES, -1)
+        + inputs["tactile_right"].reshape(n, tc.SKIN_FRAMES, -1)
+    ).sum(axis=2)
+    np.testing.assert_allclose(out["motion"][:, width:], frames / 4.0)
+    t = 5  # the last of the three is this frame's own total
+    np.testing.assert_allclose(
+        out["motion"][t, -1], (f["left"][t].sum() + f["right"][t].sum()) / 4.0
+    )
+    assert inputs["motion"].shape[1] == width  # the inputs given are left as they were
+    with pytest.raises(ValueError, match="largest"):
+        tc.with_felt_totals(inputs, 0.0)
+
+
+def test_at_run_time_a_corrector_fitted_with_felt_totals_gets_them():
+    f = _with_button(_episodes(lengths=(9,)))
+    batch = tc.with_felt_totals(_button_inputs(f), 6.5)
+    model = _Echo()
+    meta = {"stiffness": 400.0, "button": True, "felt_totals": {"largest_skin_total": 6.5}}
+    corrector = tc.Corrector(model, meta)
+    n = len(f["pos"])
+    for t in range(n):
+        plan = np.stack([f["label"][min(t + h, n - 1)] for h in tc.PLAN])
+        corrector.force(f["pos"][t], TCP_ROT, f["left"][t], f["right"][t], plan, f["button"][t])
+    for t, seen in enumerate(model.seen):
+        for key in batch:
+            np.testing.assert_allclose(seen[key][0], batch[key][t], err_msg=f"{key} at {t}")
+    # one fitted without them reads none
+    plain = tc.Corrector(_Echo(), {"stiffness": 400.0, "button": True})
+    plain.force(f["pos"][0], TCP_ROT, f["left"][0], f["right"][0], plan, f["button"][0])
+    assert plain.model.seen[0]["motion"].shape[1] == batch["motion"].shape[1] - tc.SKIN_FRAMES
+    with pytest.raises(ValueError, match="largest"):
+        tc.Corrector(_Echo(), {"stiffness": 400.0, "felt_totals": {"largest_skin_total": -1.0}})
+
+
+def test_a_saved_corrector_with_felt_totals_loads_back_the_same(tmp_path):
+    pytest.importorskip("torch")
+    f = _episodes(lengths=(40, 30))
+    inputs = tc.with_felt_totals(_inputs(f), 50.0)
+    target = tc.target_force(f["rot"], f["episode"], f["command"], f["label"], 400.0)
+    model = tc.make_model(epochs=2, seed=0).fit(inputs, target)
+    out = tmp_path / "corrector"
+    tc.save(model, out, {"stiffness": 400.0, "felt_totals": {"largest_skin_total": 50.0}})
+    loaded = tc.Corrector.load(out)
+    assert loaded.felt_largest == 50.0
+    np.testing.assert_allclose(loaded.model.predict(inputs), model.predict(inputs), atol=1e-6)
+    # and frame by frame it feeds the loaded model what the fit saw
+    n = 40
+    for t in range(n):
+        plan = np.stack([f["label"][min(t + h, n - 1)] for h in tc.PLAN])
+        got = loaded.force(f["pos"][t], TCP_ROT, f["left"][t], f["right"][t], plan)
+        np.testing.assert_allclose(
+            got, model.predict({k: v[t : t + 1] for k, v in inputs.items()})[0], atol=1e-5
+        )
