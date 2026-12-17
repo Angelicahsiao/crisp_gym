@@ -160,12 +160,18 @@ summed reading (ridge), plus the grids through a small convolution, or plus
 the raw taxels through a dense layer (no layout assumed), and scores them on
 held-out episodes per kind of frame: skin and arm both in contact, skin only,
 arm only, neither. Readings on a log scale unless `--no-log`. `motion_net`
-is the control for `encoder`: the same network with the skins blanked. The real
-skins need `--tactile-shape 8 9` (default 12 × 6, the simulation's).
+is the control for `encoder`: the same network with the skins blanked; `none`
+predicts nothing. The real skins need `--tactile-shape 8 9` (default 12 × 6,
+the simulation's). With `--target command [--stiffness K]` the models predict
+K × (command − measured) instead, the target of `relabel_command.py`, also in
+mm (RMSE / K): how close a label predicted without the command comes to it
+(RUN_SHEETS sheet 23).
 
 ```bash
 python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
     --json scores.json
+python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
+    --target command --stiffness 400
 ```
 
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
@@ -213,6 +219,7 @@ python relabel_command.py --input datasets/sim_button_k400/lerobot \
 | `--model` | `linear`, `encoder` (torch) or `best` (default: both, the lower contact-frame error writes the label) |
 | `--folds` | cross-fitting folds (default 2) |
 | `--tactile-keys`, `--tactile-shape` | the two skin columns and their grid, rows × columns (default the simulation's 12 × 6) |
+| `--log-readings` | real skins: the readings clipped at 0 and put on a log scale (log1p) before the models see them |
 | `--epochs`, `--seed` | the encoder's training |
 | `--fit-on` | fit on THIS dataset (command known, e.g. robot teleoperation) and label `--input`, whose command is never read (handheld data). Use `--model linear` there: it carries over better (USAGE §15) |
 | `--true-force-key` | simulation only: also score the labels of `--input` against this true contact force column, on contact frames |

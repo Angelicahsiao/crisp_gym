@@ -31,6 +31,13 @@ its true contact force. On data held differently from the robot (a stiffer
 encoder (R² 0.92 against 0.80), though the encoder was better on held-out robot
 episodes: pick `--model linear` there (HANDOFF §7).
 
+Real skins read raw counts spanning four orders of magnitude (RUN_SHEETS
+sheets 12–15): `--log-readings` clips them at 0 and puts them on a log scale
+(log1p) before either model sees them, as score_tactile_force.py does; the
+contact frames of the scores are still the raw readings above the threshold.
+`score_tactile_force.py --target command` scores the same fit per kind of frame
+against a motion-only baseline (RUN_SHEETS sheet 23).
+
 On simulated data this tests the whole idea before any handheld data exists:
 train a policy on the relabelled column and roll it out beside the models
 trained on the measured pose and on the true command (RUN_SHEETS sheet 8).
@@ -119,10 +126,17 @@ def read_frames(
     return {k: np.concatenate(v) for k, v in parts.items()}, files, lengths
 
 
-def _prepare(f: dict) -> tuple:
-    """(position, rotation, model inputs, contact frames) of frames from read_frames."""
+def _prepare(f: dict, log_readings: bool = False) -> tuple:
+    """(position, rotation, model inputs, contact frames) of frames from read_frames.
+
+    `log_readings`: the models see log1p of the readings clipped at 0; the
+    contact frames are always those of the raw readings.
+    """
     pos, rot = f["cart"][:, :3], rot6d_to_mat(f["cart"][:, 3:9])
-    inputs = cc.build_inputs(pos, rot, f["episode"], f["left"], f["right"])
+    left, right = f["left"], f["right"]
+    if log_readings:
+        left, right = np.log1p(np.clip(left, 0, None)), np.log1p(np.clip(right, 0, None))
+    inputs = cc.build_inputs(pos, rot, f["episode"], left, right)
     return pos, rot, inputs, cc.contact_frames(f["left"], f["right"])
 
 
@@ -157,6 +171,7 @@ def relabel_dataset(
     fit_on: Path | str | None = None,
     true_force_key: str | None = None,
     log: Callable[[str], None] = print,
+    log_readings: bool = False,
 ) -> dict:
     """Fit, score, write the copy; returns what meta/command_relabel.json holds.
 
@@ -179,7 +194,7 @@ def relabel_dataset(
 
     extra = (COMMAND_KEY, *truth) if fit_on is None else (COMMAND_KEY,)
     a, files, lengths = read_frames(fit_root, tactile_keys, extra)
-    pos, rot, inputs, contact = _prepare(a)
+    pos, rot, inputs, contact = _prepare(a, log_readings)
     target = cc.contact_force(pos, rot, a[COMMAND_KEY][:, :3], stiffness)
     log(f"fit on {fit_root}: {len(target)} frames, {len(np.unique(a['episode']))} episodes")
 
@@ -199,7 +214,7 @@ def relabel_dataset(
         b, files, lengths = read_frames(src, tactile_keys, truth)
         log(f"fitting the {chosen} model on all of it, labelling {src} ...")
         model_ = _make(chosen, encoder_kwargs).fit(inputs, target)
-        pos, rot, inputs, contact = _prepare(b)
+        pos, rot, inputs, contact = _prepare(b, log_readings)
         pred = model_.predict(inputs)
 
     label = np.c_[cc.relabel_positions(pos, rot, pred, stiffness), b["cart"][:, 3:9]]
@@ -211,6 +226,7 @@ def relabel_dataset(
         "folds": int(folds),
         "window": list(cc.WINDOW),
         "contact_threshold_n": cc.CONTACT_N,
+        "log_readings": bool(log_readings),
         "inputs": {"pose": POSE_KEY, "tactile": list(tactile_keys), "target": COMMAND_KEY},
         "label": "measured position + R f / stiffness, measured rotation",
         "fit_on": None if fit_on is None else str(fit_root),
@@ -343,6 +359,11 @@ def main() -> int:
     p.add_argument("--epochs", type=int, default=40, help="training epochs of the encoder")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument(
+        "--log-readings",
+        action="store_true",
+        help="real skins: clip the readings at 0 and put them on a log scale (log1p) first",
+    )
+    p.add_argument(
         "--fit-on",
         default=None,
         help="fit on THIS dataset (command known) and label --input, whose command is never read",
@@ -367,6 +388,7 @@ def main() -> int:
             seed=args.seed,
             fit_on=args.fit_on,
             true_force_key=args.true_force_key,
+            log_readings=args.log_readings,
         )
     except (FileExistsError, KeyError, ValueError) as e:
         print(f"relabel_command: {e}", file=sys.stderr)

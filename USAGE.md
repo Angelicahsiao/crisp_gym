@@ -2050,6 +2050,18 @@ python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electri
     --tactile-shape 8 9 --json scores.json
 ```
 
+The same models on the command instead (`--target command --stiffness K`):
+they predict K × (command − measured), the push the recorded command asked
+for, which `relabel_command.py` fits; `none` (the measured pose as the label)
+is the error to beat, also in mm. This is ROADMAP F8 step 2 on real robot data
+(RUN_SHEETS sheet 23). For a labelled copy from real skins, give
+`relabel_command.py` `--log-readings --tactile-shape 8 9`.
+
+```bash
+python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
+    --tactile-shape 8 9 --target command --stiffness 400
+```
+
 **Two recordings' skins side by side (`compare_tactile.py`).** The robot
 recording first (Franka teleop), then the handheld one (UMI). On each skin's
 contact frames, with the same bins for both: (1) where each taxel reads and how
