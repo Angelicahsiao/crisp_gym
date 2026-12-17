@@ -1911,3 +1911,135 @@ itself in torque mode; left in, the hand stayed on the cap and never slid.
   close to the 0.3 mm under which sheet 6 counts a slide.
 - Not run: the live window with `--robot fr3`; the models trained at 200 and
   800 N/m on the FR3.
+
+---
+
+## Sheet 23 · The command label on the real Franka data, offline (ROADMAP F8, step 2)
+
+Sheets 18–22 are the tactile corrector's, written on the GPU PC and not yet on
+GitHub (Notion, "Tactile correction under a planner"). This sheet is 23 so the
+numbers do not clash when that work is pushed.
+
+**Why.** In simulation a command label predicted from the skins and the motion
+trained a planner that pressed like the true command (sheet 8: 72 % against
+80 % clicks; the corrector survey on Notion: 76 % against 80 %). This is the
+same test on `franka_electricbox`, where the command is recorded: hide it,
+predict it from what a handheld device also records (the motion around each
+frame and both skins), and score the prediction against the real command on
+held-out episodes. Offline, the tactile corrector's fit is this test too: with
+the plan = the measured pose it reads the same inputs and predicts the same
+push one frame later. Its closed-loop tests need the skins live on the robot.
+
+What to expect (sheets 12–14): in this task most of the command gap is
+teleoperation lag (median 24 mm in free motion, 30 mm in contact), which the
+motion window (2 frames back, 4 ahead) can predict. The summed reading tracks
+the gap weakly (+0.19); the pattern over the taxels tracks the arm's force
+better (R² 0.60). The question is whether the skins add to the motion.
+
+**The machine.** The new GPU PC (sheet 17): the repository in
+`~/workspace/crisp_gym`, Python `~/.venvs/lerobot/bin/python`, datasets in
+`~/workspace/datasets`.
+
+1. Is this PC's own work on GitHub yet?
+
+```bash
+cd ~/workspace/crisp_gym && git status --short && git log --oneline @{u}..HEAD
+```
+
+**Works:** nothing printed: go to step 2. If it lists files or commits, that is
+the corrector work (sheets 18–22) that is only on this PC. Commit it first;
+step 2 then merges it with this sheet's code. If `git pull` stops on a
+conflict in `RUN_SHEETS.md`, keep both sides (sheets 18–22, then this one).
+Push afterwards, so the corrector code is on GitHub.
+
+2. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+3. Is the dataset on this PC, and is there room for Part B? (The old PC's
+`/workspace/datasets` is gone.)
+
+```bash
+ls ~/workspace/datasets/franka_electricbox/lerobot/meta && du -sh ~/workspace/datasets/franka_electricbox/lerobot && df -h ~/workspace
+```
+
+**Works:** `info.json` and the other meta files, the dataset's size, the free
+space. `No such file`: copy the dataset to that path first. Part B writes three
+copies of it, videos included: it needs three times its size free.
+
+### Part A · Held-out scores (read-only, a few minutes)
+
+4. The command fit, per kind of frame.
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/score_tactile_force.py datasets/franka_electricbox/lerobot --target command --stiffness 400 --tactile-shape 8 9 --json output/command_fit_scores.json
+```
+
+400 N/m is the bring-up stiffness the electrical-box data was recorded at; use
+the recording's own if it differs. It only scales the newtons: R² and mm do not
+depend on it.
+
+**Works:** sheet 14's header (the same split of frames: both 7.5 %, skin only
+13.0 %, arm only 4.4 %), the target line `the command's push K x (command -
+measured), K = 400 N/m`, then one row per model: `none`, `motion`,
+`motion_net`, `linear`, `encoder`, `taxels`, with RMSE in N and (mm).
+
+How to read it:
+- `none` is the measured pose as the label: its mm are the gap a label must
+  close (sheet 12: median 30 mm in contact).
+- `motion` and `motion_net` show what the motion alone recovers, mostly the
+  lag. In simulation the motion alone could not see the push (R² −0.2 on
+  contact frames).
+- The question is the `both` columns. `encoder` or `taxels` above `motion_net`
+  by about 0.1 R² or more, with fewer mm, means the skins add to the label: go
+  on to Part B. Close to `motion_net` means they add nothing in this task:
+  stop after Part A and paste. The button recording of sheet 16 is then the
+  data for it.
+- `arm only`: contacts the skins never see, so only the motion can help.
+  `neither`: free motion, the lag.
+
+**Paste back:** the whole output of step 4.
+
+### Part B · The labelled copy and the two training copies (only if Part A passes)
+
+5. The predicted command, written into a copy (several minutes: both models are
+cross-fitted on the CPU).
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/relabel_command.py --input datasets/franka_electricbox/lerobot --output datasets/franka_electricbox_relabelled/lerobot --stiffness 400 --model best --tactile-shape 8 9 --log-readings
+```
+
+**Works:** a table of held-out episodes (no correction, linear, encoder; contact
+frames are those with any skin reading, and free motion), then `->
+extra.command_relabelled written from the ... model` and `Done:`. The source is
+unchanged. Each episode's label comes from the model fitted on the other half,
+so the table scores the written label itself. `best` writes the one with the
+lower contact error; from sheet 14 (sums 0.10, grids 0.60) expect the encoder.
+
+6. The training copy on the predicted command.
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/franka_electricbox_relabelled/lerobot --output datasets/franka_electricbox_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+7. The training copy on the true command, from the same copy so every other
+column matches.
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/franka_electricbox_relabelled/lerobot --output datasets/franka_electricbox_truecmd/lerobot
+```
+
+**Works:** steps 6 and 7 each end with `Done: N frames, M episodes. New
+dataset: ...`.
+
+**Paste back:** the output of steps 5–7.
+
+**Next, on the robot (a later sheet).** Train two policies with your Q1 robot
+pair's recipe, the same settings and seed, one on
+`franka_electricbox_truecmd` and one on `franka_electricbox_relabelled_cmd`,
+and roll them out alternately from the same start poses: sheet 8 on the real
+robot.
+
+**Result:** not run yet.

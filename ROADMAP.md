@@ -537,6 +537,12 @@ from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
 a different gain), so a model fitted on `franka_electricbox` would label UMI
 data from patterns it never saw. Record the same task with the same grasp on
 both devices, and run `compare_tactile.py` on the pair before relabelling.
+**Step 2 on real data, offline (2026-12-17, RUN_SHEETS sheet 23):**
+`score_tactile_force.py --target command` scores the command fit on
+`franka_electricbox` per kind of frame, beside `none` (no correction) and the
+motion-only models; if the skins add to the motion, `relabel_command.py
+--log-readings` writes the labelled copy and `swap_action_offline.py` the two
+training copies (predicted and true command) for a robot pair.
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
