@@ -2166,8 +2166,9 @@ leaves the button on its own timing, before most clicks.
 --button-offset-mm DX DY DZ` moves the button position the models read by that
 much (mm, world frame: x along the jaw axis, y along the fingertips, z up), the
 simulation's stand-in for a camera that places it wrongly. The button itself,
-the scoring, the reference and the corrector keep the true position; replays
-read no observation, so it does not reach them. The table's "touched" column
+the scoring and the reference keep the true position; a corrector fitted with
+`--button` reads the moved position, as the models do (one fitted without it
+reads no button); replays read no observation, so it does not reach them. The table's "touched" column
 counts rollouts whose fingertips pushed on the cap. RUN_SHEETS sheet 20 has the
 sweep.
 

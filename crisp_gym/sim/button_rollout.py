@@ -39,9 +39,10 @@ raises the force every frame (RUN_SHEETS sheet 20).
 `--button-offset-mm DX DY DZ` tells the models the button is that far from
 where it is (world frame: x along the jaw axis, y along the fingertips, z up):
 the simulation's stand-in for a camera that places it wrongly. Only the
-button position the models read moves; the simulation, the scoring, the
-scripted reference and the corrector keep the true button (the corrector
-does not read it). Replays read no observation, so it does not reach them.
+button position the models read moves; the simulation, the scoring and the
+scripted reference keep the true button. A corrector fitted with `--button`
+reads the moved position, as the models do; one fitted without it reads no
+button. Replays read no observation, so it does not reach them.
 
 Reported per checkpoint, and for the scripted demonstrator on the same setups
 as a reference: how often the fingertips touch the cap (push at least 0.5 N
@@ -614,8 +615,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[0.0, 0.0, 0.0],
         metavar=("DX", "DY", "DZ"),
         help="move the button the models read by this much, mm, world frame: x along the jaw "
-        "axis, y along the fingertips, z up; the simulation, the reference and the corrector "
-        "keep the true button (default 0 0 0)",
+        "axis, y along the fingertips, z up; the simulation and the reference keep the true "
+        "button, a corrector fitted with --button reads the moved one (default 0 0 0)",
     )
     p.add_argument("--rollouts", type=int, default=50, help="setups per source (default 50)")
     p.add_argument("--seed", type=int, default=SETUP_SEED, help="setup seed (default 2)")
