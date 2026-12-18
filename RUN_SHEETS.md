@@ -2316,4 +2316,52 @@ controller took over, base frame, mm:
   writes the JSON after Ctrl-C too, and reads nudges and pulls from the
   motion.
 
-**Result, nudges and pulls read from the motion:** not run yet.
+**Result, second run (2026-12-18 13:17, owner, robot PC,
+`dric_oakcam_franka_umi`, nudges read from the motion; no pulls, weights or
+cables).**
+- **The first seconds repeat to 0.01 mm:** x −4.23 at 0.25 s, −4.52 at 3 s
+  (−4.52 in the first run too), y −0.33, z +0.21, the command still. Hands-off
+  torques +0.11 −1.14 +0.16 −1.06 +0.24 +0.57 +0.03 Nm.
+- **Seven nudges were read by themselves, but the summary's x line is wrong.**
+  Reading 1 came after a push along +x, one along −x, a lift and a press down;
+  it was named `"+x"` after the largest push since the last rest, though the
+  arm came to rest from the press (`"-z"`). The rest straight after the +x push
+  (x −17.68, still) was not read: its torque change, 1.1 Nm, counted as a hand.
+  So `x after +x -11.53, after -x -9.63, band 0.95` compares two rests from
+  inside the band. Readings 2–7 were named right; a few rests were missed
+  because the next push came within 1.5 s.
+- **x, every hands-off rest of both runs:**
+
+| how the arm got there | x, mm |
+|---|---|
+| the controller took over: it slid along +x from 0 | −4.52 (both runs) |
+| back from a −x push to +9.8 (not still yet when the next push came) | about −5 (first run −5.5) |
+| back from a −x push to +27, fast (reading 6) | −9.63 |
+| after y and z pushes (readings 1–5, 7) | −9.75 to −14.42 |
+| back from a +x push (not read: 1.1 Nm) | −17.68 (first run −17.5, −14.5) |
+
+- **x settles the first run's question.** The rests span −17.7 (back from +x)
+  to −4.5 (sliding along +x): a steady part of about −11.1 mm and a friction
+  band of at least ±6.6 mm, about 4.4 N steady and 2.6 N or more of friction
+  at 400 N/m (2.8 N and 1.6 N at 250 N/m). The first run's first reading
+  (−10 mm, ±5 mm) was the right one; its +8 and +10 were a hand, as here the
+  arm held at +9.5 to +9.8 shows 3.4–3.8 Nm. A fresh command at the arm's own
+  pose leaves it at the band's near edge, −4.5 mm: the 5.7 mm of the
+  recordings. A long, fast return overshoots into the band (−9.63), so the
+  farthest rest each way marks the edges, not the mean.
+- **y:** back from +y −1.94 (reading 4), back from −y +1.91 and +0.58
+  (readings 2, 5); all rests −2.26 to +1.91: steady about 0, band at least
+  ±2 mm (0.8 N at 400 N/m).
+- **z:** back from a lift +1.69 (reading 7), back from a press +3.93 and
+  +5.77 (readings 3, 1); all rests +0.2 to +6.0: steady roughly +3 mm (the arm
+  below its command, about 1.2 N down at 400 N/m), band at least ±2.9 mm. The
+  pushes along x and y moved z too (+6.0 after a −y push): the friction is in
+  the joints, so where a push along one axis ends depends on the others.
+- **The hands-off torque level moves with where the arm rests.** At the read
+  rests it changed by 0.29–0.98 Nm, mostly on joint 2, whose torque followed
+  its own angle at about −22 Nm/rad (it rested 0.013–0.038 rad from its start
+  angle). A hand holding the arm still: 3.0–14.2 Nm. So 2 Nm tells the two
+  apart and 1 Nm does not.
+- **Not measured yet:** the stiffness (no scale pulls, so the newtons above
+  assume 400 or 250 N/m), the weights, the cables. `ready_text` still says
+  "about 1 cm"; this sheet says 3 cm.

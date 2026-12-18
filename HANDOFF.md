@@ -1228,20 +1228,28 @@ established so far — verify before contradicting them:
   command moves are too few to read (66 frames, 7 episodes at 10 mm/s and
   10 deg/s). They point along −x and −y, like the contact gap: probably
   touches under the 2 Nm threshold.
-- **Live, the arm leaves a fresh command within 0.25 s, and its friction is
-  large (2026-12-18, owner, robot PC, RUN_SHEETS sheet 24, first run).** After
-  `env.reset()` at `open_pose`: x −4.43 mm at 0.25 s, −4.52 at 3 s, the
-  command still. That is the recorded 5.7 mm, live, and a force. Unlabelled
-  pushes: back from +x the arm stopped at −14.5 and −17.5 mm; back from −x
-  most likely at about −5.5 (lines at +8 and +10 look like a hand holding it).
-  If so, the steady part is about −10 mm and the friction band about ±5 mm,
-  about 4 N and 2 N at 400 N/m. The recorded 5.7 mm is then the band's near
-  edge, with friction holding the rest of the force. The other reading
-  (±12 mm band, −3 mm steady) could not have let the arm leave a fresh
-  command. Either way the arm's own error at rest is several N, against the
-  0.4 N the simulation needs. Typing while holding the arm failed, so
-  `rest_offset_readings.py` now reads nudges and pulls from the motion and
-  tells a hand from the external joint torques; sheet 24's nudges settle it.
+- **Live, the arm leaves a fresh command within 0.25 s and rests anywhere in a
+  wide friction band (2026-12-18, owner, robot PC, RUN_SHEETS sheet 24, two
+  runs).** After `env.reset()` at `open_pose`: x −4.2 mm at 0.25 s and −4.52
+  at 3 s in both runs, the command still. That is the recorded 5.7 mm, live,
+  and a force. Hands-off rests in x lie between −17.7 mm (back from a +x push,
+  in both runs) and −4.5 (sliding off a fresh command), whatever came before:
+  a steady part of about −11 mm and a friction band of at least ±6.6 mm, about
+  4.4 N and 2.6 N at 400 N/m (2.8 N and 1.6 N at 250). So the recorded 5.7 mm
+  is the band's near edge, and with no contact the measured pose sits
+  4.5–17.7 mm from the command, depending on the last motion. y: steady about
+  0, band at least ±2 mm; z: steady roughly +3 mm (the arm below its
+  command), band at least ±2.9 mm. A push along one axis moves the other
+  axes' rests too (the friction is in the joints). The external joint torques
+  at rest move with where the arm rests (up to 1.1 Nm, mostly joint 2), a hand
+  holding it still 3.0–14.2 Nm. The stiffness is not measured yet (no scale
+  pulls). Either way the arm's own error at rest is several N, against the
+  0.4 N the simulation needs. The simulated FR3 leaves joint friction out
+  because the robot is taken to compensate its own (`fr3_arm.py`; left in,
+  Menagerie's holds the TCP up to ~25 mm behind at 400 N/m): the real arm
+  compensates only part of it, and the bring-up's Cartesian impedance
+  controller adds none (`use_friction: false`, crisp_controllers_demos
+  `config/fr3/controllers.yaml`).
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
   The electrical-box recordings include presses made with the gripper closed.
   So the readings taken with the gripper closed (sheet 12: 89–100 % of contact
