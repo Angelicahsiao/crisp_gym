@@ -1681,14 +1681,19 @@ python crisp_gym/scripts/rest_offset.py /path/to/dataset --json rest_offset.json
 **The same on the robot.** `rest_offset_live.py` homes the arm, sets the
 command where the arm is and switches on the impedance controller, as each
 recorded episode starts, then only reads. It shows whether the arm moves off
-that command in the first seconds, and takes a reading for each line typed:
-`+x` / `-x` after a nudge (the midpoint of the two is the steady part, half
-the distance the friction band), `+x 10` while pulling with a scale at 10 N (a
-line through force against displacement gives the stiffness; pulled both ways,
-the steady force and the friction in N). RUN_SHEETS sheet 24 is the protocol.
+that command in the first seconds. After that nothing is typed while the arm
+is held (`rest_offset_readings.py` beside it): a nudge is read once the arm
+rests again and named from the motion, `+x` / `-x` (the midpoint of the two is
+the steady part, half the distance the friction band), and with the external
+joint torques a hand still on the arm makes it wait. For pulls with a scale the
+forces are typed first (`5 10 15`), each read as it is held (a line through
+force against displacement gives the stiffness; pulled both ways, the steady
+force and the friction in N). `--log` keeps everything printed, Ctrl-C
+included; `--follower-config` is the env config you record with. RUN_SHEETS
+sheet 24 is the protocol.
 
 ```bash
-python -u crisp_gym/scripts/rest_offset_live.py --json rest_offset_live.json | tee rest_offset_live.txt
+python -u crisp_gym/scripts/rest_offset_live.py --log outputs/rest_offset_live.txt --json outputs/rest_offset_live.json
 ```
 
 ### Measured-pose action vs command action: running the comparison

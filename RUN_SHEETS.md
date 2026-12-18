@@ -15,6 +15,14 @@ runs the simulation: the repository at `~/workspace/crisp_gym`, Python
 which. One command per block. If `git pull` refuses because of local changes,
 paste what it says and stop there.
 
+The robot PC (owner, 2026-12-18): the repository at `/workspace/crisp_gym`,
+crisp_py at `/workspace/crisp_py`, run in the pixi environment
+`crisp_gym:humble-lerobot`, outputs in `/workspace/crisp_gym/outputs`. It
+records with the env config `dric_oakcam_franka_umi`. That config, the RSG
+gripper config it loads and `should_be_active_controllers` exist only there,
+on no GitHub branch, so robot sheets fetch the files they need instead of
+pulling (sheet 24).
+
 ---
 
 ## Sheet 1 · The test suite on the GPU PC (ROADMAP F10)
@@ -2133,16 +2141,17 @@ the arm within about 0.4 N of its command at rest (Notion, back-off results
 log). This sheet measures on the robot what the recordings cannot show:
 
 - whether the arm moves off a fresh command right after the controller takes
-  over;
+  over (the first run, below: it does, within a quarter of a second);
 - how much friction comes on top of the steady force (nudges);
 - the stiffness the arm delivers, and the steady force and the friction in
   newtons (scale pulls: the first open measurement of ROADMAP F11);
 - whether the cables cause the force.
 
 **The machine.** The robot PC, in the shell you record in (the pixi
-environment, inside the container), with the robot running as for recording.
-The cameras are not needed. Change the path if the repository is elsewhere on
-that machine.
+environment `crisp_gym:humble-lerobot`), with the robot running as for
+recording. The cameras are not needed. The repository there has changes of its
+own that are on no GitHub branch, so step 1 fetches this sheet's two files and
+leaves everything else as it is.
 
 **What moves.** Step 2 homes the arm to `open_pose`, the pose the recorder
 starts every episode from: clear the workspace and keep the stop button in
@@ -2157,85 +2166,154 @@ stops (a reflex), let go and note what happened.
 
 **You need.** A luggage or spring scale that reads to 15 N (1.5 kg) or more,
 and a loop of string around the gripper body, not over the fingertip skins.
-For step 8, weights of 0.5, 1 and 1.5 kg if you have them.
+For step 6, three weights of 0.5 kg if you have them.
 
-1. Get the newest code.
+**Nothing is typed while you hold the arm (since the first run).** The script
+reads the arm by itself:
+- **Nudges.** Once the arm has moved at least 3 mm and then stayed still for
+  1.5 s with no hand on it, it is read there and named from the motion:
+  `reading 4 "+x" (nudge, from the motion)`. A push not mainly along one axis
+  comes out as `"+x?"` (unclear) and stays out of the summary.
+- **A hand on the arm** is a change of over 1 Nm in the robot's external joint
+  torques from their level in the first seconds; while there is one, nothing
+  is read. Each live line ends with that change (about 0 with hands off). The
+  scale, a weight or a cable pulling on the arm counts as a hand too.
+- **Pulls.** Type the forces first, with the arm at rest: `5 10 15`. Each time
+  the scale then holds the arm still for 1.5 s, further out than the time
+  before, the next force is read. The direction comes from the motion.
+- **Notes** (`cables held`) are read 3 s after Enter, so there is time to get
+  in place. Enter alone reads at once.
+- A live line comes every second while the arm moves, every 10 s while it is
+  still. Everything printed also goes into `outputs/rest_offset_live.txt`, as
+  it goes; Ctrl-C keeps it all.
+
+1. Get this sheet's two files; nothing else changes.
 
 ```bash
-cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py
 ```
+
+**Works:** no output; `git status` lists the two files as changed, as
+expected.
 
 2. Start. It homes the arm, sets the command where the arm is and switches on
 the impedance controller, as every recorded episode starts. Then it watches
-3 s and waits for your readings. Everything it prints also goes into a file
-for pasting back. Add `--follower-config <name>` if you record with an env
-config other than `dric_franka_oakw_umi`.
+3 s and waits.
 
 ```bash
-cd /workspace/team/anglica && python -u crisp_gym/crisp_gym/scripts/rest_offset_live.py --json /workspace/team/anglica/outputs/rest_offset_live.json | tee /workspace/team/anglica/outputs/rest_offset_live.txt
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --log outputs/rest_offset_live.txt --json outputs/rest_offset_live.json
 ```
 
 **Works:** `homing to open_pose`, then `watching 3 s: do not touch the arm`
-(do not), a table of command − measured from 0.00 to 3.00 s, a line `the TCP
-moved ... the command moved 0.00 mm`, then `ready: ...` and a `live` line every
-second.
+(do not), the table of command − measured from 0.00 to 3.00 s, `the TCP moved
+... the command moved 0.00 mm`, `external joint torques then, hands off, Nm:`
+with seven numbers, then `ready: ...`, ending `a hand on the arm shows as an
+external torque change over 1 Nm`. If it says `no external torque sensor`
+instead, the env config lacks the `ext_torque` sensor: carry on, but take your
+hand off at once after each nudge (a hand holding the arm still reads as a
+rest), and paste that line back.
 
-From here on, a reading is: type the label, then press Enter. It is the median
-over the last second, so press Enter only once the arm is still (the live
-line's drift under 1 mm/s). The x readings (steps 3–6) matter most; stop after
-step 6 if time is short, but do step 9.
-
-3. Which way is +x? Push the gripper slowly by hand the way you think is
-   forward and watch the live line: the x column goes more negative as the arm
-   moves along +x. Let go.
-4. Plain readings: press Enter alone three times, a few seconds apart, without
-   touching the arm.
-5. Nudges along x. Push the gripper about 1 cm along +x, let go gently, wait
-   two seconds, type `+x`, Enter. Three times. Then the same along −x, typing
-   `-x`. Three times.
-6. Scale pulls along x. Hook the scale on the loop. Type `+x 5` first, then
-   pull slowly along +x until the scale reads 5 N, hold it steady, and press
-   Enter. Without easing off, go on to 10 N (`+x 10`) and 15 N (`+x 15`). Never
-   ease off between readings: friction then pushes the other way. If the scale
-   reads a little off, type what it reads (`+x 10.5`). Let go slowly. Then the
-   same along −x: `-x 5`, `-x 10`, `-x 15`.
-7. The same along y: nudges `+y`, `-y` (three each), then pulls `+y 5`,
-   `+y 10`, `+y 15`, `-y 5`, `-y 10`, `-y 15`.
-8. Along z: nudges `+z` (lift about 1 cm, let go) and `-z` (press down about
-   1 cm, let go), three each. Then, if you have the weights, hang them from the
-   loop for a pull straight down: 0.5, 1 and 1.5 kg are `-z 4.9`, `-z 9.8`,
-   `-z 14.7`.
-9. The cables. Hold the gripper and camera cables away from the arm so they
-   pull on nothing, wait two seconds, type `cables held`, Enter. Let them hang
-   as usual, wait, type `cables normal`, Enter. Twice each.
-10. Type `q` and Enter (not Ctrl-C, which would also stop the copy into the
-    file). The summary follows, and `wrote .../rest_offset_live.json`.
-11. Everything but the live lines, for pasting back:
+3. **Nudges along x**, the part that matters most. Push the gripper about
+   3 cm along +x (the x column of the live line goes more negative), let it
+   come back slowly under your hand until it stops pulling, and take your hand
+   off. Wait for `reading N "+x" (nudge, from the motion)` before the next.
+   Three along +x, then three along −x. A `"+x?"`: push straighter and repeat.
+4. **Scale pulls along x**, straight after the −x nudges, which leave the arm
+   on the far side of its friction for a pull along +x. Hook the scale on the
+   loop and hold it with the string just slack. Type `5 10 15` and Enter. Pull
+   slowly along +x until the scale reads 5 N and hold it there until
+   `reading N "+x 5" (pull 5 N, from the motion)` appears. Without easing off,
+   go on to 10 N, hold until it is read, then 15 N. Never ease off between
+   forces: friction then pushes the other way. After `all forces read: let go
+   slowly`, let the arm come back slowly under the scale. Then along −x: type
+   `5 10 15` again and pull along −x. If the scale showed another force when a
+   reading came, write it down.
+5. **y**, the same way: three nudges along +y, three along −y, then pulls
+   along +y (`5 10 15`), then along −y (`5 10 15`).
+6. **z**: press the gripper down about 3 cm and let it come back, three times
+   (`"-z"`); lift it about 3 cm and let it come back, three times (`"+z"`).
+   Then, if you have the weights, type `4.9 9.8 14.7` and hang 0.5 kg from the
+   loop; once it is read, add the second 0.5 kg, then the third. Never take one
+   off in between. Take them off together, slowly.
+7. **The cables.** Type `cables held` and Enter, and within 3 s hold the
+   gripper and camera cables away from the arm so they pull on nothing; keep
+   holding until its reading appears. Type `cables normal` and Enter, and let
+   them hang as usual. Twice each. A nudge read just after a cables line means
+   the cables moved the arm: that answers the question too, so say so.
+8. Type `q` and Enter (Ctrl-C works too). The summary follows, then
+   `wrote outputs/rest_offset_live.json`.
+9. Everything but the live lines, for pasting back:
 
 ```bash
-grep -v "^   live" /workspace/team/anglica/outputs/rest_offset_live.txt
+grep -v "^   live" /workspace/crisp_gym/outputs/rest_offset_live.txt
 ```
 
+**If** no reading comes once the arm is still after a nudge, look at the live
+line's torque change. Over 1 Nm with hands off: the scale, the string or a
+cable pulls on the arm; free it. Nothing touching it: the hands-off level has
+drifted; end with `q` and start again at step 2 (the log keeps both runs).
+**If** a pull held still is not read and the live line shows a torque change
+under 1 Nm while you pull: end with `q` and start again with `--hand-nm 0.5`
+added to step 2.
+
 How to read it:
-- **The first seconds.** Row 0.00 near 0 on every axis, and x falling to about
-  −5.7 mm within a second or two while the command moves 0.00 mm: the arm
-  moves off a command set at its own pose. That is the recorded offset, live,
-  and it is a force. Already near −5.7 mm at 0.00 s: the arm moved during the
-  controller switch; still a force. Near 0 throughout, and in the plain
-  readings of step 4 too: no steady force today. The recorded offset then came
-  from something that differs from the recordings (cable routing, a load).
-- **`nudged both ways`.** `steady` is where the steady force holds the arm (the
-  recordings: x about −5.7 mm), `band` the friction in mm. A band under about
-  1 mm means the offset is nearly all steady force. `OVERSHOT`: let go more
-  gently and repeat that axis.
+- **The first seconds.** As in the first run: x falls to about −4.5 mm within
+  0.25 s while the command moves 0.00 mm. The external torques then are the
+  hands-off level a hand is told from; every reading keeps them, with the
+  joint angles, so the forces can later be estimated from the arm's own
+  torque sensing.
+- **`nudged both ways`.** `steady` is where the steady force alone would hold
+  the arm, `band` the friction in mm. The first run points to a steady part
+  near −10 mm and a band near 5 mm along x (or −3 and 12; see below): this
+  decides. `OVERSHOT`: let the arm come back more slowly and repeat that axis.
 - **`pulled with the scale`.** The stiffness each way, against the 400 N/m set
-  and the 147–282 N/m the audit fitted from contact (along the TCP's own axes).
-  `x both ways` gives the steady force along +x and the friction in N. The line
-  after it turns the nudges' steady part into N at that stiffness; the two
-  should agree to within about the friction.
+  and the 147–282 N/m the audit fitted from contact (along the TCP's own
+  axes). `x both ways` gives the steady force along +x and the friction in N.
+  The line after it turns the nudges' steady part into N at that stiffness;
+  the two should agree to within about the friction.
 - **The cables.** The x of the `cables held` readings against `cables
   normal`: a difference over about 1 mm means the cables push the arm.
 
-**Paste back:** what step 11 prints.
+**Paste back:** what step 9 prints.
 
-**Result:** not run yet.
+**Result, first run (2026-12-18, owner, robot PC, `dric_oakcam_franka_umi`,
+the first version, which took typed labels).** Command − measured after the
+controller took over, base frame, mm:
+
+| after | x | y | z |
+|---|---|---|---|
+| 0.00 s | 0.00 | 0.00 | 0.00 |
+| 0.25 s | −4.43 | −0.31 | −0.88 |
+| 1.00 s | −4.50 | −0.32 | −0.79 |
+| 3.00 s | −4.52 | −0.32 | −0.75 |
+
+- The arm leaves a command set at its own pose within a quarter of a second,
+  along +x, while the command moves 0.00 mm: the recorded offset, live
+  (5.7 mm in the recordings, 4.5 mm here, 1.8 N at 400 N/m), and a force, as
+  sheet 23 Part C concluded. It then crept to −4.56 over half a minute.
+- Typing while holding the arm did not work, so the pushes went unlabelled;
+  the live lines show them. After pushes of about 3 cm along +x the arm came
+  back only to x −17.5 and −14.5 (the second still for 16 s). After pushes
+  along −x the lines show +8 and +10 while still drifting 0.4–1.1 mm/s, and
+  then the arm moved by itself to about −5.5, still settling at 2.6 mm/s:
+  most likely a hand held it at +8 and +10, and −5.5 is where it came to rest.
+  After lifting and pressing along z, x went from −14.5 to −6.6. y and z have
+  friction too: z rested 5.5 mm below its command after the x pushes and at
+  −0.2 after the z ones; y at +3.3 after the y pushes.
+- Two readings of x. If −5.5 is the rest after −x: the steady part is about
+  −10 mm and the band about ±5 mm, about 4 N of steady force and 2 N of
+  friction at 400 N/m (2.5 N and 1.3 N at 250 N/m). That fits the first
+  seconds: a steady force larger than friction takes the arm off a fresh
+  command to the near edge of the band, −(F_st − F_f)/K ≈ −5.5 mm, and −4.5
+  was seen. The recorded 5.7 mm would then be that edge, with friction holding
+  the rest of the force. If +8 and +10 were rests: a steady part of about
+  −3 mm and a band of ±12 mm; but then friction (5 N at 400 N/m) beats the
+  steady force (1.4 N) and the arm could not have left a fresh command, which
+  it did. So the first reading is the likelier one. The nudges of this sheet,
+  read with the hand known from the torques, settle it.
+- Ctrl-C under `| tee` closed the pipe, the script's last prints failed, and
+  the summary and the JSON were lost. The script now keeps its own log and
+  writes the JSON after Ctrl-C too, and reads nudges and pulls from the
+  motion.
+
+**Result, nudges and pulls read from the motion:** not run yet.
