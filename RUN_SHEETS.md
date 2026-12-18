@@ -2085,4 +2085,37 @@ How to read it:
 
 **Paste back:** the whole output of step 7, with step 3's.
 
-**Result:** not run yet.
+**Result, Part C (2026-12-18, owner, original GPU PC).** `franka_electricbox`,
+100 episodes / 50,125 frames at 15 Hz, contact from the joint torques and the
+skins. Run at the defaults, then with `--still-mm-s 10`, then with
+`--still-mm-s 10 --still-deg-s 10`. Command − measured, base frame, mm:
+
+| block | frames / episodes | x median (p10 / p90) | y | z | episodes with x above 0 |
+|---|---|---|---|---|---|
+| episode start, defaults | 5,504 (11.0 %) / 82 | −5.70 (−8.52 / −3.57) | −0.46 | −0.16 | 0 % |
+| after the command moved, 10 mm/s and 10 deg/s | 66 / 7 | −10.69 (−12.31 / −6.15) | −12.93 | −1.93 | 0 % |
+
+- The first block, the planned measurement, is too thin to read: 27 frames in
+  2 episodes at the defaults, 60 in 6 at 10 mm/s, 66 in 7 with both limits
+  doubled. Once working, the operator seldom pauses for half a second out of
+  contact. These rests point along −x and −y, where the command leads in
+  contact (HANDOFF §7, the first audit's step I): most likely light touches
+  below the 2 Nm torque threshold that the skins also missed.
+- The second block is the reading, unchanged with the looser limits (5,643
+  frames, 84 episodes, x −5.70). At home, before the command moves, the arm
+  sits 5.7 mm in +x beyond its command in every episode, with the y and z
+  medians within 0.5 mm. That is 2.3 N at 400 N/m, 0.8–1.6 N at the
+  147–282 N/m the audit measured: 2–6 times the 0.4 N the simulation needs.
+  Not 0.00, so not the teleop; z ≈ 0, so not the payload. It is step I's
+  −7 mm in x without the lag.
+- Steady force or friction: this repository's recorder starts every episode
+  with `env.reset()`, which re-seeds the target from the measured pose, then
+  switches to the Cartesian impedance controller (crisp_py
+  `Robot.reset_targets`). Friction can stop an arm short of its target, but it
+  cannot move the arm 5.7 mm off a target set at the arm's own pose. If
+  `franka_electricbox` was recorded this way (not confirmed), a steady force
+  pushes the arm along +x at home. Its source, and whether it acts away from
+  home, are open. The robot settles both: the nudge test and the push test of
+  ROADMAP F11.
+
+Parts A and B: not run yet.

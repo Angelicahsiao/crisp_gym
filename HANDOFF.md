@@ -1207,6 +1207,24 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
+  owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
+  `franka_electricbox`, frames still for 0.5 s out of contact before the
+  command first moves (5,504 frames, 82 episodes): command − measured x
+  −5.70 mm (p10 / p90 −8.52 / −3.57), y −0.46, z −0.16. Every episode's median
+  is below 0 in x, and looser limits give the same. That is 2.3 N at 400 N/m
+  and 0.8–1.6 N at 147–282 N/m, against the 0.4 N the simulation needs
+  (Notion, back-off results log, rounds 29–32). It is the x constant of the
+  first audit's step I without the lag; z ≈ 0 again rules out payload sag.
+  This repository's recorder re-seeds the target from the measured pose before
+  it switches to the impedance controller at every episode start
+  (`ManipulatorBaseEnv.reset`). Friction cannot move an arm off a target
+  set at its own pose, so if this dataset was recorded that way (not
+  confirmed), a steady force pushes the arm along +x at home. Its source, and
+  whether it acts away from home, are open (ROADMAP F11). Rests after the
+  command moves are too few to read (66 frames, 7 episodes at 10 mm/s and
+  10 deg/s). They point along −x and −y, like the contact gap: probably
+  touches under the 2 Nm threshold.
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
   The electrical-box recordings include presses made with the gripper closed.
   So the readings taken with the gripper closed (sheet 12: 89–100 % of contact
