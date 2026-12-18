@@ -2108,14 +2108,15 @@ skins. Run at the defaults, then with `--still-mm-s 10`, then with
   147–282 N/m the audit measured: 2–6 times the 0.4 N the simulation needs.
   Not 0.00, so not the teleop; z ≈ 0, so not the payload. It is step I's
   −7 mm in x without the lag.
-- Steady force or friction: this repository's recorder starts every episode
-  with `env.reset()`, which re-seeds the target from the measured pose, then
+- Steady force or friction: the owner records with crisp_gym's streamed
+  teleop (confirmed 2026-12-18). Its recorder starts every episode with
+  `env.reset()`, which re-seeds the target from the measured pose, then
   switches to the Cartesian impedance controller (crisp_py
-  `Robot.reset_targets`). Friction can stop an arm short of its target, but it
-  cannot move the arm 5.7 mm off a target set at the arm's own pose. If
-  `franka_electricbox` was recorded this way (not confirmed), a steady force
-  pushes the arm along +x at home. Its source, and whether it acts away from
-  home, are open. The robot settles both: the nudge test and the push test of
-  ROADMAP F11.
+  `Robot.reset_targets`). After that, each step only adds the device's motion
+  to the target. Friction can stop an arm short of its target, but it cannot
+  move the arm 5.7 mm off a target set at the arm's own pose. So a steady
+  force pushes the arm along +x at home. Its source, whether it acts away from
+  home, and how much friction comes on top are open. The robot settles them:
+  the nudge test and the push test of ROADMAP F11.
 
 Parts A and B: not run yet.

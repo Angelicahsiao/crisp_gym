@@ -1216,11 +1216,12 @@ established so far — verify before contradicting them:
   and 0.8–1.6 N at 147–282 N/m, against the 0.4 N the simulation needs
   (Notion, back-off results log, rounds 29–32). It is the x constant of the
   first audit's step I without the lag; z ≈ 0 again rules out payload sag.
-  This repository's recorder re-seeds the target from the measured pose before
-  it switches to the impedance controller at every episode start
-  (`ManipulatorBaseEnv.reset`). Friction cannot move an arm off a target
-  set at its own pose, so if this dataset was recorded that way (not
-  confirmed), a steady force pushes the arm along +x at home. Its source, and
+  The owner records with crisp_gym's streamed teleop (confirmed 2026-12-18).
+  Its recorder re-seeds the target from the measured pose before it switches
+  to the impedance controller at every episode start
+  (`ManipulatorBaseEnv.reset`), and afterwards only adds the device's motion
+  to the target. Friction cannot move an arm off a target set at its own pose,
+  so a steady force pushes the arm along +x at home. Its source, and
   whether it acts away from home, are open (ROADMAP F11). Rests after the
   command moves are too few to read (66 frames, 7 episodes at 10 mm/s and
   10 deg/s). They point along −x and −y, like the contact gap: probably
