@@ -1946,6 +1946,10 @@ better (R² 0.60). The question is whether the skins add to the motion.
 2026-12-18; sheet 17's note that it is gone is wrong): the paths of sheets
 12–15. The simulation runs on the new GPU PC.
 
+**Parts.** A scores the label (read-only, minutes); B writes the copies, only
+if A passes; C reads how far the arm sits from its command at rest (read-only,
+seconds), whatever A shows.
+
 1. Get the newest code.
 
 ```bash
@@ -2033,5 +2037,52 @@ pair's recipe, the same settings and seed, one on
 `franka_electricbox_truecmd` and one on `franka_electricbox_relabelled_cmd`,
 and roll them out alternately from the same start poses: sheet 8 on the real
 robot.
+
+### Part C · The arm at rest against its command (read-only, seconds; whatever Part A shows)
+
+**Why (added 2026-12-18).** The newest simulation rounds (Notion, back-off
+results log, rounds 29–32) found the arm itself the weak point. A steady 2 N
+between the push the arm is told and the push it makes, 5 mm at 400 N/m, broke
+the press under the measured-pose planner with or without the corrector: 2 N
+less and the fingers never reached the button, 2 N more and the press stayed
+over the force limit too long. The arm has to hold its command in free space to
+within about 0.4 N, 1 mm at 400 N/m. The November audit (HANDOFF §7, step I)
+found constant parts of about −7 mm (x) and +3 mm (z) in free motion, but over
+every free frame, so the lag is in them. This step keeps only the frames where
+the TCP and the command have both been still for 0.5 s, out of contact: there
+command − measured is what the controller leaves at rest. Untested reasoning:
+a planner trained on this arm's own commands (true or relabelled) has that
+offset in its labels; a corrector added to a measured-pose planner does not.
+
+7. The offset at rest.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/rest_offset.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/rest_offset.json
+```
+
+**Works:** a line with the frames, episodes and 15 Hz; the definition of rest,
+ending `out of contact (from joint torques and skins)`; then two blocks, `at
+rest after the command first moved` and `at rest before the command first moved
+(episode start)`, each a table of x, y, z and |offset| (median mm, p10 / p90 mm,
+N at 400 N/m) and a line `each episode's median`.
+
+How to read it:
+- The first block is the measurement. Every axis's median within about ±1 mm
+  (0.4 N at 400 N/m) means the arm holds its command at rest as the simulation
+  needs. If the arm really delivers 150–280 N/m, 0.4 N is 1.4–2.7 mm; read 1 mm
+  as the strict bar until the push test of ROADMAP F11 settles the stiffness.
+- Several mm on an axis, with the episodes' share above 0 near 0 % or 100 %, is
+  a constant error: the gravity or payload model, or a frame offset. It has to
+  be fixed on the robot before a corrector added to a measured-pose planner can
+  work there.
+- p10 and p90 on both sides of zero, shares near 50 %: friction, the arm stops
+  wherever static friction holds it.
+- The second block at 0.00 on every axis while the first is not: the teleop
+  holds the command at the measured pose until it starts, and that block says
+  nothing about the arm.
+- Fewer than a few hundred frames in the first block: run again with
+  `--still-mm-s 10` (a held command may jitter faster than 5 mm/s).
+
+**Paste back:** the whole output of step 7, with step 3's.
 
 **Result:** not run yet.
