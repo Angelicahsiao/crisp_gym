@@ -189,6 +189,25 @@ reported apart (RUN_SHEETS sheet 23, Part C).
 python rest_offset.py datasets/franka_electricbox/lerobot --json rest_offset.json
 ```
 
+### `rest_offset_live.py` — the same on the robot: hold the command, nudge and pull (robot PC)
+
+Homes the arm to the env config's `open_pose` and calls `env.reset()`, which
+sets the command at the arm's measured pose and switches on the Cartesian
+impedance controller, as every recorded episode starts. After that it only
+reads. It prints command − measured (base frame, mm, `rest_offset.py`'s sign)
+over the first seconds after the switch, then a live line every second, and a
+reading for each line typed: `+x` after a nudge along +x, `+x 10` while
+pulling along +x with a scale at 10 N, anything else a note. At the end
+(`q`): per axis nudged both ways, the steady part (the midpoint) and the
+friction band (half the distance); per pull direction, the stiffness; per axis
+pulled both ways, the steady force and the friction in N. It moves the arm
+only to home it. Needs ROS and crisp_py; `--help` works without them
+(RUN_SHEETS sheet 24).
+
+```bash
+python -u rest_offset_live.py --json rest_offset_live.json | tee rest_offset_live.txt
+```
+
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
 
 The robot recording first, then the handheld one. Six parts on each skin's

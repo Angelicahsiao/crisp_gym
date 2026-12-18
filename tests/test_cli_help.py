@@ -42,6 +42,8 @@ ROS_FREE = [
     SCRIPTS / "score_tactile_force.py",
     SCRIPTS / "compare_tactile.py",
     SCRIPTS / "rest_offset.py",
+    # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
+    SCRIPTS / "rest_offset_live.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),

@@ -1678,6 +1678,19 @@ frame offset). Rests before the command first moves are reported apart.
 python crisp_gym/scripts/rest_offset.py /path/to/dataset --json rest_offset.json
 ```
 
+**The same on the robot.** `rest_offset_live.py` homes the arm, sets the
+command where the arm is and switches on the impedance controller, as each
+recorded episode starts, then only reads. It shows whether the arm moves off
+that command in the first seconds, and takes a reading for each line typed:
+`+x` / `-x` after a nudge (the midpoint of the two is the steady part, half
+the distance the friction band), `+x 10` while pulling with a scale at 10 N (a
+line through force against displacement gives the stiffness; pulled both ways,
+the steady force and the friction in N). RUN_SHEETS sheet 24 is the protocol.
+
+```bash
+python -u crisp_gym/scripts/rest_offset_live.py --json rest_offset_live.json | tee rest_offset_live.txt
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:
