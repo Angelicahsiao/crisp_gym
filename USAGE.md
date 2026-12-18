@@ -1665,6 +1665,19 @@ Things to know when reading it:
   at the recorded TCP position, so no tool model is needed. It is skipped, with
   a note, if the recorded TCP is not rigid w.r.t. the computed flange.
 
+**The offset at rest (step I without the lag).** Step I's offsets are taken
+over every free frame, so the tracking lag is in them. `rest_offset.py` keeps
+only the frames where the TCP and the command have both been still (under
+5 mm/s and 5 deg/s for 0.5 s) out of contact (the joint-torque flag above, and
+the skins where recorded), and reports command − measured per base axis there,
+in mm and in N at `--stiffness`, with each episode's median: what the
+controller leaves when nothing moves (gravity or payload model, friction, a
+frame offset). Rests before the command first moves are reported apart.
+
+```bash
+python crisp_gym/scripts/rest_offset.py /path/to/dataset --json rest_offset.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:

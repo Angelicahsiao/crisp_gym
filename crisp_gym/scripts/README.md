@@ -174,6 +174,21 @@ python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shap
     --target command --stiffness 400
 ```
 
+### `rest_offset.py` — where the arm sits against its command at rest (robot data, read-only)
+
+Command minus measured position in the robot base frame, on the frames where
+the TCP and the command have both been still (under `--still-mm-s` 5 and
+`--still-deg-s` 5, for `--settle-s` 0.5 s) out of contact (the joint torques'
+flag and the skins, where recorded): what the controller leaves when nothing
+moves, without the lag that the audit's step I mixes in. Per axis the median,
+p10 / p90 and newtons at `--stiffness`, and each episode's median (a constant
+error has one sign in every episode). Rests before the command first moves are
+reported apart (RUN_SHEETS sheet 23, Part C).
+
+```bash
+python rest_offset.py datasets/franka_electricbox/lerobot --json rest_offset.json
+```
+
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
 
 The robot recording first, then the handheld one. Six parts on each skin's
