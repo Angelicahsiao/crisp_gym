@@ -5,9 +5,15 @@ the robot PC. Each sheet says what the output should show and what to paste
 back. `ROADMAP.md` §1.2 explains the idea; results are written into the
 "Result" line of each sheet once they are known.
 
-Paths are the owner's: the repository at `/workspace/team/anglica/crisp_gym`,
-datasets under `/workspace/datasets`. One command per block. If `git pull`
-refuses because of local changes, paste what it says and stop there.
+Paths are the owner's, on two GPU PCs (owner, 2026-12-18). The original one
+keeps the real-world datasets and runs the sheets on them: the repository at
+`/workspace/team/anglica/crisp_gym`, datasets under `/workspace/datasets`,
+outputs in `/workspace/team/anglica/outputs`. The new one (from 2026-12-12)
+runs the simulation: the repository at `~/workspace/crisp_gym`, Python
+`~/.venvs/lerobot/bin/python`, datasets under `~/workspace/datasets` (sheet
+17). Sheets up to 16 are for the original one; from sheet 17 on, each says
+which. One command per block. If `git pull` refuses because of local changes,
+paste what it says and stop there.
 
 ---
 
@@ -1916,9 +1922,9 @@ itself in torque mode; left in, the hand stayed on the cap and never slid.
 
 ## Sheet 23 · The command label on the real Franka data, offline (ROADMAP F8, step 2)
 
-Sheets 18–22 are the tactile corrector's, written on the GPU PC and not yet on
-GitHub (Notion, "Tactile correction under a planner"). This sheet is 23 so the
-numbers do not clash when that work is pushed.
+Sheets 18–22 are the tactile corrector's, written on the new GPU PC and not
+yet on GitHub (Notion, "Tactile correction under a planner"). This sheet is 23
+so the numbers do not clash when that work is pushed.
 
 **Why.** In simulation a command label predicted from the skins and the motion
 trained a planner that pressed like the true command (sheet 8: 72 % against
@@ -1936,75 +1942,31 @@ motion window (2 frames back, 4 ahead) can predict. The summed reading tracks
 the gap weakly (+0.19); the pattern over the taxels tracks the arm's force
 better (R² 0.60). The question is whether the skins add to the motion.
 
-**The machine.** The new GPU PC (sheet 17): the repository in
-`~/workspace/crisp_gym`, Python `~/.venvs/lerobot/bin/python`, datasets in
-`~/workspace/datasets`.
+**The machine.** The original GPU PC, which keeps the real-world data (owner,
+2026-12-18; sheet 17's note that it is gone is wrong): the paths of sheets
+12–15. The simulation runs on the new GPU PC.
 
-1. Is this PC's own work on GitHub yet?
+1. Get the newest code.
 
 ```bash
-cd ~/workspace/crisp_gym && git status --short && git log --oneline @{u}..HEAD
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
 ```
 
-**Works:** nothing printed: go to step 2. If it lists files or commits, that is
-the corrector work (sheets 18–22) that is only on this PC. Commit it first;
-step 2 then merges it with this sheet's code. If `git pull` stops on a
-conflict in `RUN_SHEETS.md`, keep both sides (sheets 18–22, then this one).
-Push afterwards, so the corrector code is on GitHub.
-
-2. Get the newest code.
+2. Room for Part B, which writes three copies of the dataset, videos included
+(Part A writes only its report).
 
 ```bash
-cd ~/workspace/crisp_gym && git pull && git log --oneline -1
-```
-
-3. Copy the dataset to this PC (owner, 2026-12-18: it is not here yet; the
-old PC's `/workspace/datasets` is gone). Copy the version of sheets 12–15
-(100 episodes, 50,125 frames, with the skins), not the one of 2026-11-16 (293
-episodes, no skins). On the GPU PC, with the name of the machine that has it
-and its path in place of `SOURCE:/path/to`:
-
-```bash
-mkdir -p ~/workspace/datasets/franka_electricbox/lerobot && rsync -a --info=progress2 --exclude='*.bak' SOURCE:/path/to/franka_electricbox/lerobot/ ~/workspace/datasets/franka_electricbox/lerobot/
-```
-
-The trailing slashes matter: they copy the folder's contents (`meta/`, `data/`,
-`videos/`) into the new folder. From a USB drive, the same command with the
-drive's path and no `SOURCE:`. If the datasets are tracked by DVC (USAGE §6.5),
-`dvc pull` in that repository instead.
-
-4. Check the copy: every column declared, every episode's video there.
-
-```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/check_schema_drift.py datasets/franka_electricbox/lerobot --videos
-```
-
-**Works:** `OK - parquet columns and info.json features agree.` and video lines
-without `**`.
-
-5. Check it is the right version, with the columns this sheet reads.
-
-```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python -c "import json; i = json.load(open('datasets/franka_electricbox/lerobot/meta/info.json')); print(i['total_episodes'], i['total_frames'], [k for k in ('extra.tactile.left', 'extra.tactile.right', 'extra.target_cartesian', 'extra.joints', 'extra.ext_torque') if k not in i['features']])"
-```
-
-**Works:** `100 50125 []`. Other counts, or column names in the list: it is
-another version; stop and paste.
-
-6. Room for Part B, which writes three copies of the dataset, videos included.
-
-```bash
-du -sh ~/workspace/datasets/franka_electricbox/lerobot && df -h ~/workspace
+du -sh /workspace/datasets/franka_electricbox/lerobot && df -h /workspace/datasets
 ```
 
 **Works:** the free space is more than three times the dataset's size.
 
 ### Part A · Held-out scores (read-only, a few minutes)
 
-7. The command fit, per kind of frame.
+3. The command fit, per kind of frame.
 
 ```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/score_tactile_force.py datasets/franka_electricbox/lerobot --target command --stiffness 400 --tactile-shape 8 9 --json output/command_fit_scores.json
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/score_tactile_force.py /workspace/datasets/franka_electricbox/lerobot --target command --stiffness 400 --tactile-shape 8 9 --json /workspace/team/anglica/outputs/command_fit_scores.json
 ```
 
 400 N/m is the bring-up stiffness the electrical-box data was recorded at; use
@@ -2030,15 +1992,15 @@ How to read it:
 - `arm only`: contacts the skins never see, so only the motion can help.
   `neither`: free motion, the lag.
 
-**Paste back:** the output of steps 4–5 and the whole output of step 7.
+**Paste back:** the whole output of step 3.
 
 ### Part B · The labelled copy and the two training copies (only if Part A passes)
 
-8. The predicted command, written into a copy (several minutes: both models are
+4. The predicted command, written into a copy (several minutes: both models are
 cross-fitted on the CPU).
 
 ```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/relabel_command.py --input datasets/franka_electricbox/lerobot --output datasets/franka_electricbox_relabelled/lerobot --stiffness 400 --model best --tactile-shape 8 9 --log-readings
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --input /workspace/datasets/franka_electricbox/lerobot --output /workspace/datasets/franka_electricbox_relabelled/lerobot --stiffness 400 --model best --tactile-shape 8 9 --log-readings
 ```
 
 **Works:** a table of held-out episodes (no correction, linear, encoder; contact
@@ -2048,23 +2010,23 @@ unchanged. Each episode's label comes from the model fitted on the other half,
 so the table scores the written label itself. `best` writes the one with the
 lower contact error; from sheet 14 (sums 0.10, grids 0.60) expect the encoder.
 
-9. The training copy on the predicted command.
+5. The training copy on the predicted command.
 
 ```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/franka_electricbox_relabelled/lerobot --output datasets/franka_electricbox_relabelled_cmd/lerobot --source extra.command_relabelled
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/franka_electricbox_relabelled/lerobot --output /workspace/datasets/franka_electricbox_relabelled_cmd/lerobot --source extra.command_relabelled
 ```
 
-10. The training copy on the true command, from the same copy so every other
+6. The training copy on the true command, from the same copy so every other
 column matches.
 
 ```bash
-cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/franka_electricbox_relabelled/lerobot --output datasets/franka_electricbox_truecmd/lerobot
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/franka_electricbox_relabelled/lerobot --output /workspace/datasets/franka_electricbox_truecmd/lerobot
 ```
 
-**Works:** steps 9 and 10 each end with `Done: N frames, M episodes. New
+**Works:** steps 5 and 6 each end with `Done: N frames, M episodes. New
 dataset: ...`.
 
-**Paste back:** the output of steps 8–10.
+**Paste back:** the output of steps 4–6.
 
 **Next, on the robot (a later sheet).** Train two policies with your Q1 robot
 pair's recipe, the same settings and seed, one on
