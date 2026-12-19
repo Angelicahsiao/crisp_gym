@@ -42,6 +42,9 @@ ROS_FREE = [
     SCRIPTS / "score_tactile_force.py",
     SCRIPTS / "compare_tactile.py",
     SCRIPTS / "tactile_corrector.py",
+    SCRIPTS / "rest_offset.py",
+    # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
+    SCRIPTS / "rest_offset_live.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),
@@ -99,6 +102,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "memory_dataset.py",
         "command_correction.py",
         "compare_tactile_page.py",
+        "rest_offset_readings.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

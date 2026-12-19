@@ -660,6 +660,13 @@ Open: shifts sideways, which need demonstrations that press off-centre; the
 FR3; second draws; B on top of the command DiT; why B clicks more without an
 offset.
 
+**Step 2 on real data, offline (2026-12-17, RUN_SHEETS sheet 23):**
+`score_tactile_force.py --target command` scores the command fit on
+`franka_electricbox` per kind of frame, beside `none` (no correction) and the
+motion-only models; if the skins add to the motion, `relabel_command.py
+--log-readings` writes the labelled copy and `swap_action_offline.py` the two
+training copies (predicted and true command) for a robot pair.
+
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
    `stiffness × (command − measured)` from tactile and velocity on
@@ -731,7 +738,8 @@ find.
 
 | question | how to settle it | why it matters |
 |---|---|---|
-| The arm delivers 150–280 N/m against 400 configured | hold a fixed target, push the gripper with a scale to 10 N and 20 N, note the displacement; or the same in the MuJoCo stack (F7 step 4) | the size of every command-minus-measured gap depends on it |
+| The arm delivers 150–280 N/m against 400 configured | RUN_SHEETS sheet 24, scale pulls (`rest_offset_live.py`): hold a fixed target, pull the gripper with a scale at 5, 10 and 15 N each way (the forces typed first, each read as it is held), a line through force against displacement; or the same in the MuJoCo stack (F7 step 4) | the size of every command-minus-measured gap depends on it |
+| What pushes the arm 5.7 mm in +x beyond its command at home (measured in every episode, RUN_SHEETS sheet 23 Part C; 2.3 N at 400 N/m; a steady force, since the recorder sets the command at the arm's own pose, owner 2026-12-18), and how much friction comes on top | RUN_SHEETS sheet 24 (`rest_offset_live.py`) on the robot. Two runs (2026-12-18): the arm leaves a fresh command within 0.25 s (x −4.5 mm), so a force; hands-off rests in x span −17.7 to −4.5 mm, whatever came before: a steady part of about −11 mm and a friction band of at least ±6.6 mm (4.4 N and 2.6 N at 400 N/m), the recorded 5.7 mm being the band's near edge (HANDOFF §7). The second run found two faults in the nudge reader: it names a nudge after the largest push since the last rest, not the last, and its 1 Nm hand threshold misses rests (hands off up to 1.1 Nm, a hand 3.0 Nm and up). Open: the scale pulls above, which give the stiffness and so the steady force and friction in N; the cables held away against hanging as usual | in the simulation a steady 2 N error (5 mm at 400 N/m) broke the press under a measured-pose planner, corrector or not; it needs about 0.4 N (Notion, back-off results log, 2026-12-17). The simulated FR3 has no joint friction (`fr3_arm.py`); the real one holds a band of ±6.6 mm or more |
 | Which copy of the four duplicated configs is in effect | `echo "CRISP_CONFIG_PATH=$CRISP_CONFIG_PATH"` in the robot PC's pixi shell | decides which copy is kept (HANDOFF §6.1) |
 | Skipped frames per episode | count the "returned None" lines of one episode | confirms the tested explanation (2 relative, 1 otherwise) |
 | Single-frame jumps of up to 138 mm in the measured pose | look at those frames' timing in a recorded episode | possibly dropped frames (HANDOFF §4b) |

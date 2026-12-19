@@ -160,12 +160,56 @@ summed reading (ridge), plus the grids through a small convolution, or plus
 the raw taxels through a dense layer (no layout assumed), and scores them on
 held-out episodes per kind of frame: skin and arm both in contact, skin only,
 arm only, neither. Readings on a log scale unless `--no-log`. `motion_net`
-is the control for `encoder`: the same network with the skins blanked. The real
-skins need `--tactile-shape 8 9` (default 12 × 6, the simulation's).
+is the control for `encoder`: the same network with the skins blanked; `none`
+predicts nothing. The real skins need `--tactile-shape 8 9` (default 12 × 6,
+the simulation's). With `--target command [--stiffness K]` the models predict
+K × (command − measured) instead, the target of `relabel_command.py`, also in
+mm (RMSE / K): how close a label predicted without the command comes to it
+(RUN_SHEETS sheet 23).
 
 ```bash
 python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
     --json scores.json
+python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
+    --target command --stiffness 400
+```
+
+### `rest_offset.py` — where the arm sits against its command at rest (robot data, read-only)
+
+Command minus measured position in the robot base frame, on the frames where
+the TCP and the command have both been still (under `--still-mm-s` 5 and
+`--still-deg-s` 5, for `--settle-s` 0.5 s) out of contact (the joint torques'
+flag and the skins, where recorded): what the controller leaves when nothing
+moves, without the lag that the audit's step I mixes in. Per axis the median,
+p10 / p90 and newtons at `--stiffness`, and each episode's median (a constant
+error has one sign in every episode). Rests before the command first moves are
+reported apart (RUN_SHEETS sheet 23, Part C).
+
+```bash
+python rest_offset.py datasets/franka_electricbox/lerobot --json rest_offset.json
+```
+
+### `rest_offset_live.py` — the same on the robot: hold the command, nudge and pull (robot PC)
+
+Homes the arm to the env config's `open_pose` and calls `env.reset()`, which
+sets the command at the arm's measured pose and switches on the Cartesian
+impedance controller, as every recorded episode starts. After that it only
+reads. It prints command − measured (base frame, mm, `rest_offset.py`'s sign)
+over the first seconds after the switch, with the external joint torques hands
+off. Then nothing is typed while the arm is held; `rest_offset_readings.py`,
+beside it, takes the readings: a nudge once the arm has moved 3 mm and rested
+again for 1.5 s, named from the motion (`+x`); a hand on the arm, told from the
+torques, makes it wait. For scale pulls the forces are typed first (`5 10 15`)
+and each is read as it is held further out; a note is read 3 s after Enter. At
+the end (`q` or Ctrl-C): per axis nudged both ways, the steady part (the
+midpoint) and the friction band (half the distance); per pull direction, the
+stiffness; per axis pulled both ways, the steady force and the friction in N.
+`--log` copies everything printed to a file as it goes. It moves the arm only
+to home it. Needs ROS and crisp_py; `--help` works without them (RUN_SHEETS
+sheet 24).
+
+```bash
+python -u rest_offset_live.py --follower-config dric_franka_oakw_umi --log rest_offset_live.txt --json rest_offset_live.json
 ```
 
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
@@ -213,6 +257,7 @@ python relabel_command.py --input datasets/sim_button_k400/lerobot \
 | `--model` | `linear`, `encoder` (torch) or `best` (default: both, the lower contact-frame error writes the label) |
 | `--folds` | cross-fitting folds (default 2) |
 | `--tactile-keys`, `--tactile-shape` | the two skin columns and their grid, rows × columns (default the simulation's 12 × 6) |
+| `--log-readings` | real skins: the readings clipped at 0 and put on a log scale (log1p) before the models see them |
 | `--epochs`, `--seed` | the encoder's training |
 | `--fit-on` | fit on THIS dataset (command known, e.g. robot teleoperation) and label `--input`, whose command is never read (handheld data). Use `--model linear` there: it carries over better (USAGE §15) |
 | `--true-force-key` | simulation only: also score the labels of `--input` against this true contact force column, on contact frames |

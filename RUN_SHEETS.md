@@ -5,9 +5,23 @@ the robot PC. Each sheet says what the output should show and what to paste
 back. `ROADMAP.md` §1.2 explains the idea; results are written into the
 "Result" line of each sheet once they are known.
 
-Paths are the owner's: the repository at `/workspace/team/anglica/crisp_gym`,
-datasets under `/workspace/datasets`. One command per block. If `git pull`
-refuses because of local changes, paste what it says and stop there.
+Paths are the owner's, on two GPU PCs (owner, 2026-12-18). The original one
+keeps the real-world datasets and runs the sheets on them: the repository at
+`/workspace/team/anglica/crisp_gym`, datasets under `/workspace/datasets`,
+outputs in `/workspace/team/anglica/outputs`. The new one (from 2026-12-12)
+runs the simulation: the repository at `~/workspace/crisp_gym`, Python
+`~/.venvs/lerobot/bin/python`, datasets under `~/workspace/datasets` (sheet
+17). Sheets up to 16 are for the original one; from sheet 17 on, each says
+which. One command per block. If `git pull` refuses because of local changes,
+paste what it says and stop there.
+
+The robot PC (owner, 2026-12-18): the repository at `/workspace/crisp_gym`,
+crisp_py at `/workspace/crisp_py`, run in the pixi environment
+`crisp_gym:humble-lerobot`, outputs in `/workspace/crisp_gym/outputs`. It
+records with the env config `dric_oakcam_franka_umi`. That config, the RSG
+gripper config it loads and `should_be_active_controllers` exist only there,
+on no GitHub branch, so robot sheets fetch the files they need instead of
+pulling (sheet 24).
 
 ---
 
@@ -2449,3 +2463,442 @@ or "no push ceiling", and "reads the button: True" for A and B.
 - Not run: second draws; the FR3; shifts sideways (needs off-centre
   demonstrations); B on top of the command DiT; other ceilings; B's own
   traces (why it clicks more without an offset).
+
+---
+
+## Sheet 23 · The command label on the real Franka data, offline (ROADMAP F8, step 2)
+
+Sheets 18–21 were written on the new GPU PC (pick and place, then the tactile
+corrector; Notion, "Tactile correction under a planner"). There is no sheet 22.
+
+**Why.** In simulation a command label predicted from the skins and the motion
+trained a planner that pressed like the true command (sheet 8: 72 % against
+80 % clicks; the corrector survey on Notion: 76 % against 80 %). This is the
+same test on `franka_electricbox`, where the command is recorded: hide it,
+predict it from what a handheld device also records (the motion around each
+frame and both skins), and score the prediction against the real command on
+held-out episodes. Offline, the tactile corrector's fit is this test too: with
+the plan = the measured pose it reads the same inputs and predicts the same
+push one frame later. Its closed-loop tests need the skins live on the robot.
+
+What to expect (sheets 12–14): in this task most of the command gap is
+teleoperation lag (median 24 mm in free motion, 30 mm in contact), which the
+motion window (2 frames back, 4 ahead) can predict. The summed reading tracks
+the gap weakly (+0.19); the pattern over the taxels tracks the arm's force
+better (R² 0.60). The question is whether the skins add to the motion.
+
+**The machine.** The original GPU PC, which keeps the real-world data (owner,
+2026-12-18; sheet 17's note that it is gone is wrong): the paths of sheets
+12–15. The simulation runs on the new GPU PC.
+
+**Parts.** A scores the label (read-only, minutes); B writes the copies, only
+if A passes; C reads how far the arm sits from its command at rest (read-only,
+seconds), whatever A shows.
+
+1. Get the newest code.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Room for Part B, which writes three copies of the dataset, videos included
+(Part A writes only its report).
+
+```bash
+du -sh /workspace/datasets/franka_electricbox/lerobot && df -h /workspace/datasets
+```
+
+**Works:** the free space is more than three times the dataset's size.
+
+### Part A · Held-out scores (read-only, a few minutes)
+
+3. The command fit, per kind of frame.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/score_tactile_force.py /workspace/datasets/franka_electricbox/lerobot --target command --stiffness 400 --tactile-shape 8 9 --json /workspace/team/anglica/outputs/command_fit_scores.json
+```
+
+400 N/m is the bring-up stiffness the electrical-box data was recorded at; use
+the recording's own if it differs. It only scales the newtons: R² and mm do not
+depend on it.
+
+**Works:** sheet 14's header (the same split of frames: both 7.5 %, skin only
+13.0 %, arm only 4.4 %), the target line `the command's push K x (command -
+measured), K = 400 N/m`, then one row per model: `none`, `motion`,
+`motion_net`, `linear`, `encoder`, `taxels`, with RMSE in N and (mm).
+
+How to read it:
+- `none` is the measured pose as the label: its mm are the gap a label must
+  close (sheet 12: median 30 mm in contact).
+- `motion` and `motion_net` show what the motion alone recovers, mostly the
+  lag. In simulation the motion alone could not see the push (R² −0.2 on
+  contact frames).
+- The question is the `both` columns. `encoder` or `taxels` above `motion_net`
+  by about 0.1 R² or more, with fewer mm, means the skins add to the label: go
+  on to Part B. Close to `motion_net` means they add nothing in this task:
+  stop after Part A and paste. The button recording of sheet 16 is then the
+  data for it.
+- `arm only`: contacts the skins never see, so only the motion can help.
+  `neither`: free motion, the lag.
+
+**Paste back:** the whole output of step 3.
+
+### Part B · The labelled copy and the two training copies (only if Part A passes)
+
+4. The predicted command, written into a copy (several minutes: both models are
+cross-fitted on the CPU).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/relabel_command.py --input /workspace/datasets/franka_electricbox/lerobot --output /workspace/datasets/franka_electricbox_relabelled/lerobot --stiffness 400 --model best --tactile-shape 8 9 --log-readings
+```
+
+**Works:** a table of held-out episodes (no correction, linear, encoder; contact
+frames are those with any skin reading, and free motion), then `->
+extra.command_relabelled written from the ... model` and `Done:`. The source is
+unchanged. Each episode's label comes from the model fitted on the other half,
+so the table scores the written label itself. `best` writes the one with the
+lower contact error; from sheet 14 (sums 0.10, grids 0.60) expect the encoder.
+
+5. The training copy on the predicted command.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/franka_electricbox_relabelled/lerobot --output /workspace/datasets/franka_electricbox_relabelled_cmd/lerobot --source extra.command_relabelled
+```
+
+6. The training copy on the true command, from the same copy so every other
+column matches.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input /workspace/datasets/franka_electricbox_relabelled/lerobot --output /workspace/datasets/franka_electricbox_truecmd/lerobot
+```
+
+**Works:** steps 5 and 6 each end with `Done: N frames, M episodes. New
+dataset: ...`.
+
+**Paste back:** the output of steps 4–6.
+
+**Next, on the robot (a later sheet).** Train two policies with your Q1 robot
+pair's recipe, the same settings and seed, one on
+`franka_electricbox_truecmd` and one on `franka_electricbox_relabelled_cmd`,
+and roll them out alternately from the same start poses: sheet 8 on the real
+robot.
+
+### Part C · The arm at rest against its command (read-only, seconds; whatever Part A shows)
+
+**Why (added 2026-12-18).** The newest simulation rounds (Notion, back-off
+results log, rounds 29–32) found the arm itself the weak point. A steady 2 N
+between the push the arm is told and the push it makes, 5 mm at 400 N/m, broke
+the press under the measured-pose planner with or without the corrector: 2 N
+less and the fingers never reached the button, 2 N more and the press stayed
+over the force limit too long. The arm has to hold its command in free space to
+within about 0.4 N, 1 mm at 400 N/m. The November audit (HANDOFF §7, step I)
+found constant parts of about −7 mm (x) and +3 mm (z) in free motion, but over
+every free frame, so the lag is in them. This step keeps only the frames where
+the TCP and the command have both been still for 0.5 s, out of contact: there
+command − measured is what the controller leaves at rest. Untested reasoning:
+a planner trained on this arm's own commands (true or relabelled) has that
+offset in its labels; a corrector added to a measured-pose planner does not.
+
+7. The offset at rest.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/rest_offset.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/rest_offset.json
+```
+
+**Works:** a line with the frames, episodes and 15 Hz; the definition of rest,
+ending `out of contact (from joint torques and skins)`; then two blocks, `at
+rest after the command first moved` and `at rest before the command first moved
+(episode start)`, each a table of x, y, z and |offset| (median mm, p10 / p90 mm,
+N at 400 N/m) and a line `each episode's median`.
+
+How to read it:
+- The first block is the measurement. Every axis's median within about ±1 mm
+  (0.4 N at 400 N/m) means the arm holds its command at rest as the simulation
+  needs. If the arm really delivers 150–280 N/m, 0.4 N is 1.4–2.7 mm; read 1 mm
+  as the strict bar until the push test of ROADMAP F11 settles the stiffness.
+- Several mm on an axis, with the episodes' share above 0 near 0 % or 100 %, is
+  a constant error: the gravity or payload model, or a frame offset. It has to
+  be fixed on the robot before a corrector added to a measured-pose planner can
+  work there.
+- p10 and p90 on both sides of zero, shares near 50 %: friction, the arm stops
+  wherever static friction holds it.
+- The second block at 0.00 on every axis while the first is not: the teleop
+  holds the command at the measured pose until it starts, and that block says
+  nothing about the arm.
+- Fewer than a few hundred frames in the first block: run again with
+  `--still-mm-s 10` (a held command may jitter faster than 5 mm/s).
+
+**Paste back:** the whole output of step 7, with step 3's.
+
+**Result, Part C (2026-12-18, owner, original GPU PC).** `franka_electricbox`,
+100 episodes / 50,125 frames at 15 Hz, contact from the joint torques and the
+skins. Run at the defaults, then with `--still-mm-s 10`, then with
+`--still-mm-s 10 --still-deg-s 10`. Command − measured, base frame, mm:
+
+| block | frames / episodes | x median (p10 / p90) | y | z | episodes with x above 0 |
+|---|---|---|---|---|---|
+| episode start, defaults | 5,504 (11.0 %) / 82 | −5.70 (−8.52 / −3.57) | −0.46 | −0.16 | 0 % |
+| after the command moved, 10 mm/s and 10 deg/s | 66 / 7 | −10.69 (−12.31 / −6.15) | −12.93 | −1.93 | 0 % |
+
+- The first block, the planned measurement, is too thin to read: 27 frames in
+  2 episodes at the defaults, 60 in 6 at 10 mm/s, 66 in 7 with both limits
+  doubled. Once working, the operator seldom pauses for half a second out of
+  contact. These rests point along −x and −y, where the command leads in
+  contact (HANDOFF §7, the first audit's step I): most likely light touches
+  below the 2 Nm torque threshold that the skins also missed.
+- The second block is the reading, unchanged with the looser limits (5,643
+  frames, 84 episodes, x −5.70). At home, before the command moves, the arm
+  sits 5.7 mm in +x beyond its command in every episode, with the y and z
+  medians within 0.5 mm. That is 2.3 N at 400 N/m, 0.8–1.6 N at the
+  147–282 N/m the audit measured: 2–6 times the 0.4 N the simulation needs.
+  Not 0.00, so not the teleop; z ≈ 0, so not the payload. It is step I's
+  −7 mm in x without the lag.
+- Steady force or friction: the owner records with crisp_gym's streamed
+  teleop (confirmed 2026-12-18). Its recorder starts every episode with
+  `env.reset()`, which re-seeds the target from the measured pose, then
+  switches to the Cartesian impedance controller (crisp_py
+  `Robot.reset_targets`). After that, each step only adds the device's motion
+  to the target. Friction can stop an arm short of its target, but it cannot
+  move the arm 5.7 mm off a target set at the arm's own pose. So a steady
+  force pushes the arm along +x at home. Its source, whether it acts away from
+  home, and how much friction comes on top are open. The robot settles them:
+  the nudge test and the push test of ROADMAP F11.
+
+Parts A and B: not run yet.
+
+---
+
+## Sheet 24 · The Franka at rest against its command: nudges, scale pulls, cables (robot PC; ROADMAP F11)
+
+**Why (2026-12-18).** Sheet 23 Part C: at home, before the command first
+moves, the arm rests 5.7 mm in +x beyond its command in every recorded episode,
+2.3 N at 400 N/m. The recorder sets the command at the arm's own pose at every
+episode start, so a steady force pushes the arm there. The simulation needs
+the arm within about 0.4 N of its command at rest (Notion, back-off results
+log). This sheet measures on the robot what the recordings cannot show:
+
+- whether the arm moves off a fresh command right after the controller takes
+  over (the first run, below: it does, within a quarter of a second);
+- how much friction comes on top of the steady force (nudges);
+- the stiffness the arm delivers, and the steady force and the friction in
+  newtons (scale pulls: the first open measurement of ROADMAP F11);
+- whether the cables cause the force.
+
+**The machine.** The robot PC, in the shell you record in (the pixi
+environment `crisp_gym:humble-lerobot`), with the robot running as for
+recording. The cameras are not needed. The repository there has changes of its
+own that are on no GitHub branch, so step 1 fetches this sheet's two files and
+leaves everything else as it is.
+
+**What moves.** Step 2 homes the arm to `open_pose`, the pose the recorder
+starts every episode from: clear the workspace and keep the stop button in
+reach. After that nothing commands the arm. It holds a fixed command, you move
+it by hand, and it springs back when you let go. A 15 N pull moves it about
+4 cm at 400 N/m, up to 10 cm if the arm is as soft as the audit found; stop
+pulling at 10 cm. If the arm gives way, moving on while the scale reads the
+same, stop too and note how far it had moved: the controller caps the error it
+acts on (`task.error_clip`, 0.1 m in this repository's controller configs; the
+FR3 controller config leaves it at the controller's default). If the robot
+stops (a reflex), let go and note what happened.
+
+**You need.** A luggage or spring scale that reads to 15 N (1.5 kg) or more,
+and a loop of string around the gripper body, not over the fingertip skins.
+For step 6, three weights of 0.5 kg if you have them.
+
+**Nothing is typed while you hold the arm (since the first run).** The script
+reads the arm by itself:
+- **Nudges.** Once the arm has moved at least 3 mm and then stayed still for
+  1.5 s with no hand on it, it is read there and named from the motion:
+  `reading 4 "+x" (nudge, from the motion)`. A push not mainly along one axis
+  comes out as `"+x?"` (unclear) and stays out of the summary.
+- **A hand on the arm** is a change of over 1 Nm in the robot's external joint
+  torques from their level in the first seconds; while there is one, nothing
+  is read. Each live line ends with that change (about 0 with hands off). The
+  scale, a weight or a cable pulling on the arm counts as a hand too.
+- **Pulls.** Type the forces first, with the arm at rest: `5 10 15`. Each time
+  the scale then holds the arm still for 1.5 s, further out than the time
+  before, the next force is read. The direction comes from the motion.
+- **Notes** (`cables held`) are read 3 s after Enter, so there is time to get
+  in place. Enter alone reads at once.
+- A live line comes every second while the arm moves, every 10 s while it is
+  still. Everything printed also goes into `outputs/rest_offset_live.txt`, as
+  it goes; Ctrl-C keeps it all.
+
+1. Get this sheet's two files; nothing else changes.
+
+```bash
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py
+```
+
+**Works:** no output; `git status` lists the two files as changed, as
+expected.
+
+2. Start. It homes the arm, sets the command where the arm is and switches on
+the impedance controller, as every recorded episode starts. Then it watches
+3 s and waits.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --log outputs/rest_offset_live.txt --json outputs/rest_offset_live.json
+```
+
+**Works:** `homing to open_pose`, then `watching 3 s: do not touch the arm`
+(do not), the table of command − measured from 0.00 to 3.00 s, `the TCP moved
+... the command moved 0.00 mm`, `external joint torques then, hands off, Nm:`
+with seven numbers, then `ready: ...`, ending `a hand on the arm shows as an
+external torque change over 1 Nm`. If it says `no external torque sensor`
+instead, the env config lacks the `ext_torque` sensor: carry on, but take your
+hand off at once after each nudge (a hand holding the arm still reads as a
+rest), and paste that line back.
+
+3. **Nudges along x**, the part that matters most. Push the gripper about
+   3 cm along +x (the x column of the live line goes more negative), let it
+   come back slowly under your hand until it stops pulling, and take your hand
+   off. Wait for `reading N "+x" (nudge, from the motion)` before the next.
+   Three along +x, then three along −x. A `"+x?"`: push straighter and repeat.
+4. **Scale pulls along x**, straight after the −x nudges, which leave the arm
+   on the far side of its friction for a pull along +x. Hook the scale on the
+   loop and hold it with the string just slack. Type `5 10 15` and Enter. Pull
+   slowly along +x until the scale reads 5 N and hold it there until
+   `reading N "+x 5" (pull 5 N, from the motion)` appears. Without easing off,
+   go on to 10 N, hold until it is read, then 15 N. Never ease off between
+   forces: friction then pushes the other way. After `all forces read: let go
+   slowly`, let the arm come back slowly under the scale. Then along −x: type
+   `5 10 15` again and pull along −x. If the scale showed another force when a
+   reading came, write it down.
+5. **y**, the same way: three nudges along +y, three along −y, then pulls
+   along +y (`5 10 15`), then along −y (`5 10 15`).
+6. **z**: press the gripper down about 3 cm and let it come back, three times
+   (`"-z"`); lift it about 3 cm and let it come back, three times (`"+z"`).
+   Then, if you have the weights, type `4.9 9.8 14.7` and hang 0.5 kg from the
+   loop; once it is read, add the second 0.5 kg, then the third. Never take one
+   off in between. Take them off together, slowly.
+7. **The cables.** Type `cables held` and Enter, and within 3 s hold the
+   gripper and camera cables away from the arm so they pull on nothing; keep
+   holding until its reading appears. Type `cables normal` and Enter, and let
+   them hang as usual. Twice each. A nudge read just after a cables line means
+   the cables moved the arm: that answers the question too, so say so.
+8. Type `q` and Enter (Ctrl-C works too). The summary follows, then
+   `wrote outputs/rest_offset_live.json`.
+9. Everything but the live lines, for pasting back:
+
+```bash
+grep -v "^   live" /workspace/crisp_gym/outputs/rest_offset_live.txt
+```
+
+**If** no reading comes once the arm is still after a nudge, look at the live
+line's torque change. Over 1 Nm with hands off: the scale, the string or a
+cable pulls on the arm; free it. Nothing touching it: the hands-off level has
+drifted; end with `q` and start again at step 2 (the log keeps both runs).
+**If** a pull held still is not read and the live line shows a torque change
+under 1 Nm while you pull: end with `q` and start again with `--hand-nm 0.5`
+added to step 2.
+
+How to read it:
+- **The first seconds.** As in the first run: x falls to about −4.5 mm within
+  0.25 s while the command moves 0.00 mm. The external torques then are the
+  hands-off level a hand is told from; every reading keeps them, with the
+  joint angles, so the forces can later be estimated from the arm's own
+  torque sensing.
+- **`nudged both ways`.** `steady` is where the steady force alone would hold
+  the arm, `band` the friction in mm. The first run points to a steady part
+  near −10 mm and a band near 5 mm along x (or −3 and 12; see below): this
+  decides. `OVERSHOT`: let the arm come back more slowly and repeat that axis.
+- **`pulled with the scale`.** The stiffness each way, against the 400 N/m set
+  and the 147–282 N/m the audit fitted from contact (along the TCP's own
+  axes). `x both ways` gives the steady force along +x and the friction in N.
+  The line after it turns the nudges' steady part into N at that stiffness;
+  the two should agree to within about the friction.
+- **The cables.** The x of the `cables held` readings against `cables
+  normal`: a difference over about 1 mm means the cables push the arm.
+
+**Paste back:** what step 9 prints.
+
+**Result, first run (2026-12-18, owner, robot PC, `dric_oakcam_franka_umi`,
+the first version, which took typed labels).** Command − measured after the
+controller took over, base frame, mm:
+
+| after | x | y | z |
+|---|---|---|---|
+| 0.00 s | 0.00 | 0.00 | 0.00 |
+| 0.25 s | −4.43 | −0.31 | −0.88 |
+| 1.00 s | −4.50 | −0.32 | −0.79 |
+| 3.00 s | −4.52 | −0.32 | −0.75 |
+
+- The arm leaves a command set at its own pose within a quarter of a second,
+  along +x, while the command moves 0.00 mm: the recorded offset, live
+  (5.7 mm in the recordings, 4.5 mm here, 1.8 N at 400 N/m), and a force, as
+  sheet 23 Part C concluded. It then crept to −4.56 over half a minute.
+- Typing while holding the arm did not work, so the pushes went unlabelled;
+  the live lines show them. After pushes of about 3 cm along +x the arm came
+  back only to x −17.5 and −14.5 (the second still for 16 s). After pushes
+  along −x the lines show +8 and +10 while still drifting 0.4–1.1 mm/s, and
+  then the arm moved by itself to about −5.5, still settling at 2.6 mm/s:
+  most likely a hand held it at +8 and +10, and −5.5 is where it came to rest.
+  After lifting and pressing along z, x went from −14.5 to −6.6. y and z have
+  friction too: z rested 5.5 mm below its command after the x pushes and at
+  −0.2 after the z ones; y at +3.3 after the y pushes.
+- Two readings of x. If −5.5 is the rest after −x: the steady part is about
+  −10 mm and the band about ±5 mm, about 4 N of steady force and 2 N of
+  friction at 400 N/m (2.5 N and 1.3 N at 250 N/m). That fits the first
+  seconds: a steady force larger than friction takes the arm off a fresh
+  command to the near edge of the band, −(F_st − F_f)/K ≈ −5.5 mm, and −4.5
+  was seen. The recorded 5.7 mm would then be that edge, with friction holding
+  the rest of the force. If +8 and +10 were rests: a steady part of about
+  −3 mm and a band of ±12 mm; but then friction (5 N at 400 N/m) beats the
+  steady force (1.4 N) and the arm could not have left a fresh command, which
+  it did. So the first reading is the likelier one. The nudges of this sheet,
+  read with the hand known from the torques, settle it.
+- Ctrl-C under `| tee` closed the pipe, the script's last prints failed, and
+  the summary and the JSON were lost. The script now keeps its own log and
+  writes the JSON after Ctrl-C too, and reads nudges and pulls from the
+  motion.
+
+**Result, second run (2026-12-18 13:17, owner, robot PC,
+`dric_oakcam_franka_umi`, nudges read from the motion; no pulls, weights or
+cables).**
+- **The first seconds repeat to 0.01 mm:** x −4.23 at 0.25 s, −4.52 at 3 s
+  (−4.52 in the first run too), y −0.33, z +0.21, the command still. Hands-off
+  torques +0.11 −1.14 +0.16 −1.06 +0.24 +0.57 +0.03 Nm.
+- **Seven nudges were read by themselves, but the summary's x line is wrong.**
+  Reading 1 came after a push along +x, one along −x, a lift and a press down;
+  it was named `"+x"` after the largest push since the last rest, though the
+  arm came to rest from the press (`"-z"`). The rest straight after the +x push
+  (x −17.68, still) was not read: its torque change, 1.1 Nm, counted as a hand.
+  So `x after +x -11.53, after -x -9.63, band 0.95` compares two rests from
+  inside the band. Readings 2–7 were named right; a few rests were missed
+  because the next push came within 1.5 s.
+- **x, every hands-off rest of both runs:**
+
+| how the arm got there | x, mm |
+|---|---|
+| the controller took over: it slid along +x from 0 | −4.52 (both runs) |
+| back from a −x push to +9.8 (not still yet when the next push came) | about −5 (first run −5.5) |
+| back from a −x push to +27, fast (reading 6) | −9.63 |
+| after y and z pushes (readings 1–5, 7) | −9.75 to −14.42 |
+| back from a +x push (not read: 1.1 Nm) | −17.68 (first run −17.5, −14.5) |
+
+- **x settles the first run's question.** The rests span −17.7 (back from +x)
+  to −4.5 (sliding along +x): a steady part of about −11.1 mm and a friction
+  band of at least ±6.6 mm, about 4.4 N steady and 2.6 N or more of friction
+  at 400 N/m (2.8 N and 1.6 N at 250 N/m). The first run's first reading
+  (−10 mm, ±5 mm) was the right one; its +8 and +10 were a hand, as here the
+  arm held at +9.5 to +9.8 shows 3.4–3.8 Nm. A fresh command at the arm's own
+  pose leaves it at the band's near edge, −4.5 mm: the 5.7 mm of the
+  recordings. A long, fast return overshoots into the band (−9.63), so the
+  farthest rest each way marks the edges, not the mean.
+- **y:** back from +y −1.94 (reading 4), back from −y +1.91 and +0.58
+  (readings 2, 5); all rests −2.26 to +1.91: steady about 0, band at least
+  ±2 mm (0.8 N at 400 N/m).
+- **z:** back from a lift +1.69 (reading 7), back from a press +3.93 and
+  +5.77 (readings 3, 1); all rests +0.2 to +6.0: steady roughly +3 mm (the arm
+  below its command, about 1.2 N down at 400 N/m), band at least ±2.9 mm. The
+  pushes along x and y moved z too (+6.0 after a −y push): the friction is in
+  the joints, so where a push along one axis ends depends on the others.
+- **The hands-off torque level moves with where the arm rests.** At the read
+  rests it changed by 0.29–0.98 Nm, mostly on joint 2, whose torque followed
+  its own angle at about −22 Nm/rad (it rested 0.013–0.038 rad from its start
+  angle). A hand holding the arm still: 3.0–14.2 Nm. So 2 Nm tells the two
+  apart and 1 Nm does not.
+- **Not measured yet:** the stiffness (no scale pulls, so the newtons above
+  assume 400 or 250 N/m), the weights, the cables. `ready_text` still says
+  "about 1 cm"; this sheet says 3 cm.

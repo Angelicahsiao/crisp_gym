@@ -1665,6 +1665,37 @@ Things to know when reading it:
   at the recorded TCP position, so no tool model is needed. It is skipped, with
   a note, if the recorded TCP is not rigid w.r.t. the computed flange.
 
+**The offset at rest (step I without the lag).** Step I's offsets are taken
+over every free frame, so the tracking lag is in them. `rest_offset.py` keeps
+only the frames where the TCP and the command have both been still (under
+5 mm/s and 5 deg/s for 0.5 s) out of contact (the joint-torque flag above, and
+the skins where recorded), and reports command − measured per base axis there,
+in mm and in N at `--stiffness`, with each episode's median: what the
+controller leaves when nothing moves (gravity or payload model, friction, a
+frame offset). Rests before the command first moves are reported apart.
+
+```bash
+python crisp_gym/scripts/rest_offset.py /path/to/dataset --json rest_offset.json
+```
+
+**The same on the robot.** `rest_offset_live.py` homes the arm, sets the
+command where the arm is and switches on the impedance controller, as each
+recorded episode starts, then only reads. It shows whether the arm moves off
+that command in the first seconds. After that nothing is typed while the arm
+is held (`rest_offset_readings.py` beside it): a nudge is read once the arm
+rests again and named from the motion, `+x` / `-x` (the midpoint of the two is
+the steady part, half the distance the friction band), and with the external
+joint torques a hand still on the arm makes it wait. For pulls with a scale the
+forces are typed first (`5 10 15`), each read as it is held (a line through
+force against displacement gives the stiffness; pulled both ways, the steady
+force and the friction in N). `--log` keeps everything printed, Ctrl-C
+included; `--follower-config` is the env config you record with. RUN_SHEETS
+sheet 24 is the protocol.
+
+```bash
+python -u crisp_gym/scripts/rest_offset_live.py --log outputs/rest_offset_live.txt --json outputs/rest_offset_live.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:
@@ -2083,6 +2114,18 @@ counted as the skins'. The real skins are 8 rows × 9 columns (`--tactile-shape
 ```bash
 python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
     --tactile-shape 8 9 --json scores.json
+```
+
+The same models on the command instead (`--target command --stiffness K`):
+they predict K × (command − measured), the push the recorded command asked
+for, which `relabel_command.py` fits; `none` (the measured pose as the label)
+is the error to beat, also in mm. This is ROADMAP F8 step 2 on real robot data
+(RUN_SHEETS sheet 23). For a labelled copy from real skins, give
+`relabel_command.py` `--log-readings --tactile-shape 8 9`.
+
+```bash
+python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
+    --tactile-shape 8 9 --target command --stiffness 400
 ```
 
 **Two recordings' skins side by side (`compare_tactile.py`).** The robot

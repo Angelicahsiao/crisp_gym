@@ -300,3 +300,24 @@ def test_lerobot_loads_the_copy_and_the_swap_trains_on_the_new_label(tmp_path):
     np.testing.assert_allclose(ds[5]["action"][:9].numpy(), ds[5][rc.RELABEL_KEY].numpy())
     marker = json.loads((swapped / "meta" / "action_repr.json").read_text())
     assert marker["action"]["source"] == rc.RELABEL_KEY
+
+
+def test_real_skins_can_be_read_on_a_log_scale(dataset):
+    frames, _, _ = rc.read_frames(dataset, rc.TACTILE_KEYS)
+    frames["left"][0, 0] = -3.0  # real skins also read below zero
+    _, _, raw, contact = rc._prepare(frames)
+    _, _, logged, contact_logged = rc._prepare(frames, log_readings=True)
+    np.testing.assert_allclose(logged["tactile_left"], np.log1p(np.clip(frames["left"], 0, None)))
+    np.testing.assert_allclose(logged["motion"], raw["motion"])
+    assert (contact_logged == contact).all()  # contact frames: the raw readings
+
+
+def test_the_command_line_writes_a_label_from_logged_readings(dataset, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    argv = ["relabel_command.py", "--input", str(dataset), "--output", str(out)]
+    argv += ["--stiffness", str(K), "--model", "linear", "--log-readings"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert rc.main() == 0
+    meta = json.loads((out / "meta" / "command_relabel.json").read_text())
+    assert meta["log_readings"] is True
+    assert _relabel(dataset, tmp_path / "raw")["log_readings"] is False
