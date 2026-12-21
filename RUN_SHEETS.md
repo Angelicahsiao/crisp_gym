@@ -3007,3 +3007,236 @@ How to read it:
 **Paste back:** what step 9 prints.
 
 **Result, third run:** not run yet.
+
+---
+
+## Sheet 25 · Before the first real button press: the arm, the skins, the button (robot PC; ROADMAP F8, F11)
+
+**Why (2026-12-21).** A corrector for the button press, `arm_r36_s2`, passes in
+simulation with the friction sheet 24 found (Notion, back-off results log,
+round 36). It adds the push under a measured-pose planner and backs off above
+18 N. Before it can press a real button, three things the simulation assumes
+have to be measured:
+
+- **the arm:** friction, steady force and stiffness along the press, with the
+  controller's friction compensation off and on (Part A);
+- **the skins:** which taxel is where, and how many counts make a newton
+  (Part B). The model reads 12 × 6 taxels in newtons, zero when untouched. The
+  real pads are 8 × 9 in raw counts, so **it cannot read them yet**; Part B
+  collects what that needs;
+- **the button:** its force and travel, and how exactly its position can be
+  known (Part C).
+
+**This sheet only measures.** No policy and no corrector runs, and the robot
+presses nothing by itself.
+
+**The machine.** The robot PC, in the pixi environment
+`crisp_gym:humble-lerobot`, the robot running as for recording. Written so that
+an assistant on that PC can carry it out with the owner:
+
+- Never `git pull`, commit or push there: it holds files that are on no GitHub
+  branch (the env config `dric_oakcam_franka_umi` for one). Step 1 fetches four
+  files and leaves the rest as it is.
+- Ask the owner before each step that moves the arm or changes a controller
+  setting. The owner keeps the stop button in reach and runs the interactive
+  script in their own terminal; the assistant prepares commands, runs the
+  logger (it only listens) and reads the files.
+- The only setting this sheet changes is `use_friction`, and step 5 puts it
+  back. Leave the stiffness and the error limits alone.
+- Never push the gripper with more than 20 N. If the arm gives way, creeps by
+  itself or buzzes: let go, stop, write down what happened.
+
+**Directions.** The press goes along base **+x**; at home the closed fingertips
+point along +x. `gap_x` is command − measured in x, mm (sheet 24's sign): it
+goes up when the arm is pushed towards −x, as a button pushes it.
+
+**You need** a digital kitchen scale to 2.5 kg or more, a rigid flat disc about
+as wide as the real button's cap, a pencil with an eraser, calipers, a phone
+for photos. For sheet 24's pulls also its luggage scale and string; without
+them skip the pulls, step 9 gives the newtons for the direction of the press.
+
+1. Get the files, and read this sheet and sheet 24's third run there. If the
+first command lists any of the four as changed, show the owner `git diff` of it
+before the second, which overwrites them.
+
+```bash
+cd /workspace/crisp_gym && git status --short crisp_gym/scripts
+```
+
+```bash
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py crisp_gym/scripts/rest_offset_summary.py crisp_gym/scripts/log_skins.py && git show FETCH_HEAD:RUN_SHEETS.md > /tmp/RUN_SHEETS.md
+```
+
+2. The controller as it is now (nothing moves), and the skins' topics.
+
+```bash
+ros2 param get /cartesian_impedance_controller use_friction; ros2 param get /cartesian_impedance_controller task.k_pos_x; ros2 topic list -t
+```
+
+**Works:** `False` and `400.0` are what the bring-up file says; write down what
+it prints. Another node name: `ros2 node list`. If the list has no topic with
+the taxels, look in the owner's recording tool, which stores
+`extra.tactile.left/right`; if the skins are not on ROS at all, stop Part B and
+say so. Copy the text of `dric_oakcam_franka_umi` into the results: it exists
+only here.
+
+### Part A · The arm
+
+3. **As it is now:** sheet 24's third run, as written there (x only, at home
+and where a press starts).
+
+4. **With friction compensation on,** after the owner's yes. Only the nudges
+along x, at home:
+
+```bash
+ros2 param set /cartesian_impedance_controller use_friction true
+```
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet25/friction_on
+```
+
+While it runs, `ros2 param get` in a second terminal must still say `True` (the
+env config may load its own values). Watch the arm for 10 s with the hands off
+before the first nudge; if it creeps or buzzes, end with `q` and go to step 5.
+Then three nudges along +x and three along −x, and `q`.
+
+5. Put it back to what step 2 printed, and check.
+
+```bash
+ros2 param set /cartesian_impedance_controller use_friction false && ros2 param get /cartesian_impedance_controller use_friction
+```
+
+**How to read it.** Each summary's x line: the lowest and the highest rest,
+`steady` and `band`. The band may not shrink with the compensation on: if it
+depends on the joints' speed, as its parameters suggest (not checked), it does
+little for an arm standing still. That is a result too.
+
+### Part B · The skins against a known force
+
+6. **Hold the arm.** Stop the teleop, so that nothing else commands the arm.
+Home it, close the gripper (homing opens it), then in the owner's terminal:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --home none --record outputs/sheet25/arm
+```
+
+Leave it running until step 10; its `samples.csv` records the arm all the time.
+Check that the gripper stays closed. The nudge readings it prints meanwhile do
+not matter.
+
+7. **The zero.** Nothing touches the fingers. In a second terminal, with the
+two topics of step 2:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/sheet25/skins_zero_start --seconds 60
+```
+
+**Works:** a line a second with each topic's messages and sum, then per topic
+the number of messages and taxels (72 expected), the rate and the longest gap.
+
+Every step below is a run of its own: the same command without `--seconds`, a
+new `--out` folder each time, Ctrl-C at the end.
+
+8. **The map** (`skins_map_left`, then `skins_map_right`). Press the eraser on
+the pad's four corners, then its centre, about 3 s each with a pause between,
+in the same order on both pads. Photograph the pads and write down which corner
+came first. Measure the pad's active area in mm.
+
+9. **Known forces.** Tape the disc on the scale, hold the scale upright with
+its plate towards the fingertips and zero it in that position. Push the disc
+along −x, towards the robot, and hold each force about 3 s. Never ease off on
+the way up, nor push harder on the way down. Each run three times over:
+
+| run | the disc on | forces, N |
+|---|---|---|
+| `skins_left` | the left pad only | 0, 5, 10, 15, 10, 5, 0 |
+| `skins_right` | the right pad only | 0, 5, 10, 15, 10, 5, 0 |
+| `skins_both` | the middle of both pads, as a button | 0, 5, 10, 15, 20, 15, 10, 5, 0 |
+
+The scale shows 510 g for 5 N, 1020 for 10, 1530 for 15 and 2040 for 20. The
+order tells the forces apart afterwards, so nobody types; write down any force
+that was another. **Stop and say so** if the sums do not rise with the push:
+the method needs the press to go into the skins (sheet 13 found only a weak
+link, in another task).
+
+10. The zero again (`skins_zero_end`, 60 s), then `q` in the owner's terminal.
+
+**What to compute.** `t_s` is one clock in all files (`time.monotonic()` of the
+PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
+`samples.csv` over the same seconds.
+
+- **Map:** the taxels each corner lights, so which edge is row 0 and which is
+  column 0 (expected 8 rows × 9 columns, row by row, HANDOFF §7). Taxels that
+  never read, and taxels that read untouched.
+- **Counts per newton,** per pad (`skins_left`, `skins_right`): the pad's sum
+  less its zero against the force. The slope of a line through 0, the largest
+  error from it in %, whether it bends, and whether the way down reads as the
+  way up.
+- **Both pads** (`skins_both`): each pad's sum less its zero over its own
+  slope, the two added, against the force, in % at each step.
+- **The arm** (`skins_both`), with g = `gap_x_mm` / 1000: on the way up
+  P = K·g + F_steady + F_friction, on the way down
+  P = K·g + F_steady − F_friction. A line through each, only over the holds
+  where the arm had really moved. So K is the slope, F_steady the mean of the
+  two values at g = 0, F_friction half their difference.
+
+### Part C · The button
+
+11. **Force and travel, no robot.** The button on the scale, pressed slowly with
+the disc until it clicks: the highest reading, five times. The cap's diameter,
+its travel to the click and in full, and how far it stands out at rest.
+
+12. **Position.** The button where it will be used. The logger writes the arm's
+pose too when given its topic:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose --out outputs/sheet25/button_position
+```
+
+With the teleop and the gripper closed, the owner brings the pads to the middle
+of the cap until they **just touch** (the sums start to rise, under about 2 N),
+holds 2 s, backs off 5 cm. Five times. The measured position at each touch: the
+mean and the spread in x, y and z. Then the button in the TCP frame at home,
+from the measured pose there.
+
+### How to read it all
+
+| result | what it means |
+|---|---|
+| friction along x up to 4 N | inside the model's training (0–4 N). In simulation 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N, 2 of 400 at 4 N |
+| more than 4 N | train again with more friction |
+| stiffness about 340–400 N/m | probably usable; an earlier model lost some clicks at 340 |
+| 280 N/m or less | that model lost about half of them. The owner decides: a higher setting, or training again |
+| the steady part at home and where a press starts more than 2.5 mm (1 N) apart | zeroing the arm's reading at home is not enough; an earlier model stopped clicking with this reading 2 N off |
+| counts within about 15 % of a straight line, on both pads | one number per pad is the calibration |
+| more than that, or a zero that drifts | a curve per pad, or skins like these in the training |
+| the button clicks at 5–15 N with 2–4 mm of travel | inside the simulation |
+| its position known to well under 8 mm sideways | needed: 8 mm off, the model clicks 5 % (smaller errors not tested) |
+
+**Paste back** (or write `outputs/sheet25/results.md`), marking what was
+estimated and not measured:
+
+| quantity | value |
+|---|---|
+| date; `use_friction` and `k_pos_x` as found | |
+| x rests lowest / highest / steady / band, mm: at home; where a press starts; at home with compensation on | |
+| x after 3 s on a fresh command, mm, each run | |
+| sheet 24's pulls, if made: stiffness, steady force, friction | |
+| from the disc: stiffness up / down (N/m), steady force, friction (N) | |
+| left pad, right pad: counts per N, largest error %, bends? same way down? | |
+| both pads added against the scale, % at 5 / 10 / 15 / 20 N | |
+| each pad's zero at the start and at the end, counts | |
+| pad layout: rows × columns, the edges of row 0 and column 0, size in mm | |
+| taxels that never read, and that read untouched, left / right | |
+| the skins' topics and message types, rate, longest gap | |
+| button: five click forces, travel to click / in full, cap diameter | |
+| button position, base frame: mean and spread x / y / z; in the TCP frame at home | |
+| the text of `dric_oakcam_franka_umi` | |
+| anything unexpected | |
+
+**Keep** `outputs/sheet24` and `outputs/sheet25`, photos included: copy them to
+the original GPU PC with the other real-robot data.
+
+**Result:** not run yet. `log_skins.py` was run against ROS 2 Humble with made-up
+skins (two topics of different types at 200 Hz, none lost), not on the robot.
