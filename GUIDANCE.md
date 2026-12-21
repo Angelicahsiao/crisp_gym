@@ -469,14 +469,14 @@ a shared ROS executor (A8) unless shutdown problems are seen.
 
 - **Goal.** An import error in a GPU-side script fails CI instead of failing on
   the GPU PC.
-- **As done.** `tests/test_cli_help.py` starts 28 scripts with `--help` in a
+- **As done.** `tests/test_cli_help.py` starts 29 scripts with `--help` in a
   subprocess: `add_environment_state`, `audit_command_residual`,
   `inspect_dataset`, `check_tactile_sync`, `check_schema_drift`,
   `fix_dataset_task`, `swap_action_offline`, `migrate_euler_delta_to_rot6d`,
   `postprocess_align_datasets`, `viz_encoder_attention`, `groot_preflight`,
   `deploy_preflight`, `relabel_command`, `inspect_tactile`,
   `score_tactile_force`, `compare_tactile`, `tactile_corrector`, `rest_offset`,
-  `rest_offset_live`, `scripts/code_metrics.py`,
+  `rest_offset_live`, `log_skins`, `scripts/code_metrics.py`,
   `scripts/policy_server.py`, `crisp_gym/sim/spring_pad.py`,
   `crisp_gym/sim/button_dataset.py`, `crisp_gym/sim/button_rollout.py`,
   `crisp_gym/sim/button_view.py`, `crisp_gym/sim/fr3_pick_place.py`,

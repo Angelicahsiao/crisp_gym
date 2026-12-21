@@ -1699,6 +1699,16 @@ with. RUN_SHEETS sheet 24 is the protocol.
 python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet24
 ```
 
+**The skins beside it.** `log_skins.py`, in a second terminal, writes every
+message of the skins' topics to CSV (any message type, raw, one file per topic
+in a new folder) with the same clock as `samples.csv`, so known forces on the
+fingertips give counts per newton and the arm's stiffness at once. It only
+listens. RUN_SHEETS sheet 25 is the protocol.
+
+```bash
+python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/sheet25/skins_zero_start --seconds 60
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:

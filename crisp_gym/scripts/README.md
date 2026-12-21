@@ -214,6 +214,21 @@ written as it goes. It moves the arm only to home it. Needs ROS and crisp_py;
 python -u rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet24
 ```
 
+### `log_skins.py` — the fingertip skins' messages, as they come (robot PC, only listens)
+
+Writes every message of the topics given to a CSV file per topic in a new
+folder: a row per message, every number in it a column named by its path
+(`data[0]`, `header.stamp.sec`), raw. Any message type will do; it is looked up
+in the ROS graph. Rows carry the clock of `rest_offset_live.py`'s `samples.csv`
+(`t_s`), so the skins and the arm are put side by side by time. Once a second
+it prints each topic's messages and the sum of its longest array, the taxels;
+at the end (`--seconds`, Ctrl-C or `kill`) the rate and the longest gap, also
+in `summary.json`. Needs ROS; `--help` works without it (RUN_SHEETS sheet 25).
+
+```bash
+python -u log_skins.py --topics /LEFT /RIGHT --out outputs/sheet25/skins_zero_start --seconds 60
+```
+
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
 
 The robot recording first, then the handheld one. Six parts on each skin's
