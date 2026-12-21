@@ -152,9 +152,9 @@ feature's section in the same commit.
 | F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
-| F6 | Gripper command as a label | FAKES | no dataset has it; the swap tool ignores the gripper | robot, then code |
-| F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3) | cloud, then GPU PC, then research |
+| F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
+| F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation, but read the simulator's live button position, which a robot does not have | cloud, then GPU PC, then research |
 | F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
@@ -371,15 +371,24 @@ from remote; keep it so.
 at a surface. A model trained on it never commands a squeeze.
 
 **Exists.** The record source `gripper.target_width_normalized`, already listed
-in `umi_robot_full_record.yaml` as `extra.gripper_target`. No dataset has the
-column yet. `swap_action_offline.py` swaps the arm only. Audit step E reads it.
+in `umi_robot_full_record.yaml` as `extra.gripper_target`. No robot dataset has
+the column yet; the simulated pick and place has it (F7,
+`crisp_gym/sim/pick_place_dataset.py`). `swap_action_offline.py
+--gripper-source extra.gripper_target` swaps the gripper with the arm. Audit
+step E reads it. In simulation the gripper label decides the grasp: a model
+trained on the measured opening closes to the box's width and never lifts it,
+one trained on the command lifts and places every box (RUN_SHEETS sheet 18).
 
 **To finish.**
 1. [robot] Record new data with `umi_robot_full_record.yaml`; confirm the
    column exists and moves (`inspect_dataset.py`, audit step E).
-2. [cloud] Add an option to the swap tool that also swaps the gripper
-   dimension, refusing when the column is missing or constant. Test it like the
-   arm swap.
+2. **Partly done 2026-12-12 (the assistant; sheet 18).** [cloud] Add an
+   option to the swap tool that also swaps the gripper dimension, refusing
+   when the column is missing or constant. Test it like the arm swap.
+   `--gripper-source` swaps it and refuses a missing column or one that is not
+   1-D (`tests/test_swap_action_offline.py`, and a copy of a simulated dataset
+   in `tests/test_sim_pick_place_dataset.py`). Not built: the refusal of a
+   column constant within every episode.
 
 **Trap.** It gives squeeze or no squeeze, not a graded force: the Robotiq
 applies its fixed effort once blocked.
@@ -424,8 +433,19 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
   scripted demonstrator; an inner and a tip skin on each finger; `--video`
   into a file. The arm and controller it shares with `fr3_button_task.py`
   are in `crisp_gym/sim/fr3_arm.py`. On 50 setups at 200, 400 and 800 N/m
-  every box is placed within 1 mm. No dataset writer, training or rollouts
-  yet. Tests: `tests/test_sim_fr3_pick_place.py`.
+  every box is placed within 1 mm. Tests: `tests/test_sim_fr3_pick_place.py`.
+- `crisp_gym/sim/pick_place_dataset.py`: writes those demonstrations as a
+  LeRobot dataset, UMI-style: the action is the pose and opening measured one
+  frame later; the commanded ones are in `extra.target_cartesian` and
+  `extra.gripper_target`. No camera: the box's centre and size and the
+  target's centre, in the TCP frame, follow the gripper in
+  `observation.state`. Tests: `tests/test_sim_pick_place_dataset.py`.
+- `crisp_gym/sim/pick_place_rollout.py`: runs checkpoints closed loop on new
+  setups through the deploy worker, the model driving the hand too, and scores
+  grasp, lift, placement (once, and at the end), grip, slip and whether the
+  box was touched again; `--replay measured|command` plays a demonstration's
+  label back instead of a model; `--video`. RUN_SHEETS sheet 18. Tests:
+  `tests/test_sim_pick_place_rollout.py`.
 
 **To finish.**
 1. **Done 2026-11-23 (commit `768f6ba`).** [cloud] A small task driven by a
@@ -460,6 +480,19 @@ time. Plan and simulators: `RESEARCH_FORCE_TACTILE.md`.
 6. [owner's PC] The real controller in MuJoCo (`FRANKA_FAKE_HARDWARE=true`).
    That scene has the arm only: no gripper, camera or torque topic, so the
    usual configs do not start on it as they are.
+7. **Pick and place at 400 N/m done 2026-12-12 (the assistant on the GPU PC,
+   sheet 18).** F1 with the hand: the pair trained as sheet 7's (200
+   demonstrations, seed 0; `multi_task_dit`, 3e-4, 200 epochs, checkpoint
+   032305). Both models follow their own label on held-out data (open loop
+   GOOD: err/move 0.17 command, 0.14 measured). On 50 new setups the command
+   model grasps, lifts and places every box once (median 2.8 mm off the
+   target, 20 N grip), the measured model none: it closes the hand to the
+   box's width and lifts an empty hand. Played back without a model, the
+   measured label also places none and the command label all, and a
+   measured arm with the commanded opening all (a one-off check, not in the
+   script): the opening decides it (F6).
+   Still open: the pair at 200 and 800 N/m; a stop at the end of the task
+   (the command model comes back for the placed box in 82 % of the setups).
 
 **Traps.** Use the simulator to compare variants, never for absolute numbers.
 Pinned by `tests/test_sim_spring_pad.py`: the touch sensor looks along its
@@ -486,6 +519,15 @@ Found building pick and place on the FR3 (fixes in `fr3_arm.py` and
   to 2 s after the lift. The demonstrator waits until the TCP is still (under
   1 mm/s for 0.2 s) before it measures where the box sits in the hand; then
   the sag is the box's weight over K to within 4 %.
+- The Franka Hand's skins barely give (0.04 mm at 20 N), so while it holds
+  a box the measured opening is the box's width to within that: a model
+  taught the measured opening closes to the width and grips with almost
+  nothing (0.1–0.25 N). The 20 N comes only from commanding the hand shut.
+- A model does not stop when the box is placed: the demonstrations end once
+  the hand is clear, and the scene after placing looks like the start of a
+  pick. Score the first placement and, apart from it, the state at the end
+  (`pick_place_rollout.py` reports both); the command model came back for the
+  box in 82 % (74 %) of the setups and held it again at 30 s in 7 (8).
 - The DiT launcher's dataset gate fails on "no cameras": `SKIP_PREFLIGHT=1` for
   simulated data, and nothing else fails. Simulated and robot contracts are
   deliberately not mixable (their state inputs differ).
@@ -537,6 +579,87 @@ from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
 a different gain), so a model fitted on `franka_electricbox` would label UMI
 data from patterns it never saw. Record the same task with the same grasp on
 both devices, and run `compare_tactile.py` on the pair before relabelling.
+**Online variant, tried in simulation 2026-12-13 (owner's choices; sheet
+19).** Instead of relabelling the data and training on the label, keep the
+model trained on the measured (UMI-style) label and put a second, small
+tactile model on top of it at run time: `crisp_gym/scripts/tactile_corrector.py`,
+run by `button_rollout.py --corrector`. Every frame it reads both skins (t-2..t),
+the measured position (t-2, t-1) and the policy's next targets (t..t+3; in
+training the dataset's label), no task state, and adds R f̂ / K to the
+command. Its target is the push ONE FRAME AHEAD, K R^T (command[t+1] −
+label[t]), which leads the push already there while pressing; that is what
+gets past the trap below. Fitted on `sim_button_k400` (7 s): on held-out
+contact frames 0.39 N (1.0 mm) from the target, against 0.96 N for holding
+the present push read without error and 6.63 N for no correction; on press
+frames it asks 0.33 N beyond the present push (true 0.52 N, same sign on
+97 %). Results on 50 setups (seed 2):
+- the measured LABEL replayed with the corrector on top clicks 86 % on the
+  spring and on the FR3 (alone 0 %, the command label 100 %), at 1.03–1.05 ×
+  the force the button needs, the demonstrator's 1.03–1.04: the corrector
+  supplies the push;
+- the measured-label DiT with the corrector clicks 22 % and 32 % on the
+  spring, 40 % and 30 % on the FR3 (two draws each; alone 0 %; the command
+  DiT 72–74 %, the relabelled one 78–80 %). The misses build to 0.77–0.81 ×
+  the needed force (median) and stop: the DiT lifts the fingertips on its
+  own learned timing, before the click (spring setups 1–4 traced), and the
+  corrector follows the lift. Neither model can tell when the click comes:
+  the DiT never saw a push, and the skins feel no click in this button (a
+  plain spring). In the replay the lift is the demonstration's own, after
+  its click. It also rarely slides on the panel afterwards (8–14 %; the
+  command DiT 72 %).
+Open: what decides when to leave the button. The DiT would need to see the
+contact (the skins as its input, F2) or the click; a corrector that sees
+the button (not tried: the owner chose contact-only inputs) would not move
+the DiT's lift.
+
+**A wrong button position, tried in simulation 2026-12-13 (sheet 20).** The
+button position the DiT reads (`observation.state.button_in_tcp`, its
+stand-in for vision) offset by a constant, `button_rollout.py
+--button-offset-mm`; the button and the corrector stay as they are. On 50
+setups (spring, one or two draws):
+- believed 2–10 mm LOWER: the DiT with the corrector clicks 92–100 %, at a
+  median 2–10 × the force the button needs, up to 261 N. Traced: the DiT's
+  own target stays 6–10 mm below the cap (it believes it has not arrived) and
+  the corrector adds its push on top every frame (see the trap below). The
+  command DiT drops to 60 %, 4 %, 4 % (not traced);
+- believed 2–5 mm HIGHER: the DiT stops above the cap; with the corrector it
+  clicks 0–4 %. The command DiT is unaffected (82–86 %);
+- sideways 4–16 mm: the corrector's clicks fall from 22–32 % to 2–30 %
+  (2–22 % from 8 mm on), its push to 0.58–0.73 of the need (median; 0.92
+  without the offset); the command DiT holds 74–86 % to 12 mm.
+So the contact-only corrector does not make the DiT robust to a wrong
+position, and a latent from the same DiT would carry the same wrong
+position. Open: a ceiling on the corrector's push; fitting it on plans that
+already enter the surface (the plan shifted by d, the target shifted by
+−K R^T d); the FR3.
+
+**Correctors that see the button, fitted on shifted plans, tried 2026-12-13
+(owner's choices; sheet 21).** `tactile_corrector.py --button` adds the button
+position the DiT reads; `--shift-height-mm -10 5` also fits on copies whose
+plan and button reading are moved by one height d per episode, the target
+dropping by K R^T d (height only: the skins stay valid);
+`button_rollout.py --push-ceiling-n` holds the push to a size (15.2 N, the
+largest push in the data). Three correctors, the same data: A (button), B
+(button + shifts), C (shifts). On sheet 20's offsets (50 setups, one draw):
+- the shifts are what take the plan's push off (held out, shifted plans:
+  B 0.30 N, C 0.46 N, A 5.16 N, the original 6.13 N); A behaves like the
+  original in the loop;
+- the button is what finds a button believed higher: B clicks 52–64 % at +2
+  and +5 mm, the original and A 0–10 %, C 10–24 %. The owner's point holds
+  once the corrector is fitted on examples where the reading and the contact
+  disagree;
+- B with the ceiling clicks 50–80 % at every height offset (none: 74 %), 0–4
+  setups of 50 past twice the force needed, the largest force 23 N; the
+  command DiT 4–86 % on the same offsets. Without an offset B clicks 62–74 %
+  against the original's 26–28 % (not traced);
+- the ceiling bounds every corrector (the largest force 30 N, against 319 N
+  without) but leaves the original and A pushing twice what weak buttons need
+  on a button believed lower;
+- sideways no corrector helps (0–48 %; the command DiT 54–86 %).
+Open: shifts sideways, which need demonstrations that press off-centre; the
+FR3; second draws; B on top of the command DiT; why B clicks more without an
+offset.
+
 **Step 2 on real data, offline (2026-12-17, RUN_SHEETS sheet 23):**
 `score_tactile_force.py --target command` scores the command fit on
 `franka_electricbox` per kind of frame, beside `none` (no correction) and the
@@ -554,7 +677,15 @@ training copies (predicted and true command) for a robot pair.
 3. Relabel handheld data into a NEW column. Never overwrite `action`.
 
 **Traps.** It is a labelling model, not a controller: applied online it only
-sustains whatever force is already there. The residual means something only
+sustains whatever force is already there (the online corrector above is trained
+on the push one frame ahead for that reason). The online corrector in turn was
+fitted under a plan that never enters the surface (the measured label), so for
+it the felt force is its own push: under a policy whose target already lies
+inside the surface it raises the force every frame, with no ceiling (sheet 20:
+up to 261 N with the button believed 2–10 mm lower). Do not run it on a robot
+without a ceiling, nor on top of a policy that pushes by itself. Fitting it on
+plans shifted in height teaches it to take that push off (sheet 21); reading
+the button without those shifts does not. The residual means something only
 together with the stiffness it was recorded at; use `K × residual`. Tactile is
 on hold (F9), so on the Franka the input today is joint torque, which a
 handheld device does not have.

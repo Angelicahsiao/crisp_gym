@@ -31,6 +31,12 @@ as the online script.
 e.g. extra.command_relabelled, the command PREDICTED by relabel_command.py
 (ROADMAP F8). The marker then names that column.
 
+`--gripper-source <column>` also replaces the gripper dim, from a 1-D column in
+the same units: extra.gripper_target, the COMMANDED opening
+(umi_robot_full_record.yaml). Grasping needs it: the measured width stops at
+the object, the command goes on below it and that is what squeezes. Without
+the option the recorded gripper stays, as before.
+
 GPU-PC / preprocessing script: numpy + pandas + pyarrow, crisp-import-free.
 Reuses the stats helpers from migrate_euler_delta_to_rot6d.py (same directory).
 
@@ -75,13 +81,21 @@ TARGET_KEY = "extra.target_cartesian"
 ARM_DIMS = 9  # pos(3) + rot6d(6); action dim 9 is the gripper, kept as-is
 
 
-def swap_arm(act: np.ndarray, tc: np.ndarray, arm_dims: int = ARM_DIMS) -> np.ndarray:
+def swap_arm(
+    act: np.ndarray,
+    tc: np.ndarray,
+    arm_dims: int = ARM_DIMS,
+    gripper: np.ndarray | None = None,
+) -> np.ndarray:
     """Return a copy of `act` [N, A] with its first `arm_dims` cols set to `tc`.
 
-    The remaining columns of `act` (the gripper) are untouched. `tc` is [N, >=arm_dims].
+    The remaining columns of `act` (the gripper) are untouched, unless `gripper`
+    ([N] or [N, 1]) is given: then the last column becomes it. `tc` is [N, >=arm_dims].
     """
     out = np.asarray(act, dtype=np.float32).copy()
     out[:, :arm_dims] = np.asarray(tc, dtype=np.float32)[:, :arm_dims]
+    if gripper is not None:
+        out[:, -1] = np.asarray(gripper, dtype=np.float32).reshape(len(out))
     return out
 
 
@@ -93,20 +107,24 @@ def _col_to_2d(series, width: int | None = None) -> np.ndarray:
     return arr
 
 
-def _assert_features(info: dict, source: str = TARGET_KEY) -> None:
+def _assert_features(
+    info: dict, source: str = TARGET_KEY, gripper_source: str | None = None
+) -> None:
     features = info.get("features", {})
-    for key, dims in ((ACTION_KEY, ARM_DIMS + 1), (source, ARM_DIMS)):
+    layouts = {ACTION_KEY: "[pos3,rot6d6,gripper]", source: "[pos3,rot6d6]"}
+    needed = [(ACTION_KEY, ARM_DIMS + 1), (source, ARM_DIMS)]
+    if gripper_source is not None:
+        needed.append((gripper_source, 1))
+        layouts[gripper_source] = "[gripper]"
+    for key, dims in needed:
         if key not in features:
             raise KeyError(
-                f"dataset has no '{key}' feature; need both '{ACTION_KEY}' and "
-                f"'{source}'. present: {sorted(features)}"
+                f"dataset has no '{key}' feature; need "
+                f"{', '.join(repr(k) for k, _ in needed)}. present: {sorted(features)}"
             )
         d = int(np.prod(features[key]["shape"]))
         if d != dims:
-            raise ValueError(
-                f"'{key}' is {d}D, expected {dims}D "
-                f"({'[pos3,rot6d6,gripper]' if key == ACTION_KEY else '[pos3,rot6d6]'})."
-            )
+            raise ValueError(f"'{key}' is {d}D, expected {dims}D ({layouts[key]}).")
 
 
 def _assert_target_varies(src: Path, atol: float, source: str = TARGET_KEY) -> None:
@@ -141,7 +159,8 @@ def run(args) -> int:
 
     info = load_info(src)
     source = getattr(args, "source", TARGET_KEY)
-    _assert_features(info, source)
+    gripper_source = getattr(args, "gripper_source", None)
+    _assert_features(info, source, gripper_source)
     _assert_target_varies(src, args.atol, source)
 
     if args.dry_run:
@@ -160,7 +179,8 @@ def run(args) -> int:
         df = pd.read_parquet(pf).reset_index(drop=True)
         act = _col_to_2d(df[ACTION_KEY], ARM_DIMS + 1)
         tc = _col_to_2d(df[source], ARM_DIMS)
-        new_act = swap_arm(act, tc)
+        gripper = None if gripper_source is None else _col_to_2d(df[gripper_source], 1)
+        new_act = swap_arm(act, tc, gripper=gripper)
         df[ACTION_KEY] = list(new_act)
         df.to_parquet(pf, index=False)
         total += len(df)
@@ -178,18 +198,25 @@ def run(args) -> int:
 
     # Provenance: the action column's arm dims are now the COMMANDED pose. Schema
     # is unchanged, so info.json is untouched; this marks the semantics.
+    gripper_note = (
+        "gripper (dim 9) is the recorded next_tcp_pose gripper"
+        if gripper_source is None
+        else f"gripper (dim 9) is {gripper_source} (the COMMANDED opening)"
+    )
+    marker = {
+        "source": source,
+        "pose_repr": "absolute",
+        "layout": "[x, y, z, rot6d(6), gripper]",
+        "note": f"ARM dims (0-8) are {source} (the pose COMMANDED to "
+        "the CIC, or its prediction for extra.command_relabelled); "
+        f"{gripper_note}. Same-frame swap. Observations unchanged.",
+    }
+    if gripper_source is not None:
+        marker["gripper_source"] = gripper_source
     (out / "meta" / "action_repr.json").write_text(
         json.dumps(
             {
-                "action": {
-                    "source": source,
-                    "pose_repr": "absolute",
-                    "layout": "[x, y, z, rot6d(6), gripper]",
-                    "note": f"ARM dims (0-8) are {source} (the pose COMMANDED to "
-                    "the CIC, or its prediction for extra.command_relabelled); "
-                    "gripper (dim 9) is the recorded next_tcp_pose gripper. "
-                    "Same-frame swap. Observations unchanged.",
-                },
+                "action": marker,
                 "derived_from": str(src),
             },
             indent=2,
@@ -214,6 +241,12 @@ def main():
         default=TARGET_KEY,
         help="9-D pose column whose values become the action's arm dims "
         "(default extra.target_cartesian; extra.command_relabelled for a relabelled copy).",
+    )
+    p.add_argument(
+        "--gripper-source",
+        default=None,
+        help="1-D column whose values become the action's gripper dim, e.g. "
+        "extra.gripper_target (the commanded opening). Default: keep the recorded gripper.",
     )
     p.add_argument(
         "--atol",

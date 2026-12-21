@@ -1928,11 +1928,548 @@ itself in torque mode; left in, the hand stayed on the cap and never slid.
 
 ---
 
+## Sheet 18 · Pick and place on the FR3: the UMI-style label against the command (ROADMAP F7)
+
+**Why.** On the button (sheets 6–10, 17) a model trained on the measured pose,
+the label a handheld UMI recording holds, never pushes. Pick and place adds
+the hand: while it holds a box, the measured opening is the box's width (the
+skins barely give), while the command is closed, and the 20 N grip comes from
+that difference. Does a model trained on the measured pose and opening still
+grasp, lift and place? The pair is trained as sheet 7's: same settings and
+seed, the two datasets differ only in the action column. No camera: the box's
+centre and size and the target's centre, in the TCP frame, are in
+`observation.state` after the gripper (as the button's position is).
+
+**The machine.** As sheet 17: the new GPU PC, `~/workspace/crisp_gym`,
+`~/.venvs/lerobot`, the DiT launcher in `~/workspace/`, MuJoCo Menagerie in
+`~/workspace/mujoco_menagerie`. Messages from torchcodec about FFmpeg versions
+are expected throughout.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. One demonstration, nothing written.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --preview --stiffness 400
+```
+
+**Works:** `400 N/m | box 47 x 38 x 42 mm, 471 g | 255 frames, 17.0 s`, the box
+placed 0.0 mm from the target, `hand while holding: measured 54.2 mm,
+commanded 0.0 mm`, the inner skin at 20.0 N.
+
+3. The datasets at 400 N/m: 200 episodes (seed 0) for training, 20 (seed 1)
+   held out. About 6 minutes and 35 seconds.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --root ~/workspace/datasets/sim_pick_place_k400/lerobot --stiffness 400 --episodes 200 --seed 0
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/sim/pick_place_dataset.py --root ~/workspace/datasets/sim_pick_place_k400_heldout/lerobot --stiffness 400 --episodes 20 --seed 1
+```
+
+**Works:** `Done: 200 episodes, 51687 frames, 0 skipped (failed), at 400 N/m`
+and `Done: 20 episodes, 5293 frames, 0 skipped (failed), at 400 N/m`.
+
+4. The command copies: the arm from `extra.target_cartesian` and, new here,
+   the hand from `extra.gripper_target` (without `--gripper-source` the copy
+   would keep the measured opening).
+
+```bash
+cd ~/workspace && for ds in sim_pick_place_k400 sim_pick_place_k400_heldout; do ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/swap_action_offline.py --input datasets/$ds/lerobot --output datasets/${ds}_cmd/lerobot --gripper-source extra.gripper_target; done
+```
+
+**Works:** each copy's `meta/action_repr.json` has `"source":
+"extra.target_cartesian"` and `"gripper_source": "extra.gripper_target"`.
+
+5. The labels alone, before any training: each setup's demonstration label
+   played back through the deploy path, on 50 new setups (seed 2). About 7
+   minutes.
+
+```bash
+cd ~/workspace && ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/pick_place_rollout.py --replay measured --replay command --stiffness 400 --out output/pick_place/replays_k400.json
+```
+
+6. The pair, sheet 7's settings (`IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500`,
+   learning rate 3e-4, seed 1000), command first. About 1 h 45 min each; the
+   target checkpoint is 032305 (200 epochs).
+
+```bash
+cd ~/workspace && source ~/.venvs/lerobot/bin/activate && for run in command measured; do if [ "$run" = command ]; then ds=sim_pick_place_k400_cmd; else ds=sim_pick_place_k400; fi; SKIP_PREFLIGHT=1 IN_MEMORY=1 EPOCHS=200 WARMUP_STEPS=500 DATASET=$HOME/workspace/datasets/$ds/lerobot DATASET_NAME=$ds OUT=$HOME/workspace/output/train/sim_pp_dit_k400_$run ./train_multi_task_dit_server.sh --seed=1000 --policy.optimizer_lr=3e-4 > output/train/sim_pp_dit_k400_$run.console.log 2>&1; echo "$run exit $?"; done
+```
+
+**Works:** `command exit 0`, `measured exit 0`; the console logs say
+`observation.state: widened 19 -> 25 dims`.
+
+7. Open loop on the held-out data, each model on its own label.
+
+```bash
+cd ~/workspace && for run in command measured; do if [ "$run" = command ]; then ds=sim_pick_place_k400_heldout_cmd; else ds=sim_pick_place_k400_heldout; fi; echo "== $run"; ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/scripts/check_policy_openloop.py --path output/train/sim_pp_dit_k400_$run/checkpoints/032305/pretrained_model --repo-id $ds --root $HOME/workspace/datasets/$ds/lerobot --episodes 0 1 2 3 4 2>&1 | grep -E "re-observe after|verdict:"; done
+```
+
+8. Closed loop: the demonstrator, both replays and both models on the same 50
+   setups, 30 s each, and a video of the first two setups of each. About 20
+   minutes.
+
+```bash
+cd ~/workspace && HF_HOME=$HOME/workspace/.home/.cache/huggingface MUJOCO_GL=egl ~/.venvs/lerobot/bin/python crisp_gym/crisp_gym/sim/pick_place_rollout.py --checkpoint output/train/sim_pp_dit_k400_measured/checkpoints/032305/pretrained_model --checkpoint output/train/sim_pp_dit_k400_command/checkpoints/032305/pretrained_model --replay measured --replay command --out output/pick_place/rollouts_k400.json --video output/videos/pick_place_models_k400.webm
+```
+
+**Works:** the table under `50 setups (seed 2), FR3, 400 N/m, grip 20 N, 30 s
+each`, the reasons per source, `wrote output/videos/pick_place_models_k400.webm`
+and `wrote output/pick_place/rollouts_k400.json`. "Placed once" counts a box
+set down on the target and let go at any moment; "placed at end" one still
+there, untouched, at 30 s; "touched again" one the model came back for after
+placing it. The demonstrations end once the hand is clear, so a model has
+never seen what to do after that.
+
+**Paste back:** the `Done:` lines of step 3, the tables of steps 5 and 8, the
+two verdict lines of step 7, and what the video showed.
+
+**Result (2026-12-12, the assistant on the new GPU PC; before commit).**
+- Step 2 as above: the hand holds the box's 46.6 mm side at 54.2 mm measured
+  (box + skins) while commanded to 0.0 mm; the 20 N come from that gap.
+- Step 3: `Done: 200 episodes, 51687 frames, 0 skipped` and `Done: 20
+  episodes, 5293 frames, 0 skipped`, in 6 min and 35 s (written side by side).
+- Step 5, the labels alone (7 min 19 s):
+
+| | grasp | lift | placed | error | grip | slip | placed at |
+|---|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.6 s |
+| replay: measured label | 0 % | 0 % | 0 % | 145.8 mm | – | – | – |
+| replay: command label | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.7 s |
+
+  The measured label commands the opening the hand measured while holding,
+  the box plus its skins, so the hand's servo has almost no gap to push
+  across: 0.09 N on a 36.8 mm box, 0.25 N on a 53.3 mm one, and the box stays
+  on the table. A
+  one-off replay (not in the script) of the measured ARM with the commanded
+  OPENING placed all 50 (0.4 mm, 20.0 N): at 400 N/m the opening decides it.
+- Step 6: both trainings exit 0, 1 h 44 min each (45,227 steps, ~7.3 steps/s;
+  the target checkpoint 032305 is 200 epochs). Last loss lines: command
+  0.002, measured 0.001.
+- Step 7, held out, 200 frames: command `err/move 0.17; predicted motion =
+  0.99x`, GOOD, gripper error 0.018; measured `err/move 0.14; 1.03x`, GOOD,
+  gripper error 0.009. Each model follows its own label.
+- Step 8 (12 min 14 s), with the first run in brackets (that run scored two
+  boxes the measured model knocked over as off the table; the scoring was
+  corrected and step 8 run again):
+
+| | grasp | lift | placed once | placed at end | error at end | grip | slip | placed at (first) | touched again |
+|---|---|---|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.6 s | 0 % |
+| replay: measured label | 0 % | 0 % | 0 % | 0 % | 145.8 mm | – | – | – | – |
+| replay: command label | 100 % | 100 % | 100 % | 100 % | 0.2 mm | 20.0 N | 0.1 mm | 15.7 s | 0 % |
+| measured model | **0 %** (4 %) | 0 % (0 %) | **0 %** (0 %) | 0 % (0 %) | 148.3 mm | – | – | – | – |
+| command model | **100 %** (100 %) | 100 % (100 %) | **100 %** (100 %) | 86 % (84 %) | 2.8 mm (2.9 mm) | 20.0 N | 0.2 mm | 17.1 s (17.4 s) | 82 % (74 %) |
+
+  Why not placed at the end: the measured model `not grasped 50, not lifted
+  50, off the target 50, tilted 1` (one tall box knocked over); the command
+  model `still held 7` (8): it had placed those boxes, came back, and was
+  holding them again at 30 s. The command model first places a box at
+  13.5–23.8 s, the demonstrator at 12.9–18.2 s; on four setups traced phase
+  by phase it grasps 0–1.6 s and lets go 0.3–6.5 s later than the
+  demonstrator, and is slower, not lost.
+- The video, `~/workspace/output/videos/pick_place_models_k400.webm`, 295 s:
+  the demonstrator, the two replays, the measured model and the command
+  model on setups 0 and 1. The measured model closes the hand to 44.4 mm on
+  setup 0's box, held at 44.5 mm (0.0 N and 0.1 N on the skins, against the
+  demonstrator's 20 N), and to 60.9 mm on setup 1's, held at 61.0 mm (0.3 N
+  and 0.0 N), then lifts an empty hand and leaves the box where it stood.
+  The command model commands the hand shut on the box (20.0 N on each skin),
+  lifts it, sets it on the target and has let go by 17.8 s. In the first
+  run's video (`..._run1.webm`, kept) the same, and the command model comes
+  down around the placed box again at 23.8 s.
+- Kept: `~/workspace/output/pick_place/` (the logs, `replays_k400.json`,
+  `rollouts_k400.json`, `rollouts_k400_run1.json`, the training script
+  `train_pair_k400.sh`), the runs in
+  `~/workspace/output/train/sim_pp_dit_k400_{command,measured}`.
+- Not run: the pair at 200 and 800 N/m; the `last` checkpoints (045227);
+  a stop at the end of the task; a robot.
+
+---
+
+## Sheet 19 · A tactile corrector on top of the UMI-style button model (ROADMAP F8, online)
+
+**Why.** The DiT trained on the measured pose (the label a handheld UMI
+recording holds) never pushes the button: 0 % clicks (sheets 6–10). Sheet 8
+fixed the LABEL offline (relabel, then train). This tries the other way: keep
+that model as it is and put a second, small tactile model on top of it at run
+time, which adds the push every frame. Its inputs are what exists at run time:
+both skins (this frame and the two before), the measured position (the two
+frames before) and the DiT's next four targets; no button position (owner's
+choice: contact only). Its target is the push one frame ahead, which leads the
+push already there while pressing (ROADMAP F8's trap: a model that only reads
+the present push never raises it).
+
+**The machine.** As sheet 18: `~/workspace/crisp_gym`, `~/.venvs/lerobot`, the
+datasets of sheet 7 in `~/workspace/datasets` (`sim_button_k400`,
+`sim_button_k400_heldout`), the measured-label DiT in
+`~/workspace/output/train/sim_dit_k400_measured_lr3e-4`.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Fit the corrector on the 200 demonstrations, score it on the 20 held out.
+   Seconds.
+
+```bash
+cd ~/workspace/crisp_gym && ~/.venvs/lerobot/bin/python crisp_gym/scripts/tactile_corrector.py --dataset ~/workspace/datasets/sim_button_k400/lerobot --heldout ~/workspace/datasets/sim_button_k400_heldout/lerobot --stiffness 400 --output ~/workspace/output/correctors/button_k400
+```
+
+**Works:** two tables (train, heldout); on the held-out contact frames the
+corrector's RMSE is well under "hold the push" and far under "no correction".
+
+3. The labels replayed: each setup's demonstration label played back through
+   the deploy path, without and with the corrector, on the spring and on the
+   FR3 (50 setups, seed 2). About 1 minute on the spring, 3.5 on the FR3.
+
+```bash
+cd ~/workspace/crisp_gym && C=~/workspace/output/correctors && for robot in spring fr3; do ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --replay measured --replay command --out $C/replay_$robot.json; ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --replay measured --corrector $C/button_k400 --no-reference --out $C/replay_corrected_$robot.json; done
+```
+
+**Works:** the measured label clicks 0 %, the command label 100 %, the
+measured label with the corrector most setups.
+
+4. The measured-label DiT with the corrector, spring and FR3. About 1 and 2
+   minutes.
+
+```bash
+cd ~/workspace/crisp_gym && C=~/workspace/output/correctors && M=~/workspace/output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && for robot in spring fr3; do ~/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py --robot $robot --checkpoint $M --corrector $C/button_k400 --no-reference --out $C/rollouts_corrected_$robot.json; done
+```
+
+**Works:** a row `sim_dit_k400_measured_lr3e-4@012570 + corrector` in each table.
+
+### Result (2026-12-13, this PC)
+
+- Step 2 (7 s): on the 20 held-out episodes, against the push one frame ahead:
+
+| | contact frames | free motion |
+|---|---|---|
+| no correction | 6.63 N (16.6 mm) | 3.33 N (8.3 mm) |
+| hold the push of this frame, read without error | 0.96 N (2.4 mm) | 0.93 N (2.3 mm) |
+| corrector | **0.39 N (1.0 mm)**, R² 0.99 | 0.17 N (0.4 mm) |
+
+  On held-out press frames it asks 0.33 N beyond the push already there (the
+  true lead 0.52 N; the same sign on 97 % of them), on release frames 1.83 N
+  below it (true 1.86 N).
+- Steps 3 and 4, 50 setups (seed 2), 400 N/m, 20 s each. The DiT with the
+  corrector was run twice: once by the one-off comparison script
+  (`~/workspace/output/plots/button_compare.py --add`, which calls the same
+  `rollout`), then by step 4's command; both draws are given (first / second).
+  The DiTs without it are from the same setups, run earlier the same day:
+
+| | spring: click | +slide | push/need | FR3: click | +slide | push/need |
+|---|---|---|---|---|---|---|
+| scripted demonstrator | 100 % | 100 % | 1.03 | 100 % | 100 % | 1.04 |
+| replay: measured label | 0 % | 0 % | – | 0 % | 0 % | – |
+| replay: command label | 100 % | 100 % | 1.02 | 100 % | 100 % | 1.04 |
+| replay: measured label + corrector | **86 %** | 86 % | 1.03 | **86 %** | 22 % | 1.05 |
+| measured DiT | 0 % | 0 % | – | 0 % | 0 % | – |
+| measured DiT + corrector | **22 % / 32 %** | 12 % / 14 % | 1.12 / 1.22 | **40 % / 30 %** | 8 % / 14 % | 1.25 / 1.12 |
+| command DiT | 72 % | 72 % | 1.36 | 74 % | 72 % | 1.26 |
+| tactile-relabelled DiT (sheet 8's way) | 78 % | – | 1.34 | 80 % | – | 1.25 |
+
+- Reading: the corrector supplies the push. On the measured label's own
+  timing it clicks 86 %, at the force the button needs (the demonstrator's
+  1.03–1.04), the time to click 2.53–2.60 s against 2.63 s. On the DiT it
+  clicks 22–40 %. The DiT's misses build to 0.81 (spring) and 0.77 (FR3) of
+  the needed force (median) and stop: on spring setups 1–4, traced frame by
+  frame, the DiT lifts the fingertips on its own learned timing before the
+  click, and the corrector follows the lift. Neither model knows when the
+  click comes: the DiT never saw a push, and this button has no snap for
+  the skins to feel. The difference between the two robots is within the
+  spread of two draws (22–32 % against 30–40 %).
+- The figures (one-off, not in the repository):
+  `~/workspace/output/plots/button_compare_spring_corrected.png` and
+  `..._fr3_corrected.png` (and `.svg`), the first draw.
+- Kept: `~/workspace/output/correctors/` (`button_k400/`, the logs and JSON of
+  steps 2–4), `~/workspace/output/plots/traces_{spring,fr3}_corrected.pkl`.
+- Not run: a corrector that sees the button; a policy that sees the skins
+  (ROADMAP F2); the DiT's other checkpoints; other stiffnesses; hand-held
+  demonstrations (sheet 9's); a robot.
+
+---
+
+## Sheet 20 · A wrong button position: the corrector and the DiTs (ROADMAP F8, online)
+
+**Why.** In this simulation the button position (3 numbers,
+`observation.state.button_in_tcp`) is the DiT's stand-in for vision and, with
+its pose input relative to the present frame, its only clue to where the panel
+is. A camera that places the button wrongly is that input off by a constant.
+The corrector of sheet 19 does not read it. This asks how the measured DiT
+alone, the same DiT with the corrector and the command DiT fare when the
+position they read is wrong: the baseline before passing the DiT's state (a
+latent) to the corrector (the owner's question, 2026-12-13).
+`button_rollout.py --button-offset-mm DX DY DZ` moves only what the models
+read; the button, the scoring, the scripted reference and the corrector keep
+the true button.
+
+**The machine.** As sheet 19, with its corrector `button_k400` (step 2).
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. 13 offsets in mm, world frame: x along the jaw axis, y along the
+   fingertips, z up (+z: the button believed higher than it is). Two calls
+   each: both DiTs, then the measured DiT with the corrector. 50 setups (seed
+   2), 20 s each. About 2.5 minutes per offset one after the other; this PC ran
+   four calls at a time in 10 minutes.
+
+```bash
+cd ~/workspace/crisp_gym && O=~/workspace/output/offsets && mkdir -p $O && T=~/workspace/output/train && M=$T/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && C=$T/sim_dit_k400_command_lr3e-4/checkpoints/012570/pretrained_model && K=~/workspace/output/correctors/button_k400 && R="$HOME/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py" && for o in "none 0 0 0" "z-10 0 0 -10" "z-5 0 0 -5" "z-2 0 0 -2" "z+2 0 0 2" "z+5 0 0 5" "x+4 4 0 0" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+6 0 6 0" "y+12 0 12 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; ref=--no-reference; [ $n = none ] && ref=; $R --button-offset-mm "$@" --checkpoint $M --checkpoint $C $ref --out $O/${n}_models.json > $O/${n}_models.log 2>&1; $R --button-offset-mm "$@" --checkpoint $M --corrector $K --no-reference --out $O/${n}_corrected.json > $O/${n}_corrected.log 2>&1; done; tail -n 4 $O/*.log
+```
+
+**Works:** every log ends with its table, whose header names the offset ("the
+button the models read moved (…)"); the scripted demonstrator row is in
+`none_models.log` only (it presses the true button). The logs also hold
+lerobot's video-decoder probe ("Could not load this library: libavutil…"):
+harmless here, as in sheet 19.
+
+3. A second draw of the corrector where it came within 10 points of the DiT
+   alone (0 %), in the same shell:
+
+```bash
+for o in "z+2 0 0 2" "z+5 0 0 5" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; $R --button-offset-mm "$@" --checkpoint $M --corrector $K --no-reference --out $O/${n}_corrected_draw2.json > $O/${n}_corrected_draw2.log 2>&1; done
+```
+
+### Result (2026-12-13, this PC)
+
+50 setups (seed 2), spring, 400 N/m; buttons need 5–15 N. Per cell: touched
+the cap / clicked / clicked and slid, in %. Where a second draw was run, the
+two draws are given as first · second. The corrector's peak force is the
+median over the 50 setups, the largest in brackets; "> 2×" counts setups whose
+peak passed twice what their button needs. No artefacts in any run.
+
+| offset (mm) | measured DiT | measured DiT + corrector | its peak force | > 2× | command DiT |
+|---|---|---|---|---|---|
+| none | 96 / 0 / 0 | 100 / 28 / 18 | 8.3 N (26.4) | 6 | 100 / 80 / 80 |
+| z −10 | 100 / 0 / 0 | 100 / **100** / 12 | **76.3 N (261.0)** | **50** | 100 / 4 / 0 |
+| z −5 | 100 / 0 / 0 | 100 / **100** / 80 | **43.9 N (117.1)** | **49** | 100 / 4 / 0 |
+| z −2 | 100 / 0 / 0 | 100 / 92 / 60 | 19.6 N (237.9) | 29 | 100 / 60 / 38 |
+| z +2 | 44 / 0 / 0 | 92 / 4 / 0 · 98 / 0 / 0 | 4.8 N (20.6) | 0 | 100 / 82 / 82 |
+| z +5 | 2 / 0 / 0 | 36 / 0 / 0 · 24 / 0 / 0 | 0.4 N (7.8) | 0 | 100 / 86 / 84 |
+| x +4 | 86 / 0 / 0 | 100 / 30 / 8 | 7.9 N (28.6) | 5 | 100 / 78 / 78 |
+| x +8 | 92 / 0 / 0 | 100 / 8 / 2 · 98 / 22 / 4 | 5.6 N (26.5) | 3 | 100 / 74 / 74 |
+| x +12 | 96 / 0 / 0 | 100 / 10 / 0 · 98 / 8 / 2 | 6.3 N (20.5) | 1 | 100 / 76 / 74 |
+| x +16 | 80 / 0 / 0 | 92 / 2 / 0 · 96 / 14 / 2 | 5.0 N (19.7) | 2 | 100 / 62 / 58 |
+| y +6 | 90 / 0 / 0 | 100 / 22 / 6 | 7.0 N (30.1) | 10 | 100 / 86 / 86 |
+| y +12 | 88 / 0 / 0 | 100 / 12 / 2 | 7.7 N (18.2) | 2 | 100 / 78 / 72 |
+| y +16 | 74 / 0 / 0 | 86 / 8 / 2 · 90 / 10 / 2 | 5.5 N (20.6) | 1 | 94 / 54 / 50 |
+
+The scripted demonstrator: 100 / 100 / 100, peak 9.4 N (14.9).
+
+- **Button believed lower (z −2 to −10): the corrector pushes without a
+  ceiling.** It clicks 92–100 %, but at 2–10 × the force the button needs
+  (median) and up to 261 N; at −5 and −10 mm nearly every setup goes past
+  twice the need. Traced on setups 0–2 at 0, −5 and −10 mm
+  (`offset_trace.py`): the DiT's own target stays 6–10 mm below the true cap
+  top (it believes it has not arrived yet), and the corrector adds its push on
+  top of the force that target already makes; its added offset climbs to
+  63–205 mm. The force rises 12–39 N in the 10 frames after the first touch,
+  against 2–7 N without the offset. The corrector was fitted with a plan that
+  never enters the surface (the measured label), so for it the felt force is
+  its own push; under a target that already pushes, it raises the force again
+  every frame. The command DiT, which pushes by itself, mostly fails here
+  instead (60 %, 4 %, 4 %; peaks 5–9 N): not traced; it reaches the cap but
+  does not ramp its push as it does without the offset.
+- **Button believed higher (z +2, +5): the corrector cannot reach it.** The
+  measured DiT stops above the cap (touched 44 % and 2 %). The corrector's
+  lead before contact (about 3.5 mm) gets it there more often (92–98 %,
+  24–36 %), but it clicks 0–4 % in two draws. The command DiT is unaffected
+  (82 %, 86 %): believing the cap higher, it starts its press early and its
+  command keeps descending.
+- **Sideways: the corrector pushes less.** The cap is still touched on
+  86–100 %. The corrector's clicks go from 28 % (22–32 % over three draws
+  without an offset) to 30 % at 4 mm and 2–22 % from 8 mm on, and its push
+  weakens in both draws: the median peak force over the need is 0.58–0.73 from
+  8 mm on, against 0.92 without an offset. From about 7 mm along x only one
+  fingertip is on the cap, and off-centre contact is outside what the
+  corrector was fitted on (the demonstrator aims within 3 mm); not traced.
+  The command DiT holds 74–86 % to 12 mm, 54–62 % at 16 mm.
+- So the contact-only corrector does not make the measured DiT robust to a
+  wrong button position: a button believed higher it never reaches, one
+  believed lower it pushes without bound, an off-centre one it pushes less.
+  Passing it the DiT's state (a latent) would pass the same wrong position.
+  The runaway needs a ceiling on its push, or a corrector fitted on plans that
+  already enter the surface; neither is tried.
+- The figure (one-off, not in the repository):
+  `~/workspace/output/plots/offset_sweep.png` (and `.svg`), drawn by
+  `~/workspace/output/plots/offset_sweep.py`.
+- Kept: `~/workspace/output/offsets/` (the logs and JSON of steps 2 and 3;
+  `offset_trace.py` and its `offset_trace.pkl`).
+- Not run: the FR3; more than two draws; the command DiT with the corrector
+  (it already pushes, so by the reading above it would over-push too); a
+  ceiling on the corrector's push; an offset that changes from setup to
+  setup; a camera.
+
+---
+
+## Sheet 21 · Correctors that see the button, fitted on shifted plans, and a ceiling (ROADMAP F8, online)
+
+**Why.** Sheet 20: with the button position the DiT reads off, the corrector
+of sheet 19 pushed without a ceiling on a button believed lower (up to 261 N)
+and never reached one believed higher. The owner's idea (2026-12-13): let the
+corrector see where the button is. Seeing it cannot help if the data never
+shows the reading disagree with the contact (the demonstrator aims within
+3 mm, so in contact it always reads about 0), so three correctors are fitted
+on the same data (the owner's choices: all three, height only, a ceiling):
+
+- **A** `--button`: also reads the button position the DiT reads
+  (`observation.state.button_in_tcp`, this frame only);
+- **B** `--button --shift-height-mm -10 5`: also fitted on 4 copies whose plan
+  (the label) and button reading are moved by one height d per episode,
+  uniform in −10..+5 mm; the target, computed from the moved label, drops by
+  K Rᵀd, the push that plan already makes. Height only: the skins and the past
+  stay as recorded, which holds for a height shift (the same press);
+- **C** `--shift-height-mm -10 5`: the shifts without the button;
+
+and each, with the original, is run without and with a ceiling on its push,
+`button_rollout.py --push-ceiling-n 15.2`: the largest push in the recorded
+data (`largest_push_n` in corrector.json, 15.21 N for all four).
+
+**The machine.** As sheet 20.
+
+1. Get the newest code.
+
+```bash
+cd ~/workspace/crisp_gym && git pull && git log --oneline -1
+```
+
+2. Fit the three, score each on the 20 held-out episodes, as recorded and
+   with one copy shifted in height. 7 s, 27 s, 27 s.
+
+```bash
+cd ~/workspace/crisp_gym && D=~/workspace/datasets && C=~/workspace/output/correctors && TC="$HOME/.venvs/lerobot/bin/python crisp_gym/scripts/tactile_corrector.py --dataset $D/sim_button_k400/lerobot --heldout $D/sim_button_k400_heldout/lerobot --stiffness 400" && $TC --button --score-shift-mm -10 5 --output $C/button_k400_A_button && $TC --button --shift-height-mm -10 5 --output $C/button_k400_B_button_shift && $TC --shift-height-mm -10 5 --output $C/button_k400_C_shift
+```
+
+**Works:** three tables each; the third, "heldout, shifted in height", is the
+held-out data with one shifted copy (seed 1).
+
+3. The measured DiT with each corrector, without and with the ceiling, on
+   sheet 20's 13 offsets: 91 calls (the original without a ceiling is sheet
+   20's). About 80 minutes one after the other; this PC ran 8 at a time in 19
+   minutes.
+
+```bash
+cd ~/workspace/crisp_gym && O=~/workspace/output/offsets/sheet21 && mkdir -p $O && M=~/workspace/output/train/sim_dit_k400_measured_lr3e-4/checkpoints/012570/pretrained_model && C=~/workspace/output/correctors && R="$HOME/.venvs/lerobot/bin/python crisp_gym/sim/button_rollout.py" && for o in "none 0 0 0" "z-10 0 0 -10" "z-5 0 0 -5" "z-2 0 0 -2" "z+2 0 0 2" "z+5 0 0 5" "x+4 4 0 0" "x+8 8 0 0" "x+12 12 0 0" "x+16 16 0 0" "y+6 0 6 0" "y+12 0 12 0" "y+16 0 16 0"; do set -- $o; n=$1; shift; for c in orig:button_k400 A:button_k400_A_button B:button_k400_B_button_shift C:button_k400_C_shift; do for cap in free cap15; do [ $c$cap = orig:button_k400free ] && continue; ceil=; [ $cap = cap15 ] && ceil="--push-ceiling-n 15.2"; $R --button-offset-mm "$@" --checkpoint $M --corrector $C/${c#*:} $ceil --no-reference --out $O/${n}_${c%%:*}_$cap.json > $O/${n}_${c%%:*}_$cap.log 2>&1; done; done; done
+```
+
+**Works:** each log's header line names the corrector, "push ceiling 15.2 N"
+or "no push ceiling", and "reads the button: True" for A and B.
+
+### Result (2026-12-13, this PC)
+
+- Step 2, held-out contact frames, RMSE against the corrector's target:
+
+| | as recorded | plans shifted in height (one copy) |
+|---|---|---|
+| no correction | 6.63 N | 5.96 N |
+| hold the push of this frame | 0.96 N | 2.27 N |
+| original (sheet 19) | 0.39 N | 6.13 N |
+| A: + button position | 0.38 N | 5.16 N |
+| B: + button position + shifted plans | **0.30 N** | **0.30 N** |
+| C: + shifted plans | 0.46 N | 0.46 N |
+
+  The test `test_fitted_on_shifted_plans_it_takes_off_the_push_the_plan_already_makes`
+  (16 + 6 simulated episodes, model seeds 0–2): with the plan and the button
+  5 mm deeper on held-out contact frames, a corrector fitted with the shifts
+  asks 2.01–2.06 N less (the right answer: K × 5 mm = 2.00 N); fitted on the
+  recorded plans only it asks 3.1–3.5 N MORE, sheet 20's runaway offline.
+- Step 3, 50 setups (seed 2), spring, 400 N/m, one draw per cell; buttons
+  need 5–15 N. Clicked % / clicked and slid %; the command DiT (no corrector,
+  sheet 20) for reference:
+
+| offset (mm) | original | A | B | C | original, ceiling | A, ceiling | B, ceiling | C, ceiling | command DiT |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 28 / 18 | 44 / 20 | 62 / 54 | 40 / 28 | 26 / 14 | 42 / 22 | 74 / 70 | 50 / 42 | 80 / 80 |
+| z −10 | 100 / 12 | 100 / 24 | 78 / 22 | 90 / 44 | 100 / 32 | 100 / 32 | 80 / 18 | 88 / 58 | 4 / 0 |
+| z −5 | 100 / 80 | 100 / 74 | 52 / 32 | 90 / 72 | 100 / 88 | 100 / 74 | 58 / 44 | 92 / 86 | 4 / 0 |
+| z −2 | 92 / 60 | 74 / 44 | 52 / 48 | 66 / 52 | 84 / 64 | 72 / 36 | 50 / 46 | 70 / 62 | 60 / 38 |
+| z +2 | 4 / 0 | 8 / 2 | 60 / 56 | 24 / 14 | 4 / 2 | 10 / 2 | 64 / 58 | 24 / 18 | 82 / 82 |
+| z +5 | 0 / 0 | 0 / 0 | 52 / 48 | 10 / 4 | 0 / 0 | 0 / 0 | 62 / 60 | 16 / 8 | 86 / 84 |
+| x +4 | 30 / 8 | 32 / 14 | 32 / 24 | 36 / 20 | 24 / 12 | 26 / 12 | 34 / 28 | 44 / 26 | 78 / 78 |
+| x +8 | 8 / 2 | 18 / 4 | 10 / 0 | 24 / 12 | 12 / 6 | 14 / 4 | 20 / 8 | 12 / 4 | 74 / 74 |
+| x +12 | 10 / 0 | 4 / 0 | 12 / 6 | 14 / 6 | 8 / 0 | 4 / 2 | 10 / 4 | 20 / 6 | 76 / 74 |
+| x +16 | 2 / 0 | 4 / 0 | 6 / 2 | 18 / 10 | 8 / 0 | 6 / 2 | 18 / 6 | 12 / 8 | 62 / 58 |
+| y +6 | 22 / 6 | 20 / 8 | 20 / 16 | 48 / 30 | 16 / 4 | 14 / 8 | 18 / 12 | 42 / 38 | 86 / 86 |
+| y +12 | 12 / 2 | 2 / 0 | 16 / 10 | 36 / 22 | 10 / 2 | 0 / 0 | 16 / 8 | 24 / 16 | 78 / 72 |
+| y +16 | 8 / 2 | 2 / 2 | 12 / 6 | 32 / 26 | 6 / 2 | 0 / 0 | 12 / 10 | 20 / 10 | 54 / 50 |
+
+  Peak force, median over the 50 setups (largest), N; then how many setups
+  passed twice the force their button needs:
+
+| offset (mm) | original | A | B | C | original, ceiling | A, ceiling | B, ceiling | C, ceiling |
+|---|---|---|---|---|---|---|---|---|
+| none | 8.3 (26); 6 | 9.2 (24); 5 | 10.1 (17); 2 | 6.6 (76); 5 | 7.9 (16); 1 | 10.0 (16); 3 | 11.3 (21); 1 | 8.3 (16); 3 |
+| z −10 | 76.3 (261); 50 | 37.3 (178); 50 | 11.3 (123); 4 | 18.1 (95); 26 | 17.8 (21); 22 | 17.8 (19); 22 | 12.0 (23); 4 | 17.0 (26); 15 |
+| z −5 | 43.9 (117); 49 | 26.6 (185); 43 | 9.5 (45); 1 | 12.9 (66); 7 | 16.6 (18); 20 | 16.5 (18); 19 | 9.8 (19); 1 | 14.5 (18); 7 |
+| z −2 | 19.6 (238); 29 | 13.1 (208); 20 | 8.7 (30); 3 | 10.9 (73); 5 | 15.7 (16); 13 | 15.1 (17); 8 | 9.6 (16); 1 | 11.2 (16); 4 |
+| z +2 | 4.8 (21); 0 | 4.6 (15); 0 | 9.7 (21); 1 | 6.0 (94); 4 | 4.6 (14); 0 | 5.0 (15); 0 | 10.7 (17); 0 | 6.0 (16); 2 |
+| z +5 | 0.4 (8); 0 | 0.2 (9); 0 | 10.3 (59); 5 | 4.6 (18); 1 | 0.2 (5); 0 | 0.4 (8); 0 | 9.9 (16); 1 | 4.7 (15); 1 |
+| x +4 | 7.9 (29); 5 | 7.6 (18); 2 | 6.9 (14); 0 | 7.5 (31); 5 | 9.3 (20); 4 | 8.1 (15); 2 | 6.6 (15); 1 | 8.0 (16); 3 |
+| x +8 | 5.6 (26); 3 | 7.0 (20); 2 | 5.8 (16); 0 | 5.6 (24); 3 | 6.8 (16); 4 | 7.1 (16); 1 | 6.3 (18); 2 | 4.8 (15); 0 |
+| x +12 | 6.3 (21); 1 | 5.9 (12); 0 | 5.9 (18); 1 | 5.1 (20); 1 | 5.3 (16); 3 | 6.0 (12); 0 | 5.3 (16); 1 | 4.4 (20); 2 |
+| x +16 | 5.0 (20); 2 | 5.9 (23); 1 | 5.6 (17); 0 | 4.4 (22); 3 | 5.1 (16); 4 | 5.3 (30); 2 | 5.9 (17); 2 | 4.8 (18); 3 |
+| y +6 | 7.0 (30); 10 | 7.4 (18); 1 | 5.7 (16); 1 | 8.4 (46); 7 | 8.7 (17); 2 | 7.8 (16); 3 | 6.1 (21); 1 | 7.9 (17); 4 |
+| y +12 | 7.7 (18); 2 | 6.4 (18); 0 | 5.6 (30); 4 | 5.6 (319); 6 | 7.6 (16); 3 | 6.4 (15); 3 | 5.7 (16); 0 | 5.8 (16); 1 |
+| y +16 | 5.5 (21); 1 | 6.0 (23); 2 | 6.1 (25); 6 | 6.2 (43); 9 | 6.9 (23); 1 | 6.8 (19); 1 | 6.5 (19); 3 | 6.0 (18); 2 |
+
+- **The shifted plans are what take the plan's push off; the button position
+  alone does not.** Offline, B and C hold 0.30 and 0.46 N on shifted plans,
+  A 5.16 N and the original 6.13 N. In the loop, A behaves like the original:
+  on a button believed lower it clicks 74–100 % at a median 13–37 N, up to
+  208 N.
+- **The button position is what finds a button believed higher.** B clicks
+  52–64 % at +2 and +5 mm (with and without the ceiling), where the original
+  and A click 0–10 % and C 10–24 %. Without the button, a plan hovering above
+  the cap looks like any other moment in the air; with it, "the DiT is at the
+  button and the skins feel nothing" is a reading B was fitted on. So the
+  owner's point holds, with a condition: seeing the button matters once the
+  corrector was fitted on examples where the reading and the contact disagree.
+- **Believed lower, B pushes about what the button needs**: a median 8.7–11.3 N
+  (1.0–1.3 × the need), clicks 52–78 %, 1–4 setups of 50 past twice the need.
+  C pushes harder (11–18 N, 5–26 setups past twice the need) and clicks more
+  (66–90 %).
+- **Without an offset B clicks 62 % (74 % with the ceiling) and slides 54–70 %**,
+  against 26–28 % for the original, near the command DiT's 80 %. Not traced;
+  it may read the DiT's early lift as a plan above the button and keep
+  pushing.
+- **The ceiling bounds every corrector**: the largest force in any run with it
+  is 30 N (the ceiling plus the push of the DiT's own target), against 319 N
+  without. It barely changes the clicks. The original and A still push past
+  twice the need of the weak buttons when the button is believed lower (8–22
+  setups of 50), since 15.2 N is twice a 7.6 N button. B with the ceiling:
+  50–80 % clicks on every height offset, 0–4 setups past twice the need, the
+  largest force 23 N. Without the ceiling even B has outliers (123 N at
+  −10 mm), and C reached 319 N at y +12 mm.
+- **Sideways, no corrector helps**: 0–48 % against the command DiT's
+  54–86 %. The shifts were in height only; off-centre contact needs
+  demonstrations that press off-centre.
+- One draw per cell; sheet 20's two draws of the same setups differed by up to
+  14 points, so differences under about 15 points are within the noise.
+- The figure (one-off, not in the repository):
+  `~/workspace/output/plots/corrector_variants.png` (and `.svg`), drawn by
+  `~/workspace/output/plots/corrector_variants.py`.
+- Kept: `~/workspace/output/correctors/button_k400_{A_button,B_button_shift,C_shift}/`
+  and their logs, `~/workspace/output/offsets/sheet21/` (91 logs and JSON).
+- Not run: second draws; the FR3; shifts sideways (needs off-centre
+  demonstrations); B on top of the command DiT; other ceilings; B's own
+  traces (why it clicks more without an offset).
+
+---
+
 ## Sheet 23 · The command label on the real Franka data, offline (ROADMAP F8, step 2)
 
-Sheets 18–22 are the tactile corrector's, written on the new GPU PC and not
-yet on GitHub (Notion, "Tactile correction under a planner"). This sheet is 23
-so the numbers do not clash when that work is pushed.
+Sheets 18–21 were written on the new GPU PC (pick and place, then the tactile
+corrector; Notion, "Tactile correction under a planner"). There is no sheet 22.
 
 **Why.** In simulation a command label predicted from the skins and the motion
 trained a planner that pressed like the true command (sheet 8: 72 % against

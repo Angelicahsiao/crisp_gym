@@ -41,6 +41,7 @@ ROS_FREE = [
     SCRIPTS / "inspect_tactile.py",
     SCRIPTS / "score_tactile_force.py",
     SCRIPTS / "compare_tactile.py",
+    SCRIPTS / "tactile_corrector.py",
     SCRIPTS / "rest_offset.py",
     # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
     SCRIPTS / "rest_offset_live.py",
@@ -53,6 +54,8 @@ ROS_FREE = [
     REPO / "crisp_gym" / "sim" / "button_rollout.py",
     REPO / "crisp_gym" / "sim" / "button_view.py",
     REPO / "crisp_gym" / "sim" / "fr3_pick_place.py",
+    REPO / "crisp_gym" / "sim" / "pick_place_dataset.py",
+    REPO / "crisp_gym" / "sim" / "pick_place_rollout.py",
 ]
 
 # Import torch or lerobot at the top, so they start only where those are.
@@ -113,5 +116,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "button_rollout.py",
         "button_view.py",
         "fr3_pick_place.py",
+        "pick_place_dataset.py",
+        "pick_place_rollout.py",
     }
     assert (listed | excluded) - on_disk - elsewhere == set()

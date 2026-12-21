@@ -1936,7 +1936,7 @@ episode.phases                # the demonstrator's phase at each frame
 
 **Roll a trained checkpoint out in the simulation.** `button_rollout.py` plays
 each checkpoint, closed loop, on new button setups (seed 2) and prints a table:
-how often the button clicks, how often it clicks and then slides on the panel,
+how often the fingertips touch the cap, how often the button clicks, how often it clicks and then slides on the panel,
 time to the click, how hard it pushes after the click against what the button
 needs, the peak force, and simulation artefacts. The scripted demonstrator on
 the same setups is the reference row. The model side is the deploy worker of
@@ -2006,13 +2006,48 @@ the force per finger (default 20 N), `--stiffness` the controller's K.
 on each inner skin and the box's height on screen; there is no live window.
 On 50 setups at 200, 400 and 800 N/m every box is placed within 1 mm and
 untilted. The tip skins read nothing in this task: the hand grips the box
-by its sides. There is no dataset writer, training or rollout for it yet.
-Needs Menagerie, as above.
+by its sides. Needs Menagerie, as above.
 
 ```bash
 python crisp_gym/sim/fr3_pick_place.py --stiffness 400 --count 3 \
     --video outputs/pick_place_k400.webm
 ```
+
+**Pick and place: the UMI-style label against the command.**
+`crisp_gym/sim/pick_place_dataset.py` writes the demonstrations as a LeRobot
+dataset with the Franka recording's columns, UMI-style: the action is the pose
+and the opening MEASURED one frame later (gripper = width / 0.09). The
+commanded pose and opening are kept in `extra.target_cartesian` and
+`extra.gripper_target`; `swap_action_offline.py --gripper-source
+extra.gripper_target` makes the command copy, arm and hand. No camera: the
+box's centre and size and the target's centre, in the TCP frame, follow the
+gripper in `observation.state`. `--preview` prints one episode and writes
+nothing. `crisp_gym/sim/pick_place_rollout.py` runs checkpoints closed loop on
+50 new setups through the deploy worker, the model driving the hand as well,
+with the demonstrator as reference; `--replay measured` / `--replay command`
+play each setup's demonstration label back in place of a model; `--video`
+draws the first two setups of each.
+
+```bash
+python crisp_gym/sim/pick_place_dataset.py --root /path/to/datasets/sim_pick_place_k400/lerobot \
+    --stiffness 400 --episodes 200
+python crisp_gym/scripts/swap_action_offline.py --input /path/to/datasets/sim_pick_place_k400/lerobot \
+    --output /path/to/datasets/sim_pick_place_k400_cmd/lerobot --gripper-source extra.gripper_target
+python crisp_gym/sim/pick_place_rollout.py --replay measured --replay command \
+    --checkpoint outputs/train/sim_pp_dit_k400_measured/checkpoints/<step>/pretrained_model \
+    --checkpoint outputs/train/sim_pp_dit_k400_command/checkpoints/<step>/pretrained_model \
+    --video outputs/sim_pp_rollouts_k400.webm
+```
+
+At 400 N/m, with sheet 7's training settings (RUN_SHEETS sheet 18): the model
+trained on the command label grasps, lifts and places every box once; the
+one trained on the measured label places none. Both follow their own label
+on held-out data. While the hand holds a box, the measured opening is the
+box's width, and a model taught it closes to that width and grips with
+almost nothing. A model does not stop once the box is placed (the
+demonstrations end there): the table counts the first placement and the
+state at the end apart, and "touched again" counts a model coming back for
+the box.
 
 **Predict the command for handheld-style data (ROADMAP F8).** Handheld data
 records only the measured pose, and a policy trained on it does not push
@@ -2141,3 +2176,98 @@ is the better one on held-out ROBOT episodes (0.7 against 2.0 mm) but carries
 less over to data held differently; shorter training or keeping the motion out
 of its network (R² 0.88) did not close the gap. Use `--model linear` for data
 that a different holder produced; `best` picks by the robot data's score alone.
+
+**A tactile corrector on top of a UMI-style policy (`tactile_corrector.py`).**
+The online alternative to relabelling: keep the policy trained on the measured
+label and add, every frame, the push a second, small model predicts from both
+skins (this frame and the two before), the measured position of the two frames
+before and the policy's next targets (no task state): the command becomes the
+policy's target + R f̂ / K. It is fitted on a dataset whose command is known,
+on the push one frame ahead, K R^T (command[t+1] − label[t]); the dataset must
+be the one as written (its `action` is the label), not a command copy. It
+writes `corrector.json` and `model.pt`, and prints its error on contact and
+free-motion frames against no correction and against holding the present push.
+`button_rollout.py --corrector DIR` puts it on top of every source; `--replay
+measured` / `--replay command` play each setup's own demonstration label
+instead of a model. RUN_SHEETS sheet 19 has the run.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400
+```
+
+```bash
+python crisp_gym/sim/button_rollout.py --replay measured --corrector /path/to/correctors/button_k400 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model
+```
+
+On the simulated button at 400 N/m (2026-12-13): with the corrector the
+measured label, replayed, clicks 86 % (0 % alone) at the force the button
+needs; the measured-label DiT clicks 22–40 % over two draws on the spring and
+the FR3 (0 % alone, the command DiT 72–74 %): the corrector pushes, but the DiT
+leaves the button on its own timing, before most clicks.
+
+**A wrong button position (`--button-offset-mm`).** `button_rollout.py
+--button-offset-mm DX DY DZ` moves the button position the models read by that
+much (mm, world frame: x along the jaw axis, y along the fingertips, z up), the
+simulation's stand-in for a camera that places it wrongly. The button itself,
+the scoring and the reference keep the true position; a corrector fitted with
+`--button` reads the moved position, as the models do (one fitted without it
+reads no button); replays read no observation, so it does not reach them. The table's "touched" column
+counts rollouts whose fingertips pushed on the cap. RUN_SHEETS sheet 20 has the
+sweep.
+
+```bash
+python crisp_gym/sim/button_rollout.py --button-offset-mm 0 0 -5 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model \
+    --corrector /path/to/correctors/button_k400 --no-reference
+```
+
+On the simulated button at 400 N/m (2026-12-13): with the button believed 2–10
+mm lower the measured DiT with the corrector clicks 92–100 % but pushes 2–10 ×
+what the button needs (median; up to 261 N): the corrector has no ceiling.
+Believed 2–5 mm higher it clicks 0–4 %, and sideways it pushes less. The
+command DiT holds the higher and sideways offsets (to 12 mm) and fails the lower
+ones (4 % at −5 mm).
+
+**A corrector that sees the button, fitted on shifted plans, with a ceiling.**
+`tactile_corrector.py --button` also reads the button position the policy reads
+(`observation.state.button_in_tcp`); `--shift-height-mm LO HI` also fits on
+`--shift-copies` (default 4) copies whose plan and button reading are moved by
+one height per episode in [LO, HI] mm, the target dropping by the push the moved
+plan already makes; `--score-shift-mm LO HI` scores the held-out data shifted
+too. corrector.json records `largest_push_n`, the largest push of the data;
+`button_rollout.py --push-ceiling-n N` holds the corrector's push to N.
+RUN_SHEETS sheet 21 has the runs.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --button --shift-height-mm -10 5 \
+    --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400_B_button_shift
+python crisp_gym/sim/button_rollout.py --button-offset-mm 0 0 -5 --push-ceiling-n 15.2 \
+    --checkpoint /path/to/train/sim_dit_k400_measured/checkpoints/012570/pretrained_model \
+    --corrector /path/to/correctors/button_k400_B_button_shift --no-reference
+```
+
+On the simulated button at 400 N/m (2026-12-13), the measured DiT with that
+corrector and a 15.2 N ceiling clicks 50–80 % with the button believed 10 mm
+lower to 5 mm higher (74 % without an offset; the command DiT 4–86 %), at about
+the force the button needs; reading the button without the shifts does not
+help, and sideways no corrector helps.
+
+**Past the training range.** `tactile_corrector.py --force-excess LO HI` also
+fits on `--excess-copies` (default 1) copies of the contact frames whose skins
+are scaled so that their total at t lands in [LO, HI] times the largest total
+of `--dataset` (1 <= LO <= HI), the target kept: it learns to push less than it
+feels where it feels more than the data ever held. Only frames whose total is
+at least a quarter of the largest are copied. The held-out data is scored the
+same way.
+
+```bash
+python crisp_gym/scripts/tactile_corrector.py --button --shift-height-mm -10 5 \
+    --force-excess 1.1 4 --dataset /path/to/datasets/sim_button_k400/lerobot \
+    --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
+    --output /path/to/correctors/button_k400_BE
+```

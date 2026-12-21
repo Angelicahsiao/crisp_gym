@@ -116,6 +116,43 @@ def test_features_guard_checks_the_chosen_source_column():
     )
 
 
+def test_swap_arm_takes_the_gripper_from_a_column_when_given():
+    # --gripper-source extra.gripper_target: the COMMANDED opening, which keeps
+    # squeezing below an object's width where the measured width stalls on it
+    m = _load()
+    act = np.array([[-1] * 9 + [0.6], [-2] * 9 + [0.6]], dtype=np.float32)
+    tc = np.arange(18, dtype=np.float32).reshape(2, 9)
+    target = np.array([[0.0], [0.25]], dtype=np.float32)
+    out = m.swap_arm(act, tc, gripper=target)
+    assert np.allclose(out[:, :9], tc)
+    assert np.allclose(out[:, 9], [0.0, 0.25]), "gripper must become the gripper column"
+    assert np.allclose(act[:, 9], 0.6), "input mutated"
+    # without one, the recorded gripper stays (the default, as before)
+    assert np.allclose(m.swap_arm(act, tc)[:, 9], 0.6)
+
+
+def test_features_guard_checks_the_gripper_column():
+    m = _load()
+    base = {"action": {"shape": [10]}, "extra.target_cartesian": {"shape": [9]}}
+    try:
+        m._assert_features({"features": base}, gripper_source="extra.gripper_target")
+        raise AssertionError("missing gripper column not rejected")
+    except KeyError as e:
+        assert "extra.gripper_target" in str(e)
+    try:
+        m._assert_features(
+            {"features": {**base, "extra.gripper_target": {"shape": [2]}}},
+            gripper_source="extra.gripper_target",
+        )
+        raise AssertionError("a 2-D gripper column not rejected")
+    except ValueError as e:
+        assert "1D" in str(e)
+    m._assert_features(
+        {"features": {**base, "extra.gripper_target": {"shape": [1]}}},
+        gripper_source="extra.gripper_target",
+    )
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

@@ -203,3 +203,20 @@ def test_without_a_grid_layout_the_encoder_reads_the_raw_taxels():
     pred = cc.TactileEncoder(grid_shape=None, epochs=60, seed=0).fit(inputs, target).predict(inputs)
     r2 = 1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum()
     assert r2 > 0.9, r2
+
+
+def test_the_encoder_reads_several_frames_of_each_skin():
+    # skin_frames=2: each skin is two grids, oldest first, and the force depends
+    # on how the reading CHANGED between them, which one frame cannot show
+    pytest.importorskip("torch")
+    rng = np.random.default_rng(4)
+    n = 2000
+    old, new = (rng.uniform(0, 1, (n, 72)) for _ in range(2))
+    right = rng.uniform(0, 1, (n, 144))
+    motion = rng.normal(size=(n, 6))
+    target = np.c_[new.sum(1) - old.sum(1), np.zeros(n), motion[:, 0]]
+    inputs = {"tactile_left": np.c_[old, new], "tactile_right": right, "motion": motion}
+    model = cc.TactileEncoder(grid_shape=(12, 6), skin_frames=2, epochs=60, seed=0)
+    pred = model.fit(inputs, target).predict(inputs)
+    r2 = 1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum()
+    assert r2 > 0.9, r2
