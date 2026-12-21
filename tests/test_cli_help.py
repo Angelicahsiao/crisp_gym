@@ -100,6 +100,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "command_correction.py",
         "compare_tactile_page.py",
         "rest_offset_readings.py",
+        "rest_offset_summary.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

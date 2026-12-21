@@ -2168,24 +2168,32 @@ stops (a reflex), let go and note what happened.
 and a loop of string around the gripper body, not over the fingertip skins.
 For step 6, three weights of 0.5 kg if you have them.
 
-**Nothing is typed while you hold the arm (since the first run).** The script
-reads the arm by itself:
-- **Nudges.** Once the arm has moved at least 3 mm and then stayed still for
-  1.5 s with no hand on it, it is read there and named from the motion:
-  `reading 4 "+x" (nudge, from the motion)`. A push not mainly along one axis
-  comes out as `"+x?"` (unclear) and stays out of the summary.
-- **A hand on the arm** is a change of over 1 Nm in the robot's external joint
-  torques from their level in the first seconds; while there is one, nothing
-  is read. Each live line ends with that change (about 0 with hands off). The
-  scale, a weight or a cable pulling on the arm counts as a hand too.
-- **Pulls.** Type the forces first, with the arm at rest: `5 10 15`. Each time
-  the scale then holds the arm still for 1.5 s, further out than the time
-  before, the next force is read. The direction comes from the motion.
+**Nothing is typed while you hold the arm (since the first run; the reader
+fixed after the second, 2026-12-21).** The script reads the arm by itself:
+- **Nudges.** Once the arm has been at least 3 mm from where it comes to rest
+  and then stays still for 1.5 s with no hand on it, it is read there and
+  named after where it came back from: `reading 4 "+x" (nudge, from the
+  motion)` when it was last further along +x, as after a push along +x. A
+  push not mainly along one axis comes out as `"+x?"` (unclear). Until the
+  second run a nudge was named after the largest push since the last rest.
+- **A hand on the arm** is a change of over 2 Nm in the robot's external joint
+  torques from their level in the first seconds (1 Nm until the second run,
+  which found hands-off rests up to 1.1 Nm off and a hand 3 Nm or more); while
+  there is one, nothing is read, and the script says so once: `still, but the
+  torques read a hand (3.4 Nm): not read until it is off`. Each live line
+  ends with that change (about 0 with hands off). The scale, a weight or a
+  cable pulling on the arm counts as a hand too.
+- **Pulls.** Type the forces first, with the arm at rest and your hands off
+  it: `5 10 15`, or `+x 5 10 15` to fix the direction. Each time the scale
+  then holds the arm still for 1.5 s, further out than the time before, with
+  the torques over 0.5 Nm off their level when you typed, the next force is
+  read.
 - **Notes** (`cables held`) are read 3 s after Enter, so there is time to get
   in place. Enter alone reads at once.
 - A live line comes every second while the arm moves, every 10 s while it is
-  still. Everything printed also goes into `outputs/rest_offset_live.txt`, as
-  it goes; Ctrl-C keeps it all.
+  still. Everything printed also goes into the log as it goes (runs 1–2:
+  `--log outputs/rest_offset_live.txt`; from the third, `--record` keeps a
+  folder per run); Ctrl-C keeps it all.
 
 1. Get this sheet's two files; nothing else changes.
 
@@ -2248,13 +2256,12 @@ rest), and paste that line back.
 grep -v "^   live" /workspace/crisp_gym/outputs/rest_offset_live.txt
 ```
 
-**If** no reading comes once the arm is still after a nudge, look at the live
-line's torque change. Over 1 Nm with hands off: the scale, the string or a
-cable pulls on the arm; free it. Nothing touching it: the hands-off level has
-drifted; end with `q` and start again at step 2 (the log keeps both runs).
-**If** a pull held still is not read and the live line shows a torque change
-under 1 Nm while you pull: end with `q` and start again with `--hand-nm 0.5`
-added to step 2.
+**If** no reading comes once the arm is still after a nudge, the script says
+why: `still, but the torques read a hand (X Nm)`. With your hands off, the
+scale, the string or a cable pulls on the arm; free it. Nothing touching it:
+the hands-off level has drifted; end with `q` and start again at step 2 (the
+log keeps both runs). **If** a pull held still is not read: end with `q` and
+start again with `--pull-hand-nm 0.3` added to step 2.
 
 How to read it:
 - **The first seconds.** As in the first run: x falls to about −4.5 mm within
@@ -2365,3 +2372,101 @@ cables).**
 - **Not measured yet:** the stiffness (no scale pulls, so the newtons above
   assume 400 or 250 N/m), the weights, the cables. `ready_text` still says
   "about 1 cm"; this sheet says 3 cm.
+
+**Third run (prepared 2026-12-21): x at home and where a press starts, every
+sample recorded.** Notion's simulation now rests on numbers this sheet has
+not measured: 400 N/m (assumed), 2.63 N of friction along the press (the band
+above at 400 N/m, a lower bound) and a 4.44 N steady force, all at home only,
+while the press happens in front of the button (Notion, back-off results log,
+rounds 35–36; the corrector `arm_r36_s2` was trained at 400 N/m with 0–4 N of
+friction). The press goes along base +x (owner). So this run measures x only,
+at both places, with the second run's faults fixed:
+
+- a nudge is named after where it came back from; a hand at a rest is a
+  change over 2 Nm, and a rest it holds says so; a pull is judged against the
+  torques when its forces were typed, at 0.5 Nm; the summary lists every rest
+  with the hands off and takes the band from the lowest and the highest, the
+  start included; the ready text asks for 3 cm, back slowly;
+- `--record outputs/sheet24` keeps each start in a folder of its own,
+  `outputs/sheet24/<date>_<time>/`: `log.txt` (everything printed),
+  `report.json` (the readings, each line typed with its time, the summary,
+  the settings) and `samples.csv` (every sample, 30 a second: time, TCP,
+  command, command − measured, joint angles, external torques), each written
+  as it goes. Nothing is overwritten, and any reading can be taken again
+  later from `samples.csv`.
+
+**You need** the scale and the string loop (above); without a scale, do the
+nudges and the cables only: the band in mm still comes out, the newtons do
+not. **Where a press starts**, the +x pushes and pulls move the gripper up to
+6 cm toward the button (15 N at 250 N/m): take the button away, or stop 6 cm
+short of it.
+
+1. Get the three files; nothing else changes.
+
+```bash
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py crisp_gym/scripts/rest_offset_summary.py
+```
+
+2. **At home.** It homes to `open_pose`, sets the command where the arm is
+and watches 3 s: do not touch the arm.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet24
+```
+
+**Works:** `recording into outputs/sheet24/<date>_<time>: log.txt,
+report.json, samples.csv`, then as in the second run, ending `a hand on the
+arm shows as an external torque change over 2 Nm`.
+
+3. **Nudges along x.** Push the gripper about 3 cm along +x, let it come back
+   slowly under your hand until it stops pulling, take the hand off, and wait
+   for `reading N "+x"`. Three times; then three along −x (`"-x"`).
+4. **Pulls along x**, straight after the −x nudges. Hook the scale on the
+   loop, the string just slack, hands off the arm. Type `+x 5 10 15` and
+   Enter; pull slowly along +x to 5 N and hold until `reading N "+x 5"`; go on
+   to 10 N and 15 N without easing off; then let the arm come back slowly
+   under the scale. Type `-x 5 10 15` and pull along −x the same way. If the
+   scale showed another force when a reading came, write it down.
+5. **Cables.** `cables held` and Enter, and within 3 s hold the gripper and
+   camera cables away from the arm until its reading appears; then `cables
+   normal`, letting them hang. Twice each.
+6. `q` and Enter: the summary, then `wrote outputs/sheet24/<...>/report.json`.
+7. **Where a press starts.** With the teleop, put the gripper where a press
+   starts, pointing at the button as in a recorded press (the button taken
+   away or 6 cm off). Stop the teleop, so that nothing else commands the arm,
+   and start again where the arm is:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --home none --record outputs/sheet24
+```
+
+**Works:** as step 2, without the `homing` line.
+
+8. Steps 3 and 4 again (5 too, if there is time), then `q`.
+9. Both logs without the live lines, for pasting back:
+
+```bash
+cd /workspace/crisp_gym && for d in $(ls -d outputs/sheet24/*/ | tail -2); do echo "== $d"; grep -v "^   live" "$d/log.txt"; done
+```
+
+**Keep** `outputs/sheet24`: copy it to the original GPU PC with the other
+real-robot data.
+
+How to read it:
+- **The rests**, per axis: every hands-off rest, lowest first, with its
+  reading and where it came back from. `(the lowest came back from +x, the
+  highest from -x)`: both edges reached, so `steady` is where the steady force
+  alone holds the arm and `band` the friction, in mm. At home the second run
+  gave about −11 and ±6.6 (−17.7 back from +x, −4.5 the start). `not both
+  edges seen`: push along that axis again, slowly.
+- **The pulls.** `x both ways` gives the stiffness, the steady force along +x
+  and the friction in N, the three numbers the simulation assumes (400 N/m,
+  4.44 N, 2.63 N). `the rests' steady part at that stiffness` should agree
+  with the steady force to within about the friction.
+- **Home against where a press starts.** The same three numbers at both
+  places support round 35's premise that the error is the same everywhere; a
+  difference is what the simulation has to model.
+
+**Paste back:** what step 9 prints.
+
+**Result, third run:** not run yet.

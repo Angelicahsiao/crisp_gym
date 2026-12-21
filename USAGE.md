@@ -1678,22 +1678,25 @@ frame offset). Rests before the command first moves are reported apart.
 python crisp_gym/scripts/rest_offset.py /path/to/dataset --json rest_offset.json
 ```
 
-**The same on the robot.** `rest_offset_live.py` homes the arm, sets the
-command where the arm is and switches on the impedance controller, as each
-recorded episode starts, then only reads. It shows whether the arm moves off
-that command in the first seconds. After that nothing is typed while the arm
-is held (`rest_offset_readings.py` beside it): a nudge is read once the arm
-rests again and named from the motion, `+x` / `-x` (the midpoint of the two is
-the steady part, half the distance the friction band), and with the external
-joint torques a hand still on the arm makes it wait. For pulls with a scale the
-forces are typed first (`5 10 15`), each read as it is held (a line through
+**The same on the robot.** `rest_offset_live.py` homes the arm (`--home
+none`: stays where it is), sets the command where the arm is and switches on
+the impedance controller, as each recorded episode starts, then only reads.
+It shows whether the arm moves off that command in the first seconds. After
+that nothing is typed while the arm is held (`rest_offset_readings.py` beside
+it): a nudge is read once the arm rests again and named after where it came
+back from, `+x` / `-x`, and with the external joint torques a hand still on
+the arm makes it wait. At the end (`rest_offset_summary.py`) every hands-off
+rest is listed per axis; the lowest and the highest bound the friction band,
+their midpoint is the steady part. For pulls with a scale the forces are typed
+first (`5 10 15`, or `+x 5 10 15`), each read as it is held (a line through
 force against displacement gives the stiffness; pulled both ways, the steady
-force and the friction in N). `--log` keeps everything printed, Ctrl-C
-included; `--follower-config` is the env config you record with. RUN_SHEETS
-sheet 24 is the protocol.
+force and the friction in N). `--record DIR` keeps each run in a new folder
+under DIR: the log, the report and every sample (`samples.csv`), written as
+they come, Ctrl-C included; `--follower-config` is the env config you record
+with. RUN_SHEETS sheet 24 is the protocol.
 
 ```bash
-python -u crisp_gym/scripts/rest_offset_live.py --log outputs/rest_offset_live.txt --json outputs/rest_offset_live.json
+python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet24
 ```
 
 ### Measured-pose action vs command action: running the comparison

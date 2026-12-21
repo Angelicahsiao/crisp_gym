@@ -4,8 +4,9 @@ rest_offset_live.py (RUN_SHEETS sheet 24) feeds it the arm on the robot. Here a
 fake arm with a known steady force, friction and stiffness is nudged, held,
 pulled and left alone along a timeline, with a hand's torques while a hand is
 on it. The readings have to come out named from the motion: a nudge once the
-arm rests again (not while a hand holds it still), each typed force once its
-pull is held, a note after its countdown.
+arm rests again (not while a hand holds it still, which is said once), named
+after the push it came back from; each typed force once its pull is held,
+against the torques when the forces were typed; a note after its countdown.
 """
 
 import sys
@@ -25,6 +26,9 @@ COMMAND = np.array([0.45, 0.0, 0.40])  # m
 Q = [0.1, -0.2, 0.3, -2.0, 0.0, 2.0, 0.7]  # rad
 TAU_OFF = np.array([0.2, -0.8, 0.1, 0.5, 0.0, 0.1, 0.0])  # Nm, the torques with no hand on
 HAND = np.array([0.0, 2.5, 0.0, -1.5, 0.0, 0.3, 0.0])  # Nm, what a hand on the arm adds
+# Nm, hands off, at a rest away from the start: the torques follow the pose (robot: 0.29–1.1)
+POSE_SHIFT = np.array([0.0, -1.1, 0.0, 0.4, 0.0, 0.0, 0.0])
+LIGHT = np.array([0.0, 0.3, 0.0, 0.8, 0.0, 0.2, 0.0])  # Nm, what a 5 N pull along x can add
 PERIOD = 1 / 30
 REST = 1000 * STEADY / K  # mm along x where the steady force holds the arm: 8
 AFTER_PLUS = 1000 * (STEADY + FRICTION) / K  # back from a +x nudge, friction stops it at 10
@@ -46,7 +50,8 @@ class Timeline:
     """Where the arm is from the command (mm, x y z) and whether a hand is on it, over time.
 
     Each step moves it in a straight line to a place over some seconds, the
-    hand on or off meanwhile; after the last step it stays, as that step left it.
+    hand on or off meanwhile (or, instead of True, the torques added); after
+    the last step it stays, as that step left it.
     """
 
     def __init__(self, place=x(REST), torques=True):
@@ -73,7 +78,8 @@ class Timeline:
     def state(self, t):
         """read_state() at `t`: measured, command, joint angles, external torques."""
         place, hand = self.place(t)
-        tau = (TAU_OFF + HAND if hand else TAU_OFF) if self.torques else None
+        added = HAND if hand is True else 0.0 if hand is False else np.asarray(hand)
+        tau = TAU_OFF + added if self.torques else None
         return COMMAND + place / 1000.0, COMMAND.copy(), Q, tau
 
 
@@ -166,23 +172,6 @@ def test_a_reading_is_the_median_of_the_last_window_with_the_joints_and_torques(
     assert "still moving" not in rr.reading_line(1, reading) and "q_rad" not in moving
 
 
-def test_the_first_seconds_show_the_arm_leaving_a_command_set_at_its_own_pose():
-    timeline = Timeline(x(0.0)).to(0.3, x(REST))
-    clock = [0.0]
-    samples = rr.watch(
-        lambda: timeline.state(clock[0]),
-        lambda: clock[0],
-        lambda s: clock.__setitem__(0, clock[0] + s),
-        3.0,
-        PERIOD,
-    )
-    summary = rr.watch_summary(samples)
-    assert [row["t_s"] for row in summary["marks"]] == list(rr.MARKS_S)
-    assert summary["marks"][0]["gap_mm"]["x"] == pytest.approx(0.0, abs=1e-9)
-    assert summary["marks"][-1]["gap_mm"]["x"] == pytest.approx(-REST)
-    assert summary["tcp_moved_mm"]["x"] == pytest.approx(REST) and summary["command_moved_mm"] == 0
-
-
 def test_the_hand_gauge_needs_torques_and_tells_a_touch_from_a_hold():
     on = rr.Sample(0.0, COMMAND, COMMAND, tau=TAU_OFF + HAND)
     off = rr.Sample(0.0, COMMAND, COMMAND, tau=TAU_OFF)
@@ -206,25 +195,48 @@ def test_nudges_are_read_once_the_arm_rests_and_named_from_the_motion():
     gaps = [r["gap_mm"]["x"] for r in readings[:4]]
     assert gaps == pytest.approx([-AFTER_PLUS, -AFTER_MINUS] * 2)
     assert readings[0]["from_mm"]["x"] == pytest.approx(-REST)
-    assert readings[0]["farthest_mm"]["x"] == pytest.approx(-(REST + 12))
+    assert readings[0]["back_from_mm"]["x"] == pytest.approx(-(REST + 12))
     assert readings[0]["hand_nm"] == pytest.approx(0.0)  # read with the hand off
     assert readings[0]["q_rad"] == pytest.approx(Q)
     assert 'reading 1 "+x" (nudge, from the motion)' in "\n".join(printed)
 
 
-def test_an_arm_held_still_by_a_hand_waits_and_without_torques_reads_as_a_rest():
+def test_a_nudge_is_named_after_the_push_it_came_back_from_not_the_farthest_one():
+    # The robot's second run: along +x, then -x, a lift and a press down with no rest between;
+    # the arm came to rest from the press, though the +x push had gone farthest.
+    timeline = Timeline().stay(2.0)
+    timeline.to(0.6, x(REST + 33), hand=True).to(0.6, x(REST - 20), hand=True)
+    timeline.to(0.6, [REST, 0, 15], hand=True).to(0.6, [REST, 0, -25], hand=True)
+    timeline.to(0.2, [REST, 0, -2]).stay(2.5)  # let go: back up to the press side of the band
+    readings, _, _ = drive(timeline)
+    assert [r["label"] for r in readings] == ["-z"]
+    assert readings[0]["back_from_mm"]["z"] == pytest.approx(25.0)
+
+
+def test_a_rest_whose_torques_moved_with_the_pose_is_read():
+    timeline = Timeline().stay(2.0).to(0.5, x(REST + 12), hand=True)
+    timeline.to(0.2, x(AFTER_PLUS), hand=POSE_SHIFT).stay(2.5, hand=POSE_SHIFT)  # hands off
+    readings, _, _ = drive(timeline)
+    assert [r["label"] for r in readings] == ["+x"]  # 1.1 Nm is no hand (over 2 Nm is)
+    assert readings[0]["hand_nm"] == pytest.approx(1.1)
+
+
+def test_an_arm_held_still_by_a_hand_waits_says_so_once_and_without_torques_reads_as_a_rest():
     def held(torques):
         timeline = Timeline(torques=torques).stay(2.0)
         timeline.to(0.5, x(REST + 12), hand=True).stay(3.0, hand=True)  # pushed, held still
         timeline.to(0.2, x(AFTER_PLUS)).stay(2.5)  # let go
-        return drive(timeline)[0]
+        return drive(timeline)[:2]
 
-    sensed = held(True)
+    sensed, printed = held(True)
     assert [r["label"] for r in sensed] == ["+x"]
     assert sensed[0]["gap_mm"]["x"] == pytest.approx(-AFTER_PLUS)
-    blind = held(False)  # the hold read as a rest, the let-go as a nudge back
-    assert [r["label"] for r in blind] == ["+x", "-x"]
+    told = [line for line in printed if "not read" in line]
+    assert told == ["   still, but the torques read a hand (2.5 Nm): not read until it is off"]
+    blind, printed = held(False)  # the hold read as a rest (pushed there along +x), the let-go too
+    assert [r["label"] for r in blind] == ["-x", "+x"]
     assert blind[0]["gap_mm"]["x"] == pytest.approx(-(REST + 12))
+    assert not any("not read" in line for line in printed)
 
 
 def test_a_motion_not_mainly_along_one_axis_is_unclear_and_small_moves_are_no_nudge():
@@ -258,6 +270,17 @@ def test_typed_forces_are_read_as_each_pull_is_held_further_out():
     text = "\n".join(printed)
     assert "pulls at 5, 10, 15 N" in text and "now on to 10 N, without easing off" in text
     assert "all forces read: let go slowly" in text and loop.plan is None
+
+
+def test_a_light_pull_is_told_from_the_torques_when_the_forces_were_typed():
+    timeline = Timeline().stay(2.0).to(0.5, x(REST + 12), hand=True)
+    timeline.to(0.2, x(AFTER_PLUS), hand=POSE_SHIFT).stay(2.5, hand=POSE_SHIFT)  # 1.1 Nm off
+    for newtons in (5, 10):  # the scale adds 0.8 Nm to the level there
+        pull = POSE_SHIFT + LIGHT
+        timeline.to(1.0, x(pulled(1, newtons)), hand=pull).stay(2.0, hand=pull)
+    readings, _, _ = drive(timeline, [(5.0, "5 10\n")])  # typed at that rest, hands off
+    assert [r["label"] for r in readings] == ["+x", "+x 5", "+x 10"]
+    assert readings[1]["hand_nm"] == pytest.approx(0.8)  # 1.2 against the start's level
 
 
 def test_a_pull_from_the_near_edge_of_the_friction_band_is_read_once_the_arm_slides():

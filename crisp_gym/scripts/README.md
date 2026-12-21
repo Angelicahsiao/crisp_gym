@@ -191,25 +191,27 @@ python rest_offset.py datasets/franka_electricbox/lerobot --json rest_offset.jso
 
 ### `rest_offset_live.py` — the same on the robot: hold the command, nudge and pull (robot PC)
 
-Homes the arm to the env config's `open_pose` and calls `env.reset()`, which
-sets the command at the arm's measured pose and switches on the Cartesian
-impedance controller, as every recorded episode starts. After that it only
-reads. It prints command − measured (base frame, mm, `rest_offset.py`'s sign)
-over the first seconds after the switch, with the external joint torques hands
-off. Then nothing is typed while the arm is held; `rest_offset_readings.py`,
-beside it, takes the readings: a nudge once the arm has moved 3 mm and rested
-again for 1.5 s, named from the motion (`+x`); a hand on the arm, told from the
-torques, makes it wait. For scale pulls the forces are typed first (`5 10 15`)
-and each is read as it is held further out; a note is read 3 s after Enter. At
-the end (`q` or Ctrl-C): per axis nudged both ways, the steady part (the
-midpoint) and the friction band (half the distance); per pull direction, the
-stiffness; per axis pulled both ways, the steady force and the friction in N.
-`--log` copies everything printed to a file as it goes. It moves the arm only
-to home it. Needs ROS and crisp_py; `--help` works without them (RUN_SHEETS
-sheet 24).
+Homes the arm to the env config's `open_pose` (`--home none`: stays where it
+is) and calls `env.reset()`, which sets the command at the arm's measured pose
+and switches on the Cartesian impedance controller, as every recorded episode
+starts. After that it only reads. It prints command − measured (base frame,
+mm, `rest_offset.py`'s sign) over the first seconds after the switch, with the
+external joint torques hands off. Then nothing is typed while the arm is held;
+`rest_offset_readings.py`, beside it, takes the readings: a nudge once the arm
+has been 3 mm away and rested again for 1.5 s, named after where it came back
+from (`+x`); a hand on the arm (a torque change over 2 Nm) makes it wait, and
+it says so. For scale pulls the forces are typed first (`5 10 15`) and each is
+read as it is held further out; a note is read 3 s after Enter. At the end
+(`q` or Ctrl-C), from `rest_offset_summary.py`: per axis every hands-off rest,
+lowest first, and the band the lowest and highest bound (the steady part is
+their midpoint); per pull direction, the stiffness; per axis pulled both ways,
+the steady force and the friction in N. `--record DIR` keeps each run in a new
+folder under DIR (`log.txt`, `report.json`, `samples.csv` with every sample),
+written as it goes. It moves the arm only to home it. Needs ROS and crisp_py;
+`--help` works without them (RUN_SHEETS sheet 24).
 
 ```bash
-python -u rest_offset_live.py --follower-config dric_franka_oakw_umi --log rest_offset_live.txt --json rest_offset_live.json
+python -u rest_offset_live.py --follower-config dric_oakcam_franka_umi --record outputs/sheet24
 ```
 
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)

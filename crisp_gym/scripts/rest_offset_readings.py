@@ -6,18 +6,22 @@ frame, mm, the sign of rest_offset.py: an arm moved along +x reads lower in x.
 
 The readings are taken so that nobody types while holding the arm:
 
-* Nudges read themselves. Once the arm has moved at least `move_mm` from where
-  it last rested and then stays still for `settle_s`, the reading is taken
-  there and named from the motion: the axis it moved along most and the
-  direction (+x when it moved along +x). A motion not mainly along one axis is
-  "unclear" and stays out of the summary.
+* Nudges read themselves. Once the arm has been at least `move_mm` from where
+  it comes to rest and then stays still for `settle_s`, the reading is taken
+  there and named after where it came back from, the far end of its last
+  excursion: the axis most along and the side (+x when it was further along
+  +x, as after a push along +x). A motion not mainly along one axis is
+  "unclear".
 * With the robot's external joint torques (the env's `ext_torque` sensor), an
   arm held still by a hand is not settled: the reading waits for the hand to
-  come off. The torques are compared with their level in the first seconds,
-  hands off. Without them, a hold of `settle_s` counts as settled.
+  come off, and says so once. The torques are compared with their level in
+  the first seconds, hands off; they move about 1 Nm with where the arm rests,
+  so a hand is a change over `hand_nm`. Without them, a hold of `settle_s`
+  counts as settled.
 * Pulls with a scale: the forces are typed first ("5 10 15"); each hold further
-  out along the pull than the last (still for `pull_hold_s`, a hand on) takes
-  the next force. The direction comes from the motion.
+  out along the pull than the last (still for `pull_hold_s`, the torques
+  `pull_hand_nm` off their level when the forces were typed) takes the next
+  force. The direction comes from the motion, or is typed ("+x 5 10 15").
 * Notes ("cables held") are read `countdown_s` after Enter; Enter alone, now.
 
 Each reading also keeps the joint angles and the external torques, so that the
@@ -34,7 +38,6 @@ from typing import Callable
 import numpy as np
 
 AXES = ("x", "y", "z")
-MARKS_S = (0.0, 0.25, 0.5, 1.0, 2.0, 3.0)  # the first seconds are shown at these times
 MOVING_MM_S = 2.0  # a reading taken while the TCP drifts faster than this is flagged
 LABEL = re.compile(r"^([+-])([xyz])(?:\s*(\d+(?:\.\d*)?)\s*n?)?$", re.IGNORECASE)
 AXIS_FIRST = re.compile(r"^([+-])([xyz])(.*)$")
@@ -56,7 +59,8 @@ class Tuning:
     pull_step_mm: float = 1.0  # each force is held this much further out than the last (or start)
     pull_timeout_s: float = 60.0  # forces not held within this long are dropped
     countdown_s: float = 3.0  # a note is read this long after Enter
-    hand_nm: float = 1.0  # a hand is on the arm when an external torque changes by more
+    hand_nm: float = 2.0  # a hand is on the arm when an external torque changes by more
+    pull_hand_nm: float = 0.5  # a pull is on: a change over this from when forces were typed
 
 
 @dataclass
@@ -229,77 +233,68 @@ def take_reading(
     return reading
 
 
-def watch(
-    read_state: Callable, now: Callable, sleep: Callable, seconds: float, period_s: float
-) -> list[Sample]:
-    """Sample the arm for `seconds` (at least once); returns the samples."""
-    samples: list[Sample] = []
-    start = now()
-    while True:
-        samples.append(Sample.of(now(), read_state()))
-        if samples[-1].t - start >= seconds:
-            return samples
-        sleep(period_s)
+def last_approach(
+    trail: np.ndarray, here: np.ndarray, reach_mm: float, tol_mm: float = 1.0
+) -> np.ndarray | None:
+    """Where the arm came back from to rest at `here`: the far end of its last excursion − here.
 
-
-def watch_summary(samples: list[Sample], marks: tuple = MARKS_S) -> dict:
-    """The gap at each mark after the first sample, and how far the TCP and the command moved."""
-    t0, duration = samples[0].t, samples[-1].t - samples[0].t
-    times = [m for m in marks if m <= duration + 1e-9]
-    if duration > times[-1] + 0.05:
-        times.append(duration)
-    rows = []
-    for mark in times:
-        nearest = min(samples, key=lambda s: abs(s.t - t0 - mark))
-        rows.append({"t_s": float(mark), "gap_mm": _by_axis(nearest.gap_mm)})
-    moved = (samples[-1].measured - samples[0].measured) * 1000.0
-    command_moved = np.linalg.norm(samples[-1].command - samples[0].command) * 1000.0
-    return {
-        "marks": rows,
-        "tcp_moved_mm": _by_axis(moved),
-        "command_moved_mm": float(command_moved),
-    }
+    Back from the end of `trail` (mm, oldest first): the last point `reach_mm`
+    or more from `here`, then on back while the distance stays within `tol_mm`
+    of the most yet. None if the arm was never that far.
+    """
+    dist = np.linalg.norm(trail - here, axis=1) if len(trail) else np.zeros(0)
+    far = np.flatnonzero(dist >= reach_mm)
+    if far.size == 0:
+        return None
+    best = i = far[-1]
+    while i > 0 and dist[i - 1] >= dist[best] - tol_mm:
+        i -= 1
+        best = i if dist[i] > dist[best] else best
+    return trail[best] - here
 
 
 class NudgeDetector:
-    """Spots an arm that was moved and has come to rest again: a nudge, named from the motion."""
+    """Spots an arm that was moved and has come to rest again: a nudge, named from its approach."""
 
     def __init__(self, tuning: Tuning, hand: HandGauge):
         """No rest known yet: the first still spell sets it."""
         self.tuning, self.hand = tuning, hand
         self.rest: np.ndarray | None = None  # where the arm last rested, mm
-        self.farthest: np.ndarray | None = None  # the largest move from there, mm
+        self.trail: list[np.ndarray] = []  # where it has been since, mm
+        self.told = False  # that a hand holds it still, said once per still spell
 
     def rebase(self) -> None:
         """Forget where the arm rested: its next rest is a new start, not a nudge."""
-        self.rest = self.farthest = None
+        self.rest, self.trail = None, []
 
     def feed(self, samples: list[Sample]) -> dict | None:
-        """The move, when the arm has just come to rest after one; else None."""
+        """The move once the arm has come to rest after one; {"held_nm"} once while a hand holds it."""
         tn = self.tuning
         if self.rest is not None:
-            move = samples[-1].gap_mm - self.rest
-            if self.farthest is None or np.linalg.norm(move) > np.linalg.norm(self.farthest):
-                self.farthest = move
+            self.trail.append(samples[-1].gap_mm)
         if not _still(samples, tn.settle_s, tn.still_mm):
+            self.told = False
             return None
-        if self.hand.touched(_window(samples, tn.settle_s)):
-            return None  # held still by a hand: wait for it to come off
         here = _median_gap(_window(samples, tn.window_s))
-        if self.rest is None:
-            self.rest = here
+        came = None if self.rest is None else last_approach(np.array(self.trail), here, tn.move_mm)
+        window = _window(samples, tn.settle_s)
+        if self.hand.touched(window):  # held still by a hand: wait for it to come off
+            if came is None or self.told:
+                return None
+            self.told = True
+            return {"held_nm": max(self.hand.changes_nm(window))}
+        if came is None:  # a first rest, or resting on
+            self.rest, self.trail = here, []
             return None
-        if self.farthest is None or np.max(np.abs(self.farthest)) < tn.move_mm:
-            return None
-        axis, sign, clear = direction(self.farthest)
+        axis, sign, clear = direction(came)
         move = {
             "axis": axis,
             "sign": sign,
             "clear": clear,
             "from_mm": _by_axis(self.rest),
-            "farthest_mm": _by_axis(self.rest + self.farthest),
+            "back_from_mm": _by_axis(here + came),
         }
-        self.rest, self.farthest = here, None
+        self.rest, self.trail = here, []
         return move
 
 
@@ -426,15 +421,20 @@ class Loop:
             self._pull(recent)
             return
         move = self.nudges.feed(recent)
-        if move is not None:
-            clear = move.pop("clear")
-            label = f"{_sign(move['sign'])}{move['axis']}" + ("" if clear else "?")
-            kind = "nudge" if clear else "unclear"
-            self._add(
-                take_reading(
-                    recent, label, self.tuning.window_s, self.hand, kind=kind, auto=True, **move
-                )
+        if move is None:
+            return
+        if "held_nm" in move:
+            held = f"{move['held_nm']:.1f} Nm"
+            self.out(f"   still, but the torques read a hand ({held}): not read until it is off")
+            return
+        clear = move.pop("clear")
+        label = f"{_sign(move['sign'])}{move['axis']}" + ("" if clear else "?")
+        kind = "nudge" if clear else "unclear"
+        self._add(
+            take_reading(
+                recent, label, self.tuning.window_s, self.hand, kind=kind, auto=True, **move
             )
+        )
 
     def typed(self, text: str) -> bool:
         """Act on a typed line; False ends the readings."""
@@ -444,15 +444,11 @@ class Loop:
         if asked["do"] in ("reading", "nudge"):  # read now
             self._add(take_reading(recent, text, self.tuning.window_s, self.hand))
         elif asked["do"] == "pulls":
-            here = _median_gap(_window(recent, self.tuning.window_s))
+            tn = self.tuning
+            here = _median_gap(_window(recent, tn.window_s))
+            at_typing = HandGauge.from_samples(recent, tn.pull_hand_nm, tn.window_s)
             plan = PullPlan(
-                asked["forces"],
-                here,
-                recent[-1].t,
-                self.tuning,
-                self.hand,
-                asked["axis"],
-                asked["sign"],
+                asked["forces"], here, recent[-1].t, tn, at_typing, asked["axis"], asked["sign"]
             )
             self.plan = plan  # the nudges wait until it is done
             forces = ", ".join(f"{f:g}" for f in plan.forces)
@@ -478,7 +474,7 @@ class Loop:
             label = f"{_sign(held['sign'])}{held['axis']} {held['newtons']:g}"
             self._add(
                 take_reading(
-                    recent, label, self.tuning.window_s, self.hand, kind="pull", auto=True, **held
+                    recent, label, self.tuning.window_s, plan.hand, kind="pull", auto=True, **held
                 )
             )
             if plan.forces:

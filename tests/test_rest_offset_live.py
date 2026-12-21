@@ -5,9 +5,11 @@ robot, with a known steady force, friction and stiffness: it settles off a
 command set at its own pose, comes back from nudges to either edge of its
 friction band, gives under a scale's pull, and its torque sensor feels a hand
 on it. The script has to read back what the fake was given: the drift in the
-first seconds, the steady part and the band from the nudges, and the
+first seconds, the steady part and the band from the rests, and the
 stiffness, steady force and friction from the pulls, with nothing typed while
-the arm is held; and its log has to outlive a terminal that goes away.
+the arm is held; its log has to outlive a terminal that goes away; and with
+`--record` each run keeps its log, its report and every sample in a folder of
+its own.
 """
 
 import json
@@ -167,46 +169,6 @@ def _args(**changes):
     return SimpleNamespace(**args)
 
 
-def _reading(label, x_m):
-    samples = [rr.Sample(t, COMMAND + [x_m, 0, 0], COMMAND) for t in (0.0, 0.5, 1.0)]
-    return rr.take_reading(samples, label, 1.0)
-
-
-def test_nudges_give_the_steady_part_and_the_friction_band():
-    readings = [_reading("+x", AFTER_PLUS / 1000), _reading("-x", AFTER_MINUS / 1000)] * 2
-    readings += [_reading("+y", 0.0), _reading("cables held", 0.0)]  # y nudged one way only
-    summary = live.nudge_summary(readings)
-
-    assert list(summary) == ["x"]
-    assert summary["x"]["after_plus_mm"] == pytest.approx(-10.0)
-    assert summary["x"]["after_minus_mm"] == pytest.approx(-6.0)
-    assert summary["x"]["steady_mm"] == pytest.approx(-STEADY / K * 1000)  # −8 mm
-    assert summary["x"]["band_mm"] == pytest.approx(FRICTION / K * 1000)  # 2 mm
-    assert summary["x"]["nudges"] == [2, 2] and not summary["x"]["overshot"]
-    swapped = [_reading("+x", AFTER_MINUS / 1000), _reading("-x", AFTER_PLUS / 1000)]
-    assert live.nudge_summary(swapped)["x"]["overshot"]
-
-
-def test_pulls_give_the_stiffness_the_steady_force_and_the_friction():
-    readings = [
-        _reading(f"{'+' if sign > 0 else '-'}x {newtons}", pulled(sign, newtons) / 1000)
-        for sign in (1, -1)
-        for newtons in (5, 10, 15)
-    ]
-    readings.append(_reading("+y 10", 0.0))  # one force only: no line
-    summary = live.pull_summary(readings)
-
-    assert set(summary["directions"]) == {"+x", "-x"}
-    for key in ("+x", "-x"):
-        assert summary["directions"][key]["stiffness_n_m"] == pytest.approx(K)
-    assert summary["directions"]["+x"]["at_zero_n"] == pytest.approx(FRICTION - STEADY)
-    assert summary["directions"]["-x"]["at_zero_n"] == pytest.approx(FRICTION + STEADY)
-    assert summary["axes"]["x"]["steady_force_n"] == pytest.approx(STEADY)
-    assert summary["axes"]["x"]["friction_n"] == pytest.approx(FRICTION)
-    stuck = live.pull_summary([_reading("+z 5", 0.0), _reading("+z 10", 0.0)])
-    assert stuck["directions"]["+z"]["stiffness_n_m"] is None and stuck["axes"] == {}
-
-
 def test_q_and_the_end_of_input_end_the_readings():
     for last in ("q\n", ""):
         clock, timeline = Clock(), Timeline()
@@ -252,17 +214,21 @@ def test_a_session_homes_holds_watches_and_reads_nudges_and_pulls_with_nothing_t
     assert report["after_switch"]["at_rest"]["q_rad"] == pytest.approx(Q)
     labels = [r["label"] for r in report["readings"]]
     assert labels == ["+x", "-x", "+x 5", "+x 10", "+x 15", "-x 5", "-x 10", "-x 15"]
-    assert report["nudges"]["x"]["steady_mm"] == pytest.approx(-REST)
-    assert report["nudges"]["x"]["band_mm"] == pytest.approx(AFTER_PLUS - REST)
+    assert report["rests"]["x"]["steady_mm"] == pytest.approx(-REST)
+    assert report["rests"]["x"]["band_mm"] == pytest.approx(AFTER_PLUS - REST)
+    assert [t["text"] for t in report["typed"]] == ["5 10 15", "5 10 15", "q"]
+    assert report["tuning"]["hand_nm"] == 2.0 and report["tuning"]["pull_hand_nm"] == 0.5
     assert report["pulls"]["axes"]["x"]["steady_force_n"] == pytest.approx(STEADY)
     assert report["pulls"]["axes"]["x"]["friction_n"] == pytest.approx(FRICTION)
     text = "\n".join(printed)
     assert "homing to open_pose" in text and "ready: the command is held" in text
     assert "external joint torques then, hands off, Nm: +0.20 -0.80 +0.10 +0.50" in text
-    assert "a hand on the arm shows as an external torque change over 1 Nm" in text
-    assert "2 nudge(s) read from the motion, 0 unclear (left out)" in text
+    assert "push the gripper about 3 cm along an axis, let it come back slowly" in text
+    assert "a hand on the arm shows as an external torque change over 2 Nm" in text
+    assert "2 nudge(s) read from the motion, 0 unclear" in text
+    assert "x   -10.00 (1 +x)  -8.00 (start)  -6.00 (2 -x)" in text
     assert "steady force along +x +2.00 N, friction 0.50 N, 250 N/m" in text
-    assert "the nudges' steady part at that stiffness: +2.00 N" in text
+    assert "the rests' steady part at that stiffness: +2.00 N" in text
 
 
 def test_ctrl_c_keeps_the_readings_and_the_summary():
@@ -299,10 +265,10 @@ def test_home_none_holds_wherever_the_arm_is_and_without_a_torque_sensor_says_so
         out=printed.append,
     )
     assert env.calls == ["ready", "reset"]
-    assert report["readings"] == [] and report["nudges"] == {}
+    assert report["readings"] == [] and report["rests"] == {}
     assert "ext_torque_nm" not in report["after_switch"]["at_rest"]
     assert "no external torque sensor: let go at once after a nudge" in "\n".join(printed)
-    assert "no axis nudged both ways" in printed[-1]
+    assert "fewer than two rests and no direction pulled at two forces" in printed[-1]
 
 
 def test_the_state_reader_takes_the_torques_from_the_named_sensor_once_it_has_any():
@@ -316,8 +282,8 @@ def test_the_state_reader_takes_the_torques_from_the_named_sensor_once_it_has_an
 
 
 def test_the_command_line_sets_the_tuning_and_leaves_the_rest_at_its_defaults():
-    tuning = live.tuning_from(live.parse_args(["--settle-s", "2", "--hand-nm", "0.5"]))
-    assert tuning.settle_s == 2.0 and tuning.hand_nm == 0.5
+    tuning = live.tuning_from(live.parse_args(["--settle-s", "2", "--pull-hand-nm", "0.3"]))
+    assert tuning.settle_s == 2.0 and tuning.pull_hand_nm == 0.3 and tuning.hand_nm == 2.0
     assert tuning.pull_still_mm == rr.Tuning().pull_still_mm and tuning.window_s == 1.0
 
 
@@ -405,3 +371,43 @@ def test_the_log_keeps_every_line_and_outlives_a_terminal_that_went_away(tmp_pat
     again("four")
     again.close()
     assert log.read_text() == "one\ntwo\nthree\nfour\n"  # a second run appends
+
+
+def test_record_keeps_the_log_the_report_and_every_sample_in_a_new_folder_each_run(
+    tmp_path, monkeypatch
+):
+    base = tmp_path / "outputs" / "sheet24"
+    for _ in range(2):
+        env = FakeEnv(Clock(), Timeline())
+        _robot_pc(monkeypatch, env, [(4.0, "cables held\n"), (8.5, "q\n")])
+        assert (
+            live.main(["--follower-config", "dric_oakcam_franka_umi", "--record", str(base)]) == 0
+        )
+    assert sorted(p.name for p in base.iterdir()) == ["now", "now_2"]  # nothing overwritten
+
+    folder = base / "now"
+    report = json.loads((folder / "report.json").read_text())
+    assert report["started"] == {"wall": "now", "t_s": 100.0}  # the clock of every t_s
+    assert [r["label"] for r in report["readings"]] == ["cables held"]
+    assert [t["text"] for t in report["typed"]] == ["cables held", "q"]
+    assert report["typed"][0]["t_s"] == pytest.approx(104.0, abs=PERIOD)
+    rows = (folder / "samples.csv").read_text().splitlines()
+    assert rows[0].split(",") == (
+        ["t_s"]
+        + [f"{what}_{ax}_m" for what in ("measured", "command") for ax in "xyz"]
+        + [f"gap_{ax}_mm" for ax in "xyz"]
+        + [f"q{i}_rad" for i in range(1, 8)]
+        + [f"tau{i}_nm" for i in range(1, 8)]
+    )
+    data = np.array([[float(v) for v in row.split(",")] for row in rows[1:]])
+    assert data[0, 0] == pytest.approx(100.0) and data[-1, 0] == pytest.approx(108.5, abs=PERIOD)
+    assert np.all(np.diff(data[:, 0]) <= PERIOD + 1e-5)  # every sample, the first seconds too
+    assert np.allclose(data[:, 1:4], COMMAND + [REST / 1000, 0, 0]) and np.allclose(
+        data[:, 7], -REST
+    )
+    assert np.allclose(data[:, 10:17], Q) and np.allclose(data[:, 17:], TAU_OFF)
+    assert np.min(np.abs(data[:, 0] - report["readings"][0]["t_s"])) < 1e-5
+    log = (folder / "log.txt").read_text()
+    assert f"recording into {folder}" in log and log.endswith(f"wrote {folder / 'report.json'}\n")
+    with pytest.raises(FileExistsError):  # a samples file is never overwritten
+        live.SampleLog(str(folder / "samples.csv"))
