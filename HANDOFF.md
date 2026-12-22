@@ -150,7 +150,7 @@ Repos involved (same owner, branch conventions apply to all):
   press on `franka_electricbox` was a pull that fell as the command led
   further (2026-12-22). `latch_presses.py` prints the check: the push against
   the command lead along TCP z must rise (Spearman > 0, a slope near the
-  stiffness).
+  stiffness). On all 100 episodes: Spearman +0.89, 260 N/m (sheet 27).
 
 ---
 
@@ -1112,8 +1112,9 @@ established so far — verify before contradicting them:
   the sensor's: in episode 0 the skins start 70.5 ms before the first frame
   and end 57.5 ms after the last, so the two files share the clock.
   `latch_presses.py` checks it by value (each frame's skins a raw row received
-  before the frame was gathered, `tactile_raw.match_by_value`); not run on the
-  data yet (RUN_SHEETS sheet 27).
+  before the frame was gathered, `tactile_raw.match_by_value`): 100.0 % (left)
+  and 99.9 % (right) of the 50,125 frames, age median 5 ms (2026-12-22,
+  RUN_SHEETS sheet 27).
 - **Measured-pose vs command action comparison (owner asked for it, 2026-11).**
   The tooling existed already: `swap_action_offline.py` (command -> `action`
   copy) + `lerobot_relative_pose.py` on both = two RELATIVE policies that differ
@@ -1255,6 +1256,19 @@ established so far — verify before contradicting them:
   gripper tells which press worked. The wrist camera does: `latch_frames.py`
   draws each try for the owner to mark, and the marks score the rules that
   pick it in the other episodes. Touches far from the others are listed.
+- **The latch presses on `franka_electricbox`, first run (2026-12-22, owner,
+  RUN_SHEETS sheet 27 steps 1–3; the owner's marks come next).** One try at
+  the latch in 80 episodes, retries in 17 (up to five), none in 3; the door's
+  pull shows along the fingertips in 35. In the press the pads' front rows
+  read (centroid row 0.7 left, 1.1 right, of 0–7; most never-lit taxels in
+  rows 5–7), the right pad about twice the left; a snap in 60 of 95. At the
+  click, median: 8.0 N along the fingertips with the command 13.9 mm ahead,
+  5.3 mm of travel from the touch. Latch position per block (median; spread):
+  episodes 0–69 at 511.6, −122.9, 404.0 mm (2.3, 5.6, 6.2); episodes 70–99
+  (5.1, 15.2, 10.4). The summed counts track the push only loosely
+  (Spearman 0.30). In episode 72 the latch press read only right taxel 64,
+  the one sheet 15 found reading often: the pads' front did not touch, as in
+  several block-2 presses. Details: sheet 27's Result.
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
@@ -1343,10 +1357,11 @@ established so far — verify before contradicting them:
   the TCP force from the joint torques).** Of all frames: skin and arm both
   feel contact 7.5 %, skin only 13.0 % (85 % with the gripper closed), arm
   only 4.4 %. Where both do, the reading tracks the arm force only weakly
-  (+0.38) and against the push along TCP z (−0.33), always with the gripper
-  closed. So in this grasp-and-pull task a normal-force skin at the fingertips
-  sees the squeeze, not the force the controller must produce, and most of
-  its readings carry no load: the reason for the weak link to the command gap
+  (+0.38) and with the push along TCP z (+0.33; printed as −0.33 before the
+  torque sign was fixed, §1.7), always with the gripper closed. So in this
+  grasp-and-pull task a normal-force skin at the fingertips sees the squeeze,
+  not the force the controller must produce, and most of its readings carry
+  no load: the reason for the weak link to the command gap
   (+0.19, sheet 12). F8 as built (skins → push) suits contacts whose load
   goes into the skins, like the simulated button press. The torque force
   has a floor of ~4 N in free motion.

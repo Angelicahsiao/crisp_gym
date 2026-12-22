@@ -3493,9 +3493,49 @@ Keep both JSON files there: they have every press's grids and trace, for
 later.
 
 **Then:** the numbers go into HANDOFF §7 and this sheet's Result, with the rule
-your marks favour. Sheet 25
-Part C takes the latch position from here if the box has not moved since the
-recordings; the skins' input to the corrector (F8) starts from the taxels the
-latch covers.
+your marks favour. Sheet 25 Part C takes the latch position from here if the
+box has not moved since the recordings; the skins' input to the corrector (F8)
+starts from the taxels the latch covers.
 
-**Result:** not run yet.
+**Result, first run (2026-12-22, owner, original GPU PC, steps 1–3; steps 4–6
+wait for the marks).** 100 episodes, every one with its raw skins and frame
+times. Retried episodes count their last try until the marks.
+
+- The join holds: 100.0 % (left) and 99.9 % (right) of 50,125 frames hold a
+  raw row received before the frame was gathered, the newest one in 82 % and
+  90 %; age median 5.3 and 4.8 ms. Once a frame held a right-skin row 2.4 s
+  old while that stream never paused over 0.19 s: the recorder kept a stale
+  row. Skins at 219 Hz; untouched, the pads read 0 (noise 0; the left's zero
+  sum at most 120).
+- The sign check passes: the push against the command lead along TCP z,
+  Spearman +0.89 over 5,972 frames, 260 N/m (400 set; the audit's step C
+  found 131–267 delivered).
+- Tries at the latch per episode: one in 80, two in 15, three in episode 28,
+  five in 64, none in 22, 25 and 89. The door's pull shows along the
+  fingertips in 35 of 100 (median 5.3 s after the first try), so the default
+  rule is mostly the last try. Step 3 drew the 17 episodes with retries and
+  0, 48 and 99: 41 tries.
+- Found by the arm in 97; the skins saw it in 95 (not in 60: 21 N and no
+  reading; nor 76: 18 N, at most 736 counts, which made no contact).
+- The pads in the press: the front rows read, centroid row 0.7 (left) and
+  1.1 (right) of 0–7, column 4.1 and 3.3 of 0–8, 13 and 11 taxels lit; rows
+  5–7 hold most of the taxels that never light (15 left, 11 right). The right
+  pad reads about twice the left at the click (15,880 against 8,412 counts,
+  median). A snap of 5 % or more in 60 of 95 (median 18 %).
+- The arm at the click, median (p10, p90): push 8.0 N along the fingertips
+  (3.1, 19.3) with the command 13.9 mm ahead (0.2, 33.8); the largest push in
+  the press 18.5 N; travel from touch to click 5.3 mm (1.3, 11.9). The push
+  passes 2 N about 0.5 s after the skins' touch. The fingertips point along
+  base +x (0.99, −0.08, −0.08).
+- Latch position, the TCP at the touch, mm: block 1 (episodes 0–69, 67
+  presses) 511.6, −122.9, 404.0, spread 2.3, 5.6, 6.2, under the 8 mm sheet
+  25 needs; block 2 (70–99, 28) 513.3, −108.9, 404.8, spread 5.1, 15.2, 10.4,
+  13 touches over 15 mm from the median.
+- The skins against the push on the press frames: Spearman 0.30, counts per
+  newton 15 to 3,400 (p10 to p90): the summed counts do not measure the push.
+- Episode 72: the arm's press, frames 137–162 (hardest 19.9 N at frame 155),
+  is where the owner's photos have the fingertips at the latch, but the skins
+  read only right taxel 64 (row 7, column 1), flickering: the taxel sheet 15
+  found reading often. The pads' front did not touch the latch there. Block 2
+  has more presses the skins barely read (74, 78, 81, 87, 88: Both under
+  3,200 at the click while the arm pushes 14–32 N).
