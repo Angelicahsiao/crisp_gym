@@ -3204,8 +3204,10 @@ from the measured pose there.
 
 | result | what it means |
 |---|---|
-| friction along x up to 4 N | inside the model's training (0–4 N). In simulation 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N, 2 of 400 at 4 N |
-| more than 4 N | train again with more friction |
+| on a fresh command the arm slides towards the button by itself (x after 3 s below 0), at home and where a press starts | the steady force towards the button beats the friction there, as the simulation assumes (at home 4.44 N against 2.63 N, at 400 N/m) |
+| x stays at about 0 on a fresh command, or a hands-off rest in x is above 0 | the friction holds against the steady force, and under the measured-pose planner the arm stalls short of the button. In simulation, at 5 and 6 N of friction against 4.44 N, it stopped about 10 mm before the cap and clicked 0 %, except 8–16 % at 5 N with the button believed 10 mm lower (Notion, back-off results log, 2026-12-22): the planner asks for less lead than the friction needs, and the corrector, trained only with friction below the steady force, adds nothing before contact. A limit of the planner, not of the back-off; what fixes it is not tested, the owner decides |
+| friction along x up to 4 N | inside the model's training (0–4 N). In simulation, with 4.44 N of steady force, 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N and 2 of 800 at 4 N (3 of 4 seeds pass, 2026-12-22) |
+| more than 4 N, the arm still sliding as in the first row | outside the model's training; not tested in simulation |
 | stiffness about 340–400 N/m | probably usable; an earlier model lost some clicks at 340 |
 | 280 N/m or less | that model lost about half of them. The owner decides: a higher setting, or training again |
 | the steady part at home and where a press starts more than 2.5 mm (1 N) apart | zeroing the arm's reading at home is not enough; an earlier model stopped clicking with this reading 2 N off |
