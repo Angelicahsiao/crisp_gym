@@ -3,7 +3,9 @@
 What it is: pure functions on the pads' readings once they sit on one time
 grid (`tactile_raw.windows` holds each stream causally): each taxel's zero
 and noise, contact stretches, the snap and the click, the taxels lit and the
-centroid at an instant, a press's trace, and which contact is the press.
+centroid at an instant, a press's trace, which contact is the press; and,
+on the arm's frames, its presses, the first one near the latch, and the
+skins' contact that goes with it.
 Runs on: any machine (GPU PC, robot PC, CI).
 Imports: numpy only.
 Tested by: tests/test_press_events.py. Used by crisp_gym/scripts/latch_presses.py.
@@ -25,6 +27,11 @@ Definitions, the same on the robot (sheet 26) and offline (sheet 27):
   * centroid: the mean row and column weighted by (reading - zero), negatives
     as 0, with row = index // columns and column = index % columns (the real
     pads: 8 rows x 9 columns, row-major as stored).
+  * arm press: frames with the gripper closed and the arm feeling contact
+    whose push along the fingertips is at least `low_n`, stretched as contacts
+    are, that reach `high_n`; the latch press is the first one pushing hardest
+    near the latch position, and the skins saw it if one of their contacts
+    overlaps it, give or take `merge_s` (the one with the largest peak).
 """
 
 from __future__ import annotations
@@ -146,3 +153,50 @@ def pick_press(candidates: list[dict]) -> int | None:
         if c["closed_at_touch"] is not False and c["arm_feels"] is not False:
             return k
     return None
+
+
+def arm_presses(
+    felt: np.ndarray,
+    push: np.ndarray,
+    rate_hz: float,
+    *,
+    low_n: float,
+    high_n: float,
+    merge_s: float,
+    min_s: float,
+) -> list[tuple[int, int]]:
+    """[start, end) frame ranges where the arm presses along the fingertips.
+
+    `felt`: the frames with the gripper closed and the arm feeling contact;
+    `push`: the push along TCP z, N (positive: where the fingertips point).
+    A press is a stretch of felt frames pushing at least `low_n` (`stretches`
+    merges and drops them) that reaches `high_n` on a felt frame: a lower bump,
+    such as the torque model's bias away from home, is not a press.
+    """
+    felt = np.asarray(felt, dtype=bool)
+    push = np.nan_to_num(np.asarray(push, dtype=float), nan=-np.inf)
+    spans = stretches(felt & (push >= low_n), rate_hz, merge_s=merge_s, min_s=min_s)
+    return [(s, e) for s, e in spans if np.any(felt[s:e] & (push[s:e] >= high_n))]
+
+
+def first_near(points: list, prior: list | None, near: float) -> int | None:
+    """Index of the first point within `near` of `prior`; with no prior, the first point."""
+    for k, point in enumerate(points):
+        if prior is None or np.linalg.norm(np.subtract(point, prior)) <= near:
+            return k
+    return None
+
+
+def link(
+    start: float, end: float, spans: list[tuple[float, float, float]], margin: float
+) -> int | None:
+    """Of `spans` (start, end, peak), the one with the largest peak overlapping [start, end].
+
+    The window is widened by `margin` on each side: a contact the skins had up to
+    `margin` before or after the arm's press is the same event.
+    """
+    best = None
+    for k, (s, e, peak) in enumerate(spans):
+        if s <= end + margin and e >= start - margin and (best is None or peak > spans[best][2]):
+            best = k
+    return best

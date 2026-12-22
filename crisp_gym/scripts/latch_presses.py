@@ -20,8 +20,16 @@ monotonic time when it was gathered, the skins' rows their
     before the frame was gathered (the dataset keeps no stamp);
   * the skins untouched over the first `--zero-s`: each taxel's zero and noise;
   * contacts: Both above `--min-counts` and `--noise-k` x its noise, on a grid
-    at `--rate-hz`. The latch press is the first contact with the gripper
-    closed at its touch and the arm feeling it (any joint 2 Nm from its rest);
+    at `--rate-hz`;
+  * the latch press, from the arm first: its presses are the frames with the
+    gripper closed and the arm feeling contact (any joint 2 Nm from its rest)
+    pushing along the fingertips over `--push-n`, merged and dropped as
+    contacts are, that reach `--press-n`. The latch position from the arm is
+    the median, per block, of where each episode's first press pushed hardest;
+    the latch press is the first press pushing hardest within `--near-mm` of
+    it. The skins saw it if a contact overlaps it, give or take `--merge-s`:
+    the one with the largest peak is measured below. Without joint torques:
+    the first contact with the gripper closed at its touch;
   * the press with sheet 26's definitions (press_events.py): touch, click,
     snap, release; each pad at the click (sum, lit taxels, centroid, the
     8 x 9 grid); the command lead (command - measured) at the click in the
@@ -30,9 +38,10 @@ monotonic time when it was gathered, the skins' rows their
     each episode's rest removed; the travel along TCP z from touch to click;
     the TCP at the touch: where the latch is.
 
-Over all episodes: the same as spreads, the latch position per block of
-episodes recorded without a pause over `--block-gap-s`, and the skins against
-the push on the press frames. `--json` keeps every number, with each press's
+Over all episodes: the presses the arm found and the skins saw, the same
+numbers as spreads, the latch position per block of episodes recorded without
+a pause over `--block-gap-s`, the skins against the push on the press frames,
+and the push against the command lead (a check of the torques' sign). `--json` keeps every number, with each press's
 8 x 9 grids and its trace.
 """
 
@@ -85,18 +94,24 @@ def read_frames(root: Path, episodes: list[int] | None) -> tuple[dict, dict]:
     return info, cols
 
 
-def load_raw(raw_dir: Path, episode: int) -> dict | None:
-    """One episode's frame times and both pads on the receive clock; None if a file is missing."""
-    paths = [tr.frames_csv_path(raw_dir, episode)] + [
-        tr.csv_path(raw_dir, episode, s) for s in SIDES
-    ]
+def load_times(raw_dir: Path, episode: int) -> dict | None:
+    """One episode's frame times on the recording PC's monotonic clock; None if missing."""
+    path = tr.frames_csv_path(raw_dir, episode)
+    if not path.exists():
+        return None
+    frame, start, end = tr.load_frames_csv(path)
+    return {"frame": frame, "start": start, "end": end} if len(frame) > 1 else None
+
+
+def load_raw(raw_dir: Path, times: dict, episode: int) -> dict | None:
+    """Both pads on the receive clock beside the frame times; None if a file is missing."""
+    paths = [tr.csv_path(raw_dir, episode, s) for s in SIDES]
     if not all(p.exists() for p in paths):
         return None
-    frame, start, end = tr.load_frames_csv(paths[0])
-    raw = {"frame": frame, "start": start, "end": end}
-    for side, path in zip(SIDES, paths[1:], strict=True):
+    raw = dict(times)
+    for side, path in zip(SIDES, paths, strict=True):
         raw[side] = tr.load_csv(path, stamp_column=tr.RECEIVE_COLUMN)
-    return raw if all(len(raw[s][0]) for s in SIDES) and len(frame) > 1 else None
+    return raw if all(len(raw[s][0]) for s in SIDES) else None
 
 
 def episode_frames(cols: dict, sig: dict, rows: np.ndarray, raw: dict) -> dict | None:
@@ -201,6 +216,81 @@ def lead_tcp_mm(fr: dict) -> np.ndarray | None:
     return np.einsum("nji,nj->ni", R, (fr["cmd"][:, :3] - fr["pose"][:, :3]) * 1e3)  # R^T gap
 
 
+def arm_presses(fr: dict, fps: float, args: argparse.Namespace) -> list[dict]:
+    """The arm's presses along the fingertips with the gripper closed, and each one's numbers."""
+    if fr["push"] is None:
+        return []
+    closed = np.ones(len(fr["t"]), dtype=bool) if fr["closed"] is None else fr["closed"]
+    felt, push = closed & fr["arm"] & fr["good"], fr["push"][:, 2]
+    spans = pe.arm_presses(
+        felt,
+        push,
+        fps,
+        low_n=args.push_n,
+        high_n=args.press_n,
+        merge_s=args.merge_s,
+        min_s=args.min_s,
+    )
+    t_s, pos = (fr["t"] - fr["t"][0]) / 1e9, fr["pose"][:, :3] * 1e3
+    R, lead = rot6d_to_mat(fr["pose"][:, 3:9]), lead_tcp_mm(fr)
+    out = []
+    for s, e in spans:
+        k = s + int(np.argmax(np.where(felt[s:e], push[s:e], -np.inf)))
+        out.append(
+            {
+                "start_s": float(t_s[s]),
+                "end_s": float(t_s[e - 1]),
+                "hardest_s": float(t_s[k]),
+                "largest_push_z": float(push[k]),
+                "tcp_mm_at_start": pos[s].tolist(),
+                "tcp_mm_at_hardest": pos[k].tolist(),
+                "travel_mm": float((pos[k] - pos[s]) @ R[s][:, 2]),  # start to hardest, TCP z
+                "lead_z_mm_at_hardest": None if lead is None else float(lead[k, 2]),
+            }
+        )
+    return out
+
+
+def latch_priors(arms: dict[int, list[dict]], block_of: dict[int, int]) -> dict[int, list | None]:
+    """Per block: the median TCP, mm, where each episode's first arm press pushed hardest."""
+    out = {}
+    for b in sorted(set(block_of.values())):
+        pts = [
+            arms[ep][0]["tcp_mm_at_hardest"] for ep in block_of if block_of[ep] == b and arms[ep]
+        ]
+        out[b] = np.median(np.array(pts), axis=0).tolist() if pts else None
+    return out
+
+
+def pick(
+    fr: dict, arms: list[dict], cands: list[dict], prior: list | None, args: argparse.Namespace
+) -> tuple[int | None, int | None]:
+    """(the arm press, the skins' contact) that is the latch press.
+
+    With joint torques: the first arm press whose hardest push is within
+    `--near-mm` of the latch position from the arm, and the skins' contact with
+    the largest peak within `--merge-s` of it (None: the skins missed it).
+    Without: no arm press, and the skins' first contact with the gripper closed.
+    """
+    if fr["push"] is None:
+        return None, pe.pick_press(cands)
+    a = pe.first_near([x["tcp_mm_at_hardest"] for x in arms], prior, args.near_mm)
+    if a is None:
+        return None, None
+    spans = [(c["touch_s"], c["release_s"], c["peak"]) for c in cands]
+    return a, pe.link(arms[a]["start_s"], arms[a]["end_s"], spans, args.merge_s)
+
+
+def arm_detail(g: dict, arm: dict, touch_s: float | None) -> dict:
+    """The picked arm press, with the most the skins read in it and its start against their touch."""
+    inside = (g["t_s"] >= arm["start_s"]) & (g["t_s"] <= arm["end_s"])
+    return {
+        **arm,
+        "both_max": float(g["both"][inside].max()) if inside.any() else None,
+        "start_minus_touch_s": None if touch_s is None else arm["start_s"] - touch_s,
+    }
+
+
 def arm_at(fr: dict, t_touch: int, t_click: int, t_release: int) -> dict:
     """The arm in a press: TCP at the touch, travel to the click, command lead and push there."""
     t, pos = fr["t"], fr["pose"][:, :3]
@@ -260,12 +350,18 @@ def measure(g: dict, fr: dict, s: int, e: int, args: argparse.Namespace) -> dict
     return out
 
 
-def episode_report(ep: int, fr: dict, raw: dict, args: argparse.Namespace) -> tuple[dict, dict]:
+def episode_report(
+    ep: int, fr: dict, raw: dict, arms: list[dict], prior: list | None, args: argparse.Namespace
+) -> tuple[dict, dict]:
     """One episode's report (JSON-ready) and the arrays pooled over episodes."""
     joined = join(fr, raw)
     g = skins_on_grid(fr, raw, args)
     spans, cands = contacts(g, fr, args)
-    k = pe.pick_press(cands)
+    for x in arms:
+        far = None if prior is None else np.linalg.norm(np.subtract(x["tcp_mm_at_hardest"], prior))
+        x["from_latch_mm"] = None if far is None else float(far)
+    a, k = pick(fr, arms, cands, prior, args)
+    touch_s = None if k is None else cands[k]["touch_s"]
     quiet = g["t_s"] < args.zero_s
     report = {
         "episode": ep,
@@ -277,6 +373,11 @@ def episode_report(ep: int, fr: dict, raw: dict, args: argparse.Namespace) -> tu
         "zero_sum": {s: float(g[s]["zero"].sum()) for s in SIDES},
         "noise_sum": {s: float(g[s]["sum"][quiet].std()) if quiet.any() else 0.0 for s in SIDES},
         "contacts": cands,
+        "picked_by": "skins" if fr["push"] is None else "arm",
+        "arm_presses": arms,
+        "arm_press_of": a,
+        "arm_press": None if a is None else arm_detail(g, arms[a], touch_s),
+        "skins_saw": None if a is None else k is not None,
         "press_of": k,
         "press": None if k is None else measure(g, fr, *spans[k], args),
     }
@@ -314,6 +415,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-s", type=float, default=0.1, help="shorter contacts dropped (0.1)")
     p.add_argument("--block-gap-s", type=float, default=600.0, help="pause opening a block (600)")
     p.add_argument("--far-mm", type=float, default=15.0, help="touch this far from its block (15)")
+    p.add_argument("--push-n", type=float, default=2.0, help="arm press: push along TCP z (2)")
+    p.add_argument("--press-n", type=float, default=5.0, help="that reaches this, N (5)")
+    p.add_argument("--near-mm", type=float, default=40.0, help="from the latch position (40)")
     p.add_argument("--show", type=int, nargs="+", default=[], help="episodes to print in full")
     p.add_argument("--per-episode", action="store_true", help="one line per episode")
     p.add_argument("--json", type=Path, help="write every number here")
@@ -329,18 +433,33 @@ def run(root: Path, args: argparse.Namespace) -> dict:
         "closed": None if gripper is None else it._closed(gripper[:, 0]),
         "force": force if force["present"] else None,
     }
-    reports, extras, missing = [], [], []
+    frames, missing = {}, []  # first the arm in every episode: the latch position from it
     for ep in np.unique(cols["episode"]).tolist():
-        raw = load_raw(root / RAW_DIR, ep)
+        times = load_times(root / RAW_DIR, ep)
         rows = np.flatnonzero(cols["episode"] == ep)
-        fr = None if raw is None else episode_frames(cols, sig, rows, raw)
+        fr = None if times is None else episode_frames(cols, sig, rows, times)
         if fr is None:
             missing.append(ep)
+        else:
+            frames[ep] = (times, fr)
+    arms = {
+        ep: arm_presses(fr, float(info.get("fps") or 15), args) for ep, (_, fr) in frames.items()
+    }
+    spans = [(ep, int(fr["t"][0]), int(fr["end"][-1])) for ep, (_, fr) in frames.items()]
+    block_of = summary.blocks(spans, args.block_gap_s)
+    priors = latch_priors(arms, block_of)
+    reports, extras = [], []
+    for ep, (times, fr) in frames.items():
+        raw = load_raw(root / RAW_DIR, times, ep)
+        if raw is None:
+            missing.append(ep)
             continue
-        report, extra = episode_report(ep, fr, raw, args)
+        report, extra = episode_report(ep, fr, raw, arms[ep], priors[block_of[ep]], args)
         reports.append(report)
         extras.append(extra)
-    result = summary.summarize(reports, extras, args)
+    result = summary.summarize(reports, extras, args, block_of)
+    result["latch_prior_mm"] = {str(b): v for b, v in priors.items()}
+    missing.sort()
     settings = {k: v for k, v in vars(args).items() if k not in ("dataset", "json", "show")}
     result.update(dataset=str(root), fps=info.get("fps"), missing=missing, settings=settings)
     result["force"] = "present" if force["present"] else force["why"]

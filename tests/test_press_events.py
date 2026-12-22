@@ -4,8 +4,11 @@ Checked on hand-built pad sums whose answer is known: contact stretches merge
 and drop as defined, the snap is the largest fall that ends above 30 % of the
 peak (so never the release), the click is the snap's start or else the peak,
 lit taxels need 5 x their noise AND one count, the centroid uses the 8 x 9
-row-major layout, a trace is the median per bin, and the latch press is the
-first contact with the gripper closed and the arm feeling it. numpy only.
+row-major layout, a trace is the median per bin, the latch press is the
+first contact with the gripper closed and the arm feeling it (without joint
+torques); an arm press must reach the press force but spans the lower one, the
+first press near the latch is taken, and the skins' contact linked to it is
+the largest that overlaps it. numpy only.
 """
 
 import importlib.util
@@ -158,3 +161,29 @@ def test_the_latch_press_is_the_first_closed_contact_the_arm_feels():
     assert pe.pick_press(c[:2]) is None
     # unknown (no gripper or no joint torques recorded) does not exclude
     assert pe.pick_press([{"closed_at_touch": None, "arm_feels": None}]) == 0
+
+
+def test_an_arm_press_reaches_the_press_force_and_spans_the_lower_one():
+    fps = 15.0
+    push = np.array([0, 3, 3, 3, 0, 0, 0, 0, 0, 2, 4, 6, 9, 6, 2, 1, 0, 0, 0, 0], dtype=float)
+    felt = np.ones(len(push), dtype=bool)
+    # frames 1-3 hold 3 N and never reach 5 N: a model bias, not a press
+    got = pe.arm_presses(felt, push, fps, low_n=2.0, high_n=5.0, merge_s=0.2, min_s=0.1)
+    assert got == [(9, 15)]
+    felt[11:14] = False  # the gripper is open over the peak
+    got = pe.arm_presses(felt, push, fps, low_n=2.0, high_n=5.0, merge_s=0.0, min_s=0.1)
+    assert got == []  # frames 9-10 hold 4 N at most; frame 14 alone is too short
+
+
+def test_the_first_point_near_the_latch_and_any_point_without_one():
+    points = [[100.0, 0.0, 0.0], [5.0, 3.0, 0.0], [0.0, 0.0, 0.0]]
+    assert pe.first_near(points, [0.0, 0.0, 0.0], 10.0) == 1
+    assert pe.first_near(points, None, 10.0) == 0
+    assert pe.first_near(points, [0.0, 50.0, 0.0], 10.0) is None
+
+
+def test_the_skins_contact_linked_to_an_arm_press_is_the_largest_that_overlaps_it():
+    spans = [(0.2, 0.5, 900.0), (1.0, 1.4, 300.0), (1.5, 2.6, 8000.0), (3.5, 3.9, 9000.0)]
+    assert pe.link(1.6, 2.4, spans, margin=0.3) == 2
+    assert pe.link(0.9, 1.05, spans, margin=0.0) == 1  # only the second overlaps
+    assert pe.link(2.95, 3.1, spans, margin=0.3) is None  # 0.35 and 0.4 s from its neighbours

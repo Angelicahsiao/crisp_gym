@@ -1,9 +1,10 @@
 """Pooling and printing for latch_presses.py: the latch press over all episodes.
 
 What it is: the part of the latch-press report that pools the per-episode
-reports (spreads of each press number, the latch position per block of
-episodes, the skins against the push, the join, taxels never lit or reading
-untouched) and prints them. A module latch_presses.py imports, not a script.
+reports (how often the arm found the latch press and the skins saw it, spreads
+of each press number, the latch position per block of episodes, the skins
+against the push, the push against the command lead, the join, taxels never
+lit or reading untouched) and prints them. A module latch_presses.py imports, not a script.
 Runs on: the original GPU PC, with latch_presses.py.
 Imports: numpy, pandas; inspect_tactile.py beside it; crisp_gym/util/tactile_raw.py
 (latch_presses.py puts the repository on the path first).
@@ -161,12 +162,34 @@ def push_vs_lead(extras: list[dict]) -> dict:
     return out
 
 
-def summarize(reports: list[dict], extras: list[dict], args: argparse.Namespace) -> dict:
-    """Everything over all episodes; each report gets its block."""
+def arm_found(reports: list[dict]) -> dict:
+    """How often the arm found the latch press, and how often the skins saw it then."""
+    arm = [r for r in reports if r["arm_press"]]
+    lag = [r["arm_press"]["start_minus_touch_s"] for r in arm if r["skins_saw"]]
+    return {
+        "picked_by": "arm" if any(r["picked_by"] == "arm" for r in reports) else "skins",
+        "by_arm": len(arm),
+        "skins_saw": sum(bool(r["skins_saw"]) for r in arm),
+        "skins_missed": [r["episode"] for r in arm if not r["skins_saw"]],
+        "no_arm_press": [r["episode"] for r in reports if r["arm_press"] is None],
+        "arm_largest_push_z": it._spread(np.array([r["arm_press"]["largest_push_z"] for r in arm])),
+        "arm_start_minus_touch_s": it._spread(np.array(lag, dtype=float)),
+    }
+
+
+def summarize(
+    reports: list[dict],
+    extras: list[dict],
+    args: argparse.Namespace,
+    block_of: dict[int, int] | None = None,
+) -> dict:
+    """Everything over all episodes; each report gets its block (`blocks` unless given)."""
     if not reports:
         raise SystemExit("no episode has its raw skins and frame times: nothing to report")
-    spans = [(r["episode"], r["start_ns"], r["end_ns"]) for r in reports]
-    block_of = blocks(spans, args.block_gap_s)
+    if block_of is None:
+        block_of = blocks(
+            [(r["episode"], r["start_ns"], r["end_ns"]) for r in reports], args.block_gap_s
+        )
     for r in reports:
         r["block"] = block_of[r["episode"]]
     presses = [r["press"] for r in reports if r["press"]]
@@ -196,7 +219,10 @@ def summarize(reports: list[dict], extras: list[dict], args: argparse.Namespace)
             "first_contact": sum(r["press_of"] == 0 for r in reports),
             "contacts": it._spread(np.array([len(r["contacts"]) for r in reports], dtype=float)),
             "snapped": sum(p["snapped"] for p in presses),
-            "direction": it._direction(np.array([p["tcp_z_base_at_touch"] for p in presses])),
+            "direction": it._direction(
+                np.array([p["tcp_z_base_at_touch"] for p in presses]).reshape(-1, 3)
+            ),
+            **arm_found(reports),
             **pooled,
         },
         "latch_position": latch_position(reports, block_of, args.far_mm),
@@ -265,12 +291,54 @@ def _describe_skins(r: dict) -> list[str]:
     return lines
 
 
+def _describe_found(r: dict) -> list[str]:
+    """How the latch press was found, and in how many episodes."""
+    p, s = r["presses"], r["settings"]
+    if p["picked_by"] == "skins":
+        none = [e["episode"] for e in r["episodes"] if e["press"] is None]
+        return [
+            f"latch press found in {p['found']} of {p['of']} episodes (no joint torques: the "
+            f"skins' first contact with the gripper closed)" + (f"; none in {none}" if none else "")
+        ]
+    missed = f"; not in {p['skins_missed']}" if p["skins_missed"] else ""
+    lines = [
+        f"latch press found by the arm in {p['by_arm']} of {p['of']} episodes (its first push "
+        f"along the fingertips with the gripper closed and the arm feeling it, over "
+        f"{s['push_n']:g} N and reaching {s['press_n']:g} N, pushing hardest within "
+        f"{s['near_mm']:g} mm of the latch position from the arm); the skins saw it in "
+        f"{p['skins_saw']} of {p['by_arm']}{missed}",
+    ]
+    if p["no_arm_press"]:
+        lines.append(f"  no arm press near the latch in {p['no_arm_press']}")
+    prior = r.get("latch_prior_mm", {})
+    lines.append(
+        "  the latch position from the arm (the median, per block, of where each episode's "
+        "first arm press pushed hardest), mm: "
+        + "; ".join(f"block {b} x y z {_xyz(v)}" for b, v in prior.items())
+    )
+    a, lag = p["arm_largest_push_z"], p["arm_start_minus_touch_s"]
+    if a.get("n"):
+        lines.append(
+            f"  the arm press's largest push along TCP z, N: p10 {_num(a['p10'])}, median "
+            f"{_num(a['median'])}, p90 {_num(a['p90'])}; its start minus the skins' touch, s: "
+            f"median {_num(lag.get('median'), 2)} (p10 {_num(lag.get('p10'), 2)}, p90 "
+            f"{_num(lag.get('p90'), 2)})"
+        )
+    for e in r["episodes"]:
+        if e["skins_saw"] is False:
+            x = e["arm_press"]
+            lines.append(
+                f"  the skins missed it in episode {e['episode']}: {x['start_s']:.2f}-"
+                f"{x['end_s']:.2f} s, largest push {x['largest_push_z']:.1f} N, Both at most "
+                f"{_num(x['both_max'], 0)}"
+            )
+    return lines
+
+
 def _describe_presses(r: dict) -> list[str]:
     p = r["presses"]
-    none = [e["episode"] for e in r["episodes"] if e["press"] is None]
     lines = [
-        f"latch press found in {p['found']} of {p['of']} episodes (the first contact with the "
-        f"gripper closed and the arm feeling it)" + (f"; none in {none}" if none else ""),
+        *_describe_found(r),
         f"contacts per episode median {_num(p['contacts'].get('median'), 0)}, largest "
         f"{_num(p['contacts'].get('max'), 0)}; the press was the first contact in "
         f"{p['first_contact']}; snaps of 5 % or more in {p['snapped']}",
@@ -292,10 +360,11 @@ def _describe_presses(r: dict) -> list[str]:
         eps = b["episodes"]
         where = f"episode {eps[0]}" if len(eps) == 1 else f"episodes {eps[0]}-{eps[-1]}"
         where = "all episodes" if b["block"] is None else f"block {b['block']}, {where}"
-        far = f"; farther than {r['settings']['far_mm']} mm from the median: {b['far']}"
+        far = b.get("far")
+        far = f"; farther than {r['settings']['far_mm']} mm from the median: {far}" if far else ""
         lines.append(
             f"  {where}, presses {b['presses']}: x y z {_xyz(b.get('mean_mm'))}, "
-            f"spread {_xyz(b.get('std_mm'))}" + (far if b.get("far") else "")
+            f"spread {_xyz(b.get('std_mm'))}{far}"
         )
     v = r["skins_vs_push"]
     if v["frames"]:
@@ -311,18 +380,20 @@ def _describe_presses(r: dict) -> list[str]:
 
 def _describe_table(episodes: list[dict]) -> list[str]:
     lines = [
-        "  ep blk press  touch s  click s  snap %  Both@click    left  right lit L/R"
+        "  ep blk  arm s  arm N press  touch s  click s  snap %  Both@click    left  right lit L/R"
         "  push z N  lead z mm  travel mm  TCP at touch x y z, mm"
     ]
     for e in episodes:
-        p = e["press"]
+        p, a = e["press"], e["arm_press"]
+        arm = "     -      -" if a is None else f"{a['start_s']:7.2f}{a['largest_push_z']:7.1f}"
+        head = f"{e['episode']:4d} {e['block']:3d}{arm}"
         if p is None:
-            lines.append(
-                f"{e['episode']:4d} {e['block']:3d}     -   ({len(e['contacts'])} contacts)"
-            )
+            why = "the skins missed it; TCP at the arm's start " if a else ""
+            where = _xyz(a["tcp_mm_at_start"]) if a else f"({len(e['contacts'])} contacts)"
+            lines.append(f"{head}     -   {why}{where}")
             continue
         lines.append(
-            f"{e['episode']:4d} {e['block']:3d} {e['press_of']:5d} {p['touch_s']:8.2f} "
+            f"{head} {e['press_of']:5d} {p['touch_s']:8.2f} "
             f"{p['click_s']:8.2f} {p['snap_pct']:7.1f} {p['both_at_click']:11.0f} "
             f"{p['left']['sum_at_click']:7.0f} {p['right']['sum_at_click']:6.0f} "
             f"{p['left']['lit_at_click']:3d}/{p['right']['lit_at_click']:<3d}"
@@ -333,9 +404,24 @@ def _describe_table(episodes: list[dict]) -> list[str]:
     return lines
 
 
+def _describe_arm(e: dict) -> list[str]:
+    lines = []
+    for k, x in enumerate(e["arm_presses"]):
+        mark = "  <- the latch press" if k == e["arm_press_of"] else ""
+        if mark and e["skins_saw"] is False:
+            mark += "; the skins missed it"
+        lines.append(
+            f"  arm press {k}: {x['start_s']:.2f}-{x['end_s']:.2f} s, hardest push "
+            f"{x['largest_push_z']:.1f} N at {x['hardest_s']:.2f} s, "
+            f"{_num(x['from_latch_mm'], 0)} mm from the latch position{mark}"
+        )
+    return lines
+
+
 def _describe_episode(e: dict) -> list[str]:
     n = len(e["contacts"])
     lines = [f"episode {e['episode']}, block {e['block']}: {n} contact{'' if n == 1 else 's'}"]
+    lines += _describe_arm(e)
     for k, c in enumerate(e["contacts"]):
         grip = {True: "closed", False: "open", None: "unknown"}[c["closed_at_touch"]]
         arm = {True: "the arm feels it", False: "the arm does not", None: "no torques"}
@@ -344,7 +430,13 @@ def _describe_episode(e: dict) -> list[str]:
             f"  contact {k}: {c['touch_s']:.2f}-{c['release_s']:.2f} s, peak {c['peak']:,.0f}, "
             f"gripper {grip}, {arm[c['arm_feels']]}{mark}"
         )
-    p = e["press"]
+    p, a = e["press"], e["arm_press"]
+    if p is None and a is not None:
+        return lines + [
+            f"  the arm alone: travel {_num(a['travel_mm'])} mm from its start to its hardest "
+            f"push, command lead there {_num(a['lead_z_mm_at_hardest'])} mm, TCP at its start "
+            f"{_xyz(a['tcp_mm_at_start'])} mm; Both at most {_num(a['both_max'], 0)}"
+        ]
     if p is None:
         return lines + ["  no latch press"]
     lines.append(

@@ -8,11 +8,14 @@ TCP (the torque the robot exerts, J^T times the push, as the FR3's column holds:
 franka_electricbox, 2026-12-22); the command leads by push / K, and by 20 mm of
 teleop lag in free motion. Each episode presses with the gripper closed: Both rises to a peak, falls
 40 % within 20 ms (the click), holds, and is released; episode 1 first touches
-something with the gripper open. Pinned: the join of the frames' skins to the
-raw rows, the zero and the taxels never lit or reading untouched, the press
-picked, its click, snap, pads, lit taxels and centroids, the push and the
-command lead at the click, the latch position per block of episodes, the
-skins against the push, and the travel along the fingertips.
+something with the gripper open. A second set of four episodes: in episode 0
+the arm first pushes ~90 mm from the latch, in episode 1 the skins miss the
+latch press. Pinned: the join of the frames' skins to the raw rows, the zero
+and the taxels never lit or reading untouched, the press picked from the arm
+(the skins' first closed contact without torques), its click, snap, pads, lit
+taxels and centroids, the push and the command lead at the click and their
+sign, the latch position per block of episodes, the skins against the push,
+and the travel along the fingertips.
 """
 
 import json
@@ -39,13 +42,12 @@ EARLY = 40  # episode 1's touch with the gripper open, right pad
 UNTOUCHED = 50  # the left pad's taxel 50 reads 38 all the time
 DROPPED = 30  # episode 2's frames CSV lacks this frame
 CORRUPT = 5  # episode 0's frame 5: its left skin is no raw row
+FAR = (0.8, 1.1, 0.3)  # a push with the gripper closed, s, and joint 1 turned 0.3 rad: ~90 mm away
 
 
-def _both(t, e):
-    """Both (counts) t s into episode e."""
+def _press(t, e):
+    """The latch press t s into episode e: the skins' Both, counts; the push is this / 100 N."""
     peak = 2000.0 + 100.0 * e
-    if e == 1 and 0.8 <= t < 1.0:
-        return 1000.0
     if 1.5 <= t < 2.08:
         return peak * (t - 1.5) / 0.58
     if 2.08 <= t < 2.10:
@@ -57,10 +59,27 @@ def _both(t, e):
     return 0.0
 
 
-def _pads(t, e):
+def _early(t, e, far=()):
+    """Episode 1 touches something with the gripper open; `far` episodes push far from the latch."""
+    return (e == 1 and 0.8 <= t < 1.0) or (e in far and FAR[0] <= t < FAR[1])
+
+
+def _both(t, e, far=(), miss=()):
+    """Both (counts) t s into episode e; the skins of `miss` episodes do not see the press."""
+    if _early(t, e, far):
+        return 1000.0
+    return 0.0 if e in miss else _press(t, e)
+
+
+def _push(t, e, far=()):
+    """The push along TCP z, N: Both / 100, and the same where the skins miss the press."""
+    return 10.0 if _early(t, e, far) else _press(t, e) / 100.0
+
+
+def _pads(t, e, far=(), miss=()):
     left, right = np.zeros(72), np.zeros(72)
     left[UNTOUCHED] = 38.0
-    b = _both(t, e)
+    b = _both(t, e, far, miss)
     if e == 1 and 0.8 <= t < 1.0:
         right[EARLY] = b
     else:
@@ -69,11 +88,13 @@ def _pads(t, e):
     return left, right
 
 
-def _q(e):
-    return HOME_Q + (np.r_[0.1, np.zeros(6)] if e == 2 else 0.0)
+def _q(e, t=0.0, shifted=(2,), far=()):
+    """The joints: `shifted` episodes stand 0.1 rad round on joint 1, ~30 mm from the others."""
+    turn = (0.1 if e in shifted else 0.0) + (FAR[2] if e in far and FAR[0] <= t < FAR[1] else 0.0)
+    return HOME_Q + np.r_[turn, np.zeros(6)]
 
 
-def _write_raw(raw, e, start, end):
+def _write_raw(raw, e, start, end, starts, far, miss):
     frames = pd.DataFrame(
         {
             "frame_index": np.arange(FRAMES),
@@ -84,8 +105,8 @@ def _write_raw(raw, e, start, end):
     if e == 2:  # a frame the recorder did not time: the dataset keeps it, the join drops it
         frames = frames[frames["frame_index"] != DROPPED]
     frames.to_csv(raw / f"episode_{e:06d}_frames.csv", index=False)
-    stamps = np.arange(STARTS[e] - 70 * MS, end[-1] + 50 * MS, 5 * MS, dtype=np.int64)
-    pads = [_pads((s - STARTS[e]) / 1e9, e) for s in stamps]
+    stamps = np.arange(starts[e] - 70 * MS, end[-1] + 50 * MS, 5 * MS, dtype=np.int64)
+    pads = [_pads((s - starts[e]) / 1e9, e, far, miss) for s in stamps]
     for k, side in enumerate(("left", "right")):
         df = pd.DataFrame(
             {
@@ -104,22 +125,22 @@ def _write_raw(raw, e, start, end):
     return stamps, pads
 
 
-def _write(root, torque_sign=1.0):
+def _write(root, torque_sign=1.0, starts=STARTS, shifted=(2,), far=(), miss=(), torques=True):
     raw = root / "tactile_raw"
     raw.mkdir(parents=True)
     rows = []
-    for e in range(3):
-        start = STARTS[e] + np.round(np.arange(FRAMES) * 1e9 / FPS).astype(np.int64)
+    for e in range(len(starts)):
+        start = starts[e] + np.round(np.arange(FRAMES) * 1e9 / FPS).astype(np.int64)
         end = start + 2 * MS
-        stamps, pads = _write_raw(raw, e, start, end)
-        q = _q(e)
-        _, flange = audit.fr3_joint_frames(q[None])
-        tcp = flange[0].copy()
-        tcp[:3, 3] += tcp[:3, 2] * 0.1034
-        J = audit.fr3_jacobian_at(q[None], tcp[None, :3, 3])[0]
+        stamps, pads = _write_raw(raw, e, start, end, starts, far, miss)
         for f in range(FRAMES):
-            t = (start[f] - STARTS[e]) / 1e9
-            push = _both(t, e) / 100.0
+            t = (start[f] - starts[e]) / 1e9
+            q = _q(e, t, shifted, far)
+            _, flange = audit.fr3_joint_frames(q[None])
+            tcp = flange[0].copy()
+            tcp[:3, 3] += tcp[:3, 2] * 0.1034
+            J = audit.fr3_jacobian_at(q[None], tcp[None, :3, 3])[0]
+            push = _push(t, e, far)
             by_robot = np.array([0.0, 0.0, torque_sign * push])  # -1: the other convention
             w_base = np.r_[tcp[:3, :3] @ by_robot, np.zeros(3)]
             tau = J.T @ w_base + np.array([-1.3, 0, 0, 0, 0, 0, 0])
@@ -145,6 +166,8 @@ def _write(root, torque_sign=1.0):
                     "index": len(rows),
                 }
             )
+            if not torques:
+                del rows[-1]["extra.ext_torque"]
     (root / "data" / "chunk-000").mkdir(parents=True)
     pd.DataFrame(rows).to_parquet(root / "data" / "chunk-000" / "file-000.parquet", index=False)
     (root / "meta").mkdir()
@@ -233,7 +256,8 @@ def test_the_report_prints_the_summary_and_the_episodes_shown(tmp_path, capsys):
     root = _write(tmp_path / "franka")
     assert lp.main([str(root), "--zero-s", "0.5", "--show", "1", "--per-episode"]) == 0
     text = capsys.readouterr().out
-    assert "latch press found in 3 of 3 episodes" in text
+    assert "latch press found by the arm in 3 of 3 episodes" in text
+    assert "the skins saw it in 3 of 3" in text
     assert "episode 1" in text and "8 rows of 9" in text
     assert text.count("\n  ep ") == 1  # the per-episode table's header
     # the trace: one plain number per 1/15 s from touch - 0.5 s to release + 0.5 s
@@ -282,3 +306,63 @@ def test_a_torque_column_of_the_other_sign_is_flagged(tmp_path, capsys):
     assert lp.main([str(root), "--zero-s", "0.5"]) == 0
     text = capsys.readouterr().out
     assert "Spearman -1.00" in text and "NEGATIVE" in text
+
+
+ONE_BLOCK = [MONO0 + k * 60_000 * MS for k in range(4)]  # four episodes a minute apart
+
+
+@pytest.fixture(scope="module")
+def arm_first(tmp_path_factory):
+    """Episode 0 pushes ~90 mm from the latch first (the skins see it); episode 1's skins miss
+    the latch press the arm makes."""
+    root = _write(tmp_path_factory.mktemp("arm"), starts=ONE_BLOCK, shifted=(), far=(0,), miss=(1,))
+    out = root / "report.json"
+    assert lp.main([str(root), "--zero-s", "0.5", "--json", str(out)]) == 0
+    return json.loads(out.read_text())
+
+
+def test_the_latch_press_is_the_arms_first_push_near_the_latch(arm_first):
+    eps = arm_first["episodes"]
+    _, flange = audit.fr3_joint_frames(HOME_Q[None])
+    latch = (flange[0][:3, 3] + flange[0][:3, 2] * 0.1034) * 1e3
+    assert arm_first["latch_prior_mm"] == {"1": pytest.approx(latch.tolist(), abs=1e-3)}
+    assert [len(e["arm_presses"]) for e in eps] == [2, 1, 1, 1]
+    assert eps[0]["arm_presses"][0]["largest_push_z"] == pytest.approx(10.0, abs=1e-3)
+    assert eps[0]["arm_press_of"] == 1  # not the push ~90 mm away, which the skins saw
+    assert eps[0]["arm_presses"][0]["from_latch_mm"] > 80
+    assert [e["press_of"] for e in eps] == [1, None, 0, 0]
+    for e in (eps[0], eps[2], eps[3]):
+        assert e["skins_saw"] is True
+        assert e["press"]["click_s"] == pytest.approx(2.08, abs=1e-6)
+        assert -0.1 < e["arm_press"]["start_minus_touch_s"] < 0.3
+
+
+def test_a_press_the_skins_miss_keeps_the_arms_numbers(arm_first):
+    e = arm_first["episodes"][1]
+    assert e["skins_saw"] is False and e["press"] is None
+    a = e["arm_press"]
+    assert a["largest_push_z"] == pytest.approx(_push(31 / FPS, 1), rel=1e-3)
+    assert a["hardest_s"] == pytest.approx(31 / FPS, abs=1e-6)
+    assert a["both_max"] == 0.0  # the skins read nothing
+    assert a["from_latch_mm"] == pytest.approx(0.0, abs=1e-3)
+    p = arm_first["presses"]
+    assert (p["by_arm"], p["skins_saw"], p["skins_missed"], p["no_arm_press"]) == (4, 3, [1], [])
+
+
+def test_the_summary_says_how_often_the_skins_saw_the_arms_press(tmp_path, capsys):
+    root = _write(tmp_path / "arm", starts=ONE_BLOCK, shifted=(), far=(0,), miss=(1,))
+    assert lp.main([str(root), "--zero-s", "0.5", "--per-episode", "--show", "1"]) == 0
+    text = capsys.readouterr().out
+    assert "latch press found by the arm in 4 of 4 episodes" in text
+    assert "the skins saw it in 3 of 4; not in [1]" in text
+    assert "the skins missed it" in text  # in the table and in episode 1 shown
+
+
+def test_without_joint_torques_the_press_is_the_skins_first_closed_contact(tmp_path, capsys):
+    root = _write(tmp_path / "franka", torques=False)
+    out = tmp_path / "report.json"
+    assert lp.main([str(root), "--zero-s", "0.5", "--json", str(out)]) == 0
+    assert "latch press found in 3 of 3 episodes (no joint torques" in capsys.readouterr().out
+    got = json.loads(out.read_text())
+    assert [e["press_of"] for e in got["episodes"]] == [0, 1, 0]
+    assert all(e["arm_press"] is None and e["skins_saw"] is None for e in got["episodes"])
