@@ -3539,3 +3539,39 @@ times. Retried episodes count their last try until the marks.
   found reading often. The pads' front did not touch the latch there. Block 2
   has more presses the skins barely read (74, 78, 81, 87, 88: Both under
   3,200 at the click while the arm pushes 14–32 N).
+
+**Result, steps 4–5 (2026-12-22, owner, original GPU PC).** The owner marked
+the 20 pictures, and every episode had a try that worked (episode: the
+hardest frame of that try): 0:187, 8:219, 28:357, 29:216, 39:282, 40:235,
+46:242, 48:170, 49:288, 53:268, 55:248, 59:383, 64:315, 68:274, 70:228,
+71:329, 77:178, 95:247, 97:199, 99:168. They are the 17 episodes with retries
+and 0, 48 and 99, so the try that worked is settled in all 97 episodes with a
+try; the rule only matters for new recordings.
+
+- The rules against the marks: `last_before_pull` 18 of 20, `last` 18,
+  `first` 4, `hardest` 14, `snap` 15. The last try worked in 15 of the 17
+  retried episodes. In the other two, 29 and 64, the owner marked a short
+  press (6.6 and 6.1 N, hardest on its last frame, as when a latch gives way)
+  that the operator followed with another push 0.47 and 0.60 s later; in 29
+  the handle came out between frames 216 and 224. The default rule stays.
+- The tries that worked (20) against those that failed before them (19),
+  median (p10 to p90): travel along the fingertips from the start to the
+  hardest push 5.7 mm (0.3 to 11.3) against 0.2 (0.0 to 8.6); the hardest
+  push 8.3 mm from the latch position (3.6 to 15.6) against 14.1 (7.8 to
+  29.7); the largest push 19.2 N (11.5 to 29.5) against 14.7 (6.9 to 24.4);
+  the command lead at the hardest push 16.6 against 15.2 mm. A failed try
+  barely moved and pushed farther from the latch. The skins saw 20 of 20 and
+  16 of 19, with a snap in 10 and 7, and the centroids match (row 0.7 and 0.6
+  left, 1.0 and 1.3 right): the skins do not tell a try that worked from one
+  that failed; the arm's travel tells them apart best.
+- With the marks the whole-data numbers barely move: at the click 7.9 N and
+  13.7 mm of lead (median); block 1 at 511.5, −122.9, 404.0 mm, spread 2.1,
+  5.6, 6.2; block 2 as before.
+- Block 2's spread is a drift: the touch's y falls with the episode number
+  (Spearman −0.60, p 0.001; −0.64 over the 22 touches reading 5,000 counts or
+  more). Episodes 70–82 touch at y −98.6 mm (spread 13.6), 83–99 at −115.7
+  (9.3), block 1 at −122.9 (5.6). Either the box moved about 17 mm along y
+  during block 2, or early in it the fingertips met the latch further to one
+  side. Block 1 drifts less (+0.25, p 0.04).
+- Odd marked tries: in 28 the command was 24.9 mm behind at the click; 53's
+  and 64's barely read on the skins (1,158 and 698 counts).

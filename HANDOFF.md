@@ -1256,19 +1256,27 @@ established so far — verify before contradicting them:
   gripper tells which press worked. The wrist camera does: `latch_frames.py`
   draws each try for the owner to mark, and the marks score the rules that
   pick it in the other episodes. Touches far from the others are listed.
-- **The latch presses on `franka_electricbox`, first run (2026-12-22, owner,
-  RUN_SHEETS sheet 27 steps 1–3; the owner's marks come next).** One try at
-  the latch in 80 episodes, retries in 17 (up to five), none in 3; the door's
-  pull shows along the fingertips in 35. In the press the pads' front rows
-  read (centroid row 0.7 left, 1.1 right, of 0–7; most never-lit taxels in
-  rows 5–7), the right pad about twice the left; a snap in 60 of 95. At the
-  click, median: 8.0 N along the fingertips with the command 13.9 mm ahead,
-  5.3 mm of travel from the touch. Latch position per block (median; spread):
-  episodes 0–69 at 511.6, −122.9, 404.0 mm (2.3, 5.6, 6.2); episodes 70–99
-  (5.1, 15.2, 10.4). The summed counts track the push only loosely
-  (Spearman 0.30). In episode 72 the latch press read only right taxel 64,
-  the one sheet 15 found reading often: the pads' front did not touch, as in
-  several block-2 presses. Details: sheet 27's Result.
+- **The latch presses on `franka_electricbox` (2026-12-22, owner, RUN_SHEETS
+  sheet 27 steps 1–5).** One try at the latch in 80 episodes, retries in 17
+  (up to five), none in 3; the door's pull shows along the fingertips in 35.
+  From the wrist camera the owner marked which try worked in the 17 with
+  retries: the last one in 15; in the other two a short press released the
+  latch and the operator pushed again within 0.6 s (`last_before_pull` and
+  `last` agree with 18 of 20 marks). A failed try barely moves the fingertips
+  (0.2 mm from its start to its hardest push, median, against 5.7 for the try
+  that worked) and pushes farther from the latch (14.1 against 8.3 mm); the
+  skins see both kinds and snap in 10 of the 20 tries that worked and 7 of the
+  19 that failed, so they do not tell them apart. In the press the pads' front
+  rows read (centroid row 0.7 left, 1.1 right, of 0–7; most never-lit taxels
+  in rows 5–7), the right pad about twice the left; a snap in 60 of 95. At the
+  click, median: 8 N along the fingertips with the command 14 mm ahead, 5.3 mm
+  of travel from the touch. Latch position, the TCP at the touch (median;
+  spread): episodes 0–69 at 511.5, −122.9, 404.0 mm (2.1, 5.6, 6.2); in 70–99
+  y drifts with the episode, −98.6 in 70–82 and −115.7 in 83–99: the box
+  moved, or the press went to one side. The summed counts track the push only
+  loosely (Spearman 0.30). In episode 72 the latch press read only right taxel
+  64, the one sheet 15 found reading often: the pads' front did not touch, as
+  in several block-2 presses. Details: sheet 27's Results.
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
