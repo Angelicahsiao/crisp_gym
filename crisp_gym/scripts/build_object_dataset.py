@@ -25,9 +25,9 @@ source dataset is not changed. The copy has the same data and videos, plus:
         --objects /workspace/datasets/franka_electricbox/objects \\
         --out /workspace/datasets/franka_electricbox_objects/lerobot
 
-The targets, camera, crop target and crop settings come from the detections'
-objects.json, so the crop in the copy is the one in segment_objects.py's
-previews. meta/object_targets.json describes the layout; the training wrapper
+The targets, distractors, camera, crop target and crop settings come from the
+detections' objects.json, so the crop in the copy is the one in
+segment_objects.py's previews. meta/object_targets.json describes the layout; the training wrapper
 records it next to the checkpoint and the deploy worker reproduces the same
 values on the robot (object_targets.py, shared by all three).
 
@@ -361,6 +361,8 @@ def build(root: Path, objects_dir: Path, out: Path, *, repo_id: str | None = Non
         "crop_target": crop_target,
         "crop_key": crop_key if crop_index is not None else None,
         "crop": crop_params,
+        # look-alike prompts the deploy worker must also ask (segment_objects.py --distractors)
+        "distractors": [list(d) for d in (settings.get("distractors") or [])],
         "threshold": settings.get("threshold"),
         "sam3": settings.get("sam3"),
         "source": {"dataset": str(root.resolve()), "objects": str(objects_dir.resolve())},

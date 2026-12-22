@@ -982,6 +982,15 @@ Try prompts on a few episodes first, then run without `--episodes` (finished
 episodes are kept; a different set of targets, camera or threshold into the same
 `--out` is refused).
 
+When a prompt also lands on a look-alike (on the electric box, "red button"
+picks the emergency stop on the side once the door opens), name the look-alike
+with `--distractors estop="emergency stop button"`. SAM3 is asked for it too,
+and a target instance lying mostly inside a higher-scoring distractor instance
+is skipped: the target's next-best instance is taken, or none. Distractors add
+no state values; previews show them as thin grey dashed boxes ("not estop"),
+`summary.csv` as `estop (distractor)` rows, and the deploy worker asks the same
+prompts (one more SAM3 prompt per frame).
+
 Needs SAM3 in the Python that has lerobot, a GPU, and the gated checkpoint
 (request access on huggingface.co/facebook/sam3, then `hf auth login`). Install
 SAM3 **without its dependencies**: its package pins `numpy<2`, and a plain

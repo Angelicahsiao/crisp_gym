@@ -23,7 +23,12 @@ CONVENTIONS (shared by every user of this file)
                visible = 1. A target SAM3 does not find in a frame is
                (0.5, 0.5, 0): a fixed placeholder, so the value of a frame never
                depends on other frames and deploy can reproduce it exactly.
-    detection  the highest-scoring SAM3 instance above the threshold.
+    detection  the highest-scoring SAM3 instance above the threshold. With
+               distractor prompts (look-alikes such as "emergency stop button"),
+               an instance lying mostly inside (RIVAL_OVERLAP of its box) a
+               HIGHER-scoring distractor instance is that object, not the
+               target, and is skipped: the next-best instance is taken, or none.
+               Distractors are not part of the state.
     crop       a box with the camera's aspect ratio around the crop target's
                detection, grown by CROP_MARGIN of the box size on each side, at
                least CROP_MIN_FRAC of the image width, shifted to stay inside
@@ -58,6 +63,7 @@ DEFAULT_THRESHOLD = 0.5
 CROP_MARGIN = 0.5
 CROP_MIN_FRAC = 0.25
 CROP_FALLBACK_FRAC = 0.5
+RIVAL_OVERLAP = 0.5
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -92,21 +98,53 @@ def parse_targets(specs) -> list[tuple[str, str]]:
     return out
 
 
+def parse_distractors(specs, targets) -> list[tuple[str, str]]:
+    """Distractor prompts (NAME=PROMPT, like targets); none is fine. Names must differ from the targets'."""
+    if not specs:
+        return []
+    out = parse_targets(specs)
+    clash = sorted({n for n, _ in out} & {n for n, _ in targets})
+    if clash:
+        raise ValueError(f"distractor name(s) {clash} are also target names")
+    return out
+
+
 def state_names(targets) -> list[str]:
     """Names of the state dims, 3 per target: <name>_x, <name>_y, <name>_visible."""
     return [f"{n}_{s}" for n, _ in targets for s in ("x", "y", "visible")]
 
 
-def best_detection(masks, boxes, scores, image_hw, keep_mask: bool = False) -> Detection | None:
+def inside_share(box, other) -> float:
+    """Share of ``box``'s area that lies inside ``other`` (both xyxy)."""
+    box = np.asarray(box, dtype=np.float64).reshape(4)
+    other = np.asarray(other, dtype=np.float64).reshape(4)
+    iw = max(0.0, min(box[2], other[2]) - max(box[0], other[0]))
+    ih = max(0.0, min(box[3], other[3]) - max(box[1], other[1]))
+    area = max((box[2] - box[0]) * (box[3] - box[1]), 1e-9)
+    return float(iw * ih / area)
+
+
+def best_detection(masks, boxes, scores, image_hw, keep_mask: bool = False,
+                   rivals=None) -> Detection | None:
     """The highest-scoring instance of one prompt, or None when SAM3 returned none.
 
     masks [N, 1, H, W] or [N, H, W] (bool or probabilities), boxes [N, 4] xyxy
-    pixels, scores [N].
+    pixels, scores [N]. ``rivals``: (box, score) instances of distractor
+    prompts; an instance lying mostly inside a rival that scores higher is
+    skipped (the rival's object, e.g. the emergency stop for "red button").
     """
     scores = np.asarray(scores, dtype=np.float64).reshape(-1)
     if scores.size == 0:
         return None
-    i = int(np.argmax(scores))
+    boxes_all = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
+    i = None
+    for j in np.argsort(-scores, kind="stable"):  # ties: the first, as argmax
+        if not any(float(r_score) > scores[j] and inside_share(boxes_all[j], r_box) >= RIVAL_OVERLAP
+                   for r_box, r_score in (rivals or ())):
+            i = int(j)
+            break
+    if i is None:
+        return None
     H, W = (int(v) for v in image_hw)
     mask = np.asarray(masks[i])
     mask = mask.reshape(mask.shape[-2:]) > 0.5 if mask.dtype != bool else mask.reshape(mask.shape[-2:])
@@ -249,6 +287,7 @@ def window_with_objects(window, record: dict, detector, rename_map: dict | None 
     renames = rename_map or {}
     names = [n for n, _ in record["targets"]]
     prompts = [p for _, p in record["targets"]]
+    distractors = [p for _, p in (record.get("distractors") or [])]
     camera = renames.get(record["camera"], record["camera"])
     crop_key = record.get("crop_key")
     crop_index = names.index(record["crop_target"]) if crop_key else None
@@ -263,7 +302,7 @@ def window_with_objects(window, record: dict, detector, rename_map: dict | None 
             )
         f = dict(frame)
         image = to_hwc_uint8(f[camera])
-        dets = detector.detect(image, prompts)
+        dets, _ = detect_targets(detector, image, prompts, distractors)
         state, crop, _ = frame_targets(dets, image, crop_index, record.get("crop"))
         f["observation.state"] = np.concatenate(
             [np.asarray(f["observation.state"], np.float32).reshape(-1), state]
@@ -273,6 +312,19 @@ def window_with_objects(window, record: dict, detector, rename_map: dict | None 
             f[crop_key] = crop
         out.append(f)
     return out
+
+
+def detect_targets(detector, image, prompts, distractors=(), keep_masks: bool = False):
+    """(target detections, distractor detections) for one frame.
+
+    Without distractors the detector is called as before (so any object with
+    ``detect(image, prompts, keep_masks=...)`` works); with them, its detect
+    returns the targets followed by each distractor's best instance.
+    """
+    if not distractors:
+        return detector.detect(image, prompts, keep_masks=keep_masks), []
+    dets = detector.detect(image, prompts, keep_masks=keep_masks, distractors=list(distractors))
+    return dets[: len(prompts)], dets[len(prompts):]
 
 
 class Sam3Detector:
@@ -326,22 +378,37 @@ class Sam3Detector:
         )
         return cls(processor, threshold, device=device)
 
-    def detect(self, image, prompts, keep_masks: bool = False) -> list[Detection | None]:
-        """Best instance per prompt in one HWC uint8 RGB image."""
+    def detect(self, image, prompts, keep_masks: bool = False, distractors=()) -> list[Detection | None]:
+        """Best instance per prompt in one HWC uint8 RGB image.
+
+        With ``distractors`` (prompts for look-alikes), every distractor
+        instance is a rival: a target instance inside a higher-scoring rival is
+        skipped. The list then continues with each distractor's own best
+        instance, after the targets (for previews and records).
+        """
         from PIL import Image
 
         image = to_hwc_uint8(image)
         hw = image.shape[:2]
         out: list[Detection | None] = []
+        rivals: list = []
+        rival_best: list[Detection | None] = []
         with self._precision():
             state = self.processor.set_image(Image.fromarray(image))
+            for prompt in distractors:
+                self.processor.reset_all_prompts(state)
+                res = self.processor.set_text_prompt(prompt=prompt, state=state)
+                boxes, scores = _np(res["boxes"]).reshape(-1, 4), _np(res["scores"]).reshape(-1)
+                rivals += list(zip(boxes, scores))
+                rival_best.append(best_detection(_np(res["masks"]), boxes, scores, hw, keep_mask=keep_masks))
             for prompt in prompts:
                 self.processor.reset_all_prompts(state)
                 res = self.processor.set_text_prompt(prompt=prompt, state=state)
                 out.append(best_detection(
-                    _np(res["masks"]), _np(res["boxes"]), _np(res["scores"]), hw, keep_mask=keep_masks
+                    _np(res["masks"]), _np(res["boxes"]), _np(res["scores"]), hw, keep_mask=keep_masks,
+                    rivals=rivals,
                 ))
-        return out
+        return out + rival_best if distractors else out
 
 
 def _np(value) -> np.ndarray:

@@ -313,6 +313,145 @@ def test_detections_round_trip_through_the_arrays():
     np.testing.assert_allclose(back[0].centre, [2, 3])
 
 
+# ── distractors: keeping a target off its look-alike ─────────────────────────
+
+
+def test_distractor_names_must_differ_from_the_targets():
+    targets = ot.parse_targets(["button=red button"])
+    assert ot.parse_distractors([], targets) == []
+    assert ot.parse_distractors(["estop=emergency stop button"], targets) == [("estop", "emergency stop button")]
+    with pytest.raises(ValueError, match="also target names"):
+        ot.parse_distractors(["button=emergency stop button"], targets)
+
+
+def test_an_instance_inside_a_stronger_rival_is_skipped_for_the_next_best():
+    masks = np.zeros((2, 1, 100, 200), bool)
+    masks[0, 0, 10:20, 10:20] = True            # the real button, weaker
+    masks[1, 0, 50:70, 150:170] = True          # the look-alike, stronger
+    boxes = np.array([[10, 10, 20, 20], [150, 50, 170, 70]], float)
+    estop = (np.array([140.0, 40.0, 180.0, 80.0]), 0.9)
+    det = ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), rivals=[estop])
+    np.testing.assert_allclose(det.centre, [14.5, 14.5])
+    det = ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), rivals=[(estop[0], 0.5)])
+    np.testing.assert_allclose(det.centre, [159.5, 59.5])                  # a weaker rival: kept
+    det = ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), rivals=[(np.array([0.0, 0, 15, 15]), 0.9)])
+    np.testing.assert_allclose(det.centre, [159.5, 59.5])                  # rival not around the best one
+    assert ot.best_detection(masks[1:], boxes[1:], [0.6], (100, 200), rivals=[estop]) is None
+    assert ot.inside_share([0, 0, 10, 10], [5, 0, 20, 10]) == pytest.approx(0.5)
+
+
+class ColourProcessor:
+    """Sam3Processor stand-in: one instance per connected blob of the prompt's colour (first word).
+
+    Score 0.5 + 0.4 * blob area / largest blob area, so a big look-alike
+    outscores the real target, as the emergency stop does for "red button".
+    A prompt with "big" keeps blobs of at least 400 pixels, scored 0.95.
+    """
+
+    COLOURS = {"red": (230, 40, 40), "green": (40, 220, 40)}
+
+    def set_image(self, image):
+        return {"image": np.asarray(image)}
+
+    def reset_all_prompts(self, state):
+        pass
+
+    def set_text_prompt(self, prompt, state):
+        import cv2
+
+        image = state["image"]
+        words = prompt.split()
+        mask = np.abs(image.astype(int) - np.array(self.COLOURS[words[0]])).sum(-1) < 90
+        n, labels = cv2.connectedComponents(mask.astype(np.uint8))
+        blobs = [labels == k for k in range(1, n)]
+        if "big" in words:
+            blobs = [b for b in blobs if b.sum() >= 400]
+        if not blobs:
+            return {"masks": np.zeros((0, 1) + mask.shape, bool), "boxes": np.zeros((0, 4)), "scores": np.zeros(0)}
+        largest = max(b.sum() for b in blobs)
+        boxes, scores = [], []
+        for b in blobs:
+            ys, xs = np.nonzero(b)
+            boxes.append([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1])
+            scores.append(0.95 if "big" in words else 0.5 + 0.4 * b.sum() / largest)
+        return {"masks": np.stack(blobs)[:, None], "boxes": np.asarray(boxes, float), "scores": np.asarray(scores)}
+
+
+def estop_scene(t, ep=0):
+    """scene() plus a big red disc (the emergency stop) on the right from frame 10."""
+    import cv2
+
+    img = scene(t, ep)
+    if t >= 10:
+        cv2.circle(img, (280, 200), 18, (230, 40, 40), -1)
+    return img
+
+
+def test_the_sam3_wrapper_keeps_the_target_off_the_distractor():
+    det = ot.Sam3Detector(ColourProcessor(), device="cpu")
+    plain = det.detect(estop_scene(12), ["red button"])
+    np.testing.assert_allclose(plain[0].centre, [280, 200], atol=1)        # the failure: the e-stop wins
+    out = det.detect(estop_scene(12), ["red button"], distractors=["red big disc"])
+    assert len(out) == 2                                                    # target, then the distractor
+    np.testing.assert_allclose(out[0].centre, [108, 80], atol=1)            # back on the real button
+    np.testing.assert_allclose(out[1].centre, [280, 200], atol=1)
+    targets, rivals = ot.detect_targets(det, estop_scene(5), ["red button"], ["red big disc"])
+    np.testing.assert_allclose(targets[0].centre, [80, 80], atol=1)
+    assert rivals == [None]                                                 # no e-stop in view yet
+
+
+class EstopVideo(FakeVideo):
+    def frames(self, ep, sizes, limit=None):
+        lo, hi = self.source.ranges[ep]
+        n = hi - lo if limit is None else min(hi - lo, limit)
+        return [np.stack([estop_scene(t, ep) for t in range(n)])]
+
+
+@needs_cv2
+def test_segmenting_with_a_distractor_records_it_and_keeps_the_target_right(tmp_path):
+    so = _load("segment_objects")
+    out = tmp_path / "objects"
+    det = ot.Sam3Detector(ColourProcessor(), device="cpu")
+    so.main(["--root", "unused", "--targets", "button=red button", "--distractors", "estop=red big disc",
+             "--out", str(out), "--preview", "0"], detector=det, video=EstopVideo([30]))
+    with np.load(out / "episode_000000.npz") as d:
+        np.testing.assert_allclose(d["centre"][:, 0, 0], 60 + 4 * np.arange(30), atol=1)  # never the e-stop
+        assert np.isnan(d["distractor_centre"][:10, 0]).all() and np.isfinite(d["distractor_centre"][10:, 0]).all()
+        assert list(d["distractors"]) == ["estop"]
+    rows = (out / "summary.csv").read_text().splitlines()
+    assert any(r.startswith("0,estop (distractor),30,0.6667") for r in rows)
+    settings = json.loads((out / "objects.json").read_text())
+    assert settings["distractors"] == [["estop", "red big disc"]]
+    assert (out / "preview_episode_000000.png").exists()
+    with pytest.raises(SystemExit, match="distractors"):                    # no mixing with other distractors
+        so.main(["--root", "unused", "--targets", "button=red button", "--out", str(out)],
+                detector=det, video=EstopVideo([30]))
+
+
+@needs_cv2
+def test_a_folder_from_before_distractors_continues_without_them(tmp_path):
+    so = _load("segment_objects")
+    out = tmp_path / "objects"
+    so.main(["--root", "unused", "--targets", "button=red square", "--out", str(out), "--episodes", "0"],
+            detector=ColourDetector(), video=FakeVideo([10, 10]))
+    settings = json.loads((out / "objects.json").read_text())
+    settings.pop("distractors")
+    (out / "objects.json").write_text(json.dumps(settings))
+    so.main(["--root", "unused", "--targets", "button=red square", "--out", str(out)],
+            detector=ColourDetector(), video=FakeVideo([10, 10]))
+    assert (out / "episode_000001.npz").exists()
+
+
+@needs_cv2
+def test_the_deploy_window_asks_the_records_distractors():
+    record = {**RECORD, "targets": [["button", "red button"]], "distractors": [["estop", "red big disc"]],
+              "state_names": ot.state_names([("button", "")])}
+    frame = {"observation.state": np.zeros(10, np.float32), "observation.images.cam": estop_scene(12)}
+    out = ot.window_with_objects([frame], record, ot.Sam3Detector(ColourProcessor(), device="cpu"))[0]
+    np.testing.assert_allclose(out["observation.state"][10:], [108 / 319, 80 / 239, 1.0], atol=0.01)
+    assert out["observation.state"].shape == (13,)                          # distractors add no state
+
+
 # ── build_object_dataset.py, end to end with lerobot ─────────────────────────
 
 
@@ -370,6 +509,7 @@ def test_the_copy_loads_with_the_objects_state_and_the_crop_camera(built):
 
     base, stamp = built
     assert stamp["state_dims"] == list(range(10, 16)) and stamp["crop_key"] == "observation.images.cam_crop"
+    assert stamp["distractors"] == []
     ds = LeRobotDataset("local/copy", root=base / "copy", delta_timestamps={
         "observation.images.cam_crop": [-1 / 15, 0], "observation.state": [-1 / 15, 0]})
     assert ds.meta.camera_keys == ["observation.images.cam", "observation.images.cam_crop"]
