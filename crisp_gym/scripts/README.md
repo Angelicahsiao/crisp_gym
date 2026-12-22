@@ -991,6 +991,17 @@ no state values; previews show them as thin grey dashed boxes ("not estop"),
 `summary.csv` as `estop (distractor)` rows, and the deploy worker asks the same
 prompts (one more SAM3 prompt per frame).
 
+A distractor only helps where SAM3 recognizes the look-alike; seen edge-on, the
+emergency stop is just a red knob and is not found as one. The sturdier rule
+ties a target to the part it sits on: `--inside button="white latch"` counts a
+"red button" instance only when it lies mostly inside a "white latch" instance
+(grown by `--inside-margin`, default 0.25 of its size, on each side). No latch
+in the frame means no button, so the button's found share can only drop by the
+frames where the latch is missed. Several `--inside` prompts for one target
+accept any of them. Previews show the container as a light-blue dashed box
+("in white latch"), `summary.csv` adds `white latch (container)` rows, and the
+deploy worker asks the same prompts.
+
 Needs SAM3 in the Python that has lerobot, a GPU, and the gated checkpoint
 (request access on huggingface.co/facebook/sam3, then `hf auth login`). Install
 SAM3 **without its dependencies**: its package pins `numpy<2`, and a plain

@@ -348,7 +348,10 @@ class ColourProcessor:
     A prompt with "big" keeps blobs of at least 400 pixels, scored 0.95.
     """
 
-    COLOURS = {"red": (230, 40, 40), "green": (40, 220, 40)}
+    COLOURS = {"red": (230, 40, 40), "green": (40, 220, 40), "white": (240, 240, 240)}
+
+    def __init__(self):
+        self.asked = []
 
     def set_image(self, image):
         return {"image": np.asarray(image)}
@@ -359,6 +362,7 @@ class ColourProcessor:
     def set_text_prompt(self, prompt, state):
         import cv2
 
+        self.asked.append(prompt)
         image = state["image"]
         words = prompt.split()
         mask = np.abs(image.astype(int) - np.array(self.COLOURS[words[0]])).sum(-1) < 90
@@ -395,9 +399,9 @@ def test_the_sam3_wrapper_keeps_the_target_off_the_distractor():
     assert len(out) == 2                                                    # target, then the distractor
     np.testing.assert_allclose(out[0].centre, [108, 80], atol=1)            # back on the real button
     np.testing.assert_allclose(out[1].centre, [280, 200], atol=1)
-    targets, rivals = ot.detect_targets(det, estop_scene(5), ["red button"], ["red big disc"])
+    targets, rivals, holders = ot.detect_targets(det, estop_scene(5), ["red button"], ["red big disc"])
     np.testing.assert_allclose(targets[0].centre, [80, 80], atol=1)
-    assert rivals == [None]                                                 # no e-stop in view yet
+    assert rivals == [None] and holders == []                              # no e-stop in view yet
 
 
 class EstopVideo(FakeVideo):
@@ -450,6 +454,104 @@ def test_the_deploy_window_asks_the_records_distractors():
     out = ot.window_with_objects([frame], record, ot.Sam3Detector(ColourProcessor(), device="cpu"))[0]
     np.testing.assert_allclose(out["observation.state"][10:], [108 / 319, 80 / 239, 1.0], atol=0.01)
     assert out["observation.state"].shape == (13,)                          # distractors add no state
+
+
+# ── --inside: a target counts only on the part it sits on ────────────────────
+
+
+def latch_scene(t, ep=0):
+    """estop_scene() with a white latch around the red button for frames 0-19 (gone after)."""
+    import cv2
+
+    img = scene(t, ep)
+    x, y = 60 + 4 * t, 80 + 20 * ep
+    if t < 20:
+        cv2.rectangle(img, (x - 15, y - 30), (x + 15, y + 12), (240, 240, 240), -1)
+        img[y - 6:y + 7, x - 6:x + 7] = (230, 40, 40)
+    if t >= 10:
+        cv2.circle(img, (280, 200), 18, (230, 40, 40), -1)
+    return img
+
+
+def test_inside_options_parse_into_one_list_per_target():
+    targets = ot.parse_targets(["button=red button", "lever=white lever"])
+    inside = ot.parse_inside(["button=white latch", "button=white lever", "button=white latch"], targets)
+    assert inside == {"button": ["white latch", "white lever"]}
+    assert ot.inside_lists(inside, ["button", "lever"]) == [["white latch", "white lever"], []]
+    assert ot.container_prompts([["b", "a"], ["a", "c"]]) == ["b", "a", "c"]
+    for bad, msg in ((["door=white latch"], "not one of the targets"), (["button"], "TARGET=PROMPT"),
+                     (["button="], "empty prompt")):
+        with pytest.raises(ValueError, match=msg):
+            ot.parse_inside(bad, targets)
+    np.testing.assert_allclose(ot.grow_box([10, 10, 30, 50], 0.25), [5, 0, 35, 60])
+
+
+def test_an_instance_outside_every_container_is_not_taken():
+    masks = np.zeros((2, 1, 100, 200), bool)
+    masks[0, 0, 10:20, 10:20] = True
+    masks[1, 0, 50:70, 150:170] = True
+    boxes = np.array([[10, 10, 20, 20], [150, 50, 170, 70]], float)
+    latch = [np.array([0.0, 0, 30, 30])]
+    det = ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), containers=latch)
+    np.testing.assert_allclose(det.centre, [14.5, 14.5])                   # the weaker one, on the latch
+    assert ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), containers=[]) is None
+    det = ot.best_detection(masks, boxes, [0.4, 0.6], (100, 200), containers=None)
+    np.testing.assert_allclose(det.centre, [159.5, 59.5])                  # no requirement: as before
+
+
+def test_the_sam3_wrapper_keeps_the_target_on_its_container():
+    proc = ColourProcessor()
+    det = ot.Sam3Detector(proc, device="cpu")
+    out = det.detect(latch_scene(12), ["red button"], inside=[["white latch"]])
+    np.testing.assert_allclose(out[0].centre, [108, 80], atol=1)            # not the brighter e-stop
+    np.testing.assert_allclose(out[1].box, [93, 50, 124, 93], atol=1)       # the latch's own record
+    assert sorted(proc.asked) == ["red button", "white latch"]
+    out = det.detect(latch_scene(25), ["red button"], inside=[["white latch"]])
+    assert out[0] is None and out[1] is None                                # no latch: no button
+    proc.asked.clear()
+    det.detect(latch_scene(12), ["red button", "white latch"], inside=[["white latch"], []])
+    assert sorted(proc.asked) == ["red button", "white latch"]              # each prompt asked once
+
+
+@needs_cv2
+def test_segmenting_inside_a_container_records_it_and_previews_it(tmp_path):
+    class LatchVideo(FakeVideo):
+        def frames(self, ep, sizes, limit=None):
+            lo, hi = self.source.ranges[ep]
+            return [np.stack([latch_scene(t, ep) for t in range(hi - lo)])]
+
+    so = _load("segment_objects")
+    out = tmp_path / "objects"
+    det = ot.Sam3Detector(ColourProcessor(), device="cpu")
+    so.main(["--root", "unused", "--targets", "button=red button", "--inside", "button=white latch",
+             "--out", str(out), "--preview", "0"], detector=det, video=LatchVideo([30]))
+    with np.load(out / "episode_000000.npz") as d:
+        np.testing.assert_allclose(d["centre"][:20, 0, 0], 60 + 4 * np.arange(20), atol=1)
+        assert np.isnan(d["centre"][20:, 0]).all()                          # the e-stop never counts
+        assert list(d["container_prompts"]) == ["white latch"]
+        assert np.isfinite(d["container_centre"][:20, 0]).all()
+    rows = (out / "summary.csv").read_text().splitlines()
+    assert any(r.startswith("0,button,30,0.6667") for r in rows)
+    assert any(r.startswith("0,white latch (container),30,0.6667") for r in rows)
+    settings = json.loads((out / "objects.json").read_text())
+    assert settings["inside"] == {"button": ["white latch"]} and settings["inside_margin"] == ot.INSIDE_MARGIN
+    assert (out / "preview_episode_000000.png").exists()
+    with pytest.raises(SystemExit, match="inside"):
+        so.main(["--root", "unused", "--targets", "button=red button", "--out", str(out)],
+                detector=det, video=LatchVideo([30]))
+
+
+@needs_cv2
+def test_the_deploy_window_applies_the_records_containers():
+    record = {**RECORD, "targets": [["button", "red button"]], "inside": {"button": ["white latch"]},
+              "inside_margin": 0.25, "state_names": ot.state_names([("button", "")])}
+    det = ot.Sam3Detector(ColourProcessor(), device="cpu")
+    frames = [{"observation.state": np.zeros(10, np.float32), "observation.images.cam": latch_scene(t)}
+              for t in (12, 25)]
+    out = ot.window_with_objects(frames, record, det)
+    np.testing.assert_allclose(out[0]["observation.state"][10:], [108 / 319, 80 / 239, 1.0], atol=0.01)
+    np.testing.assert_allclose(out[1]["observation.state"][10:], [0.5, 0.5, 0.0])
+    assert out[0]["observation.state"].shape == (13,)
 
 
 # ── build_object_dataset.py, end to end with lerobot ─────────────────────────
@@ -509,7 +611,7 @@ def test_the_copy_loads_with_the_objects_state_and_the_crop_camera(built):
 
     base, stamp = built
     assert stamp["state_dims"] == list(range(10, 16)) and stamp["crop_key"] == "observation.images.cam_crop"
-    assert stamp["distractors"] == []
+    assert stamp["distractors"] == [] and stamp["inside"] == {} and stamp["inside_margin"] is None
     ds = LeRobotDataset("local/copy", root=base / "copy", delta_timestamps={
         "observation.images.cam_crop": [-1 / 15, 0], "observation.state": [-1 / 15, 0]})
     assert ds.meta.camera_keys == ["observation.images.cam", "observation.images.cam_crop"]

@@ -24,6 +24,13 @@ higher-scoring look-alike instance is skipped (the target's next-best instance
 is taken, or none). Distractors are not part of the state; the deploy worker
 asks the same prompts.
 
+When the look-alike is not always recognized (the emergency stop seen edge-on
+is just a red knob), tie the target to the part it sits on instead:
+--inside button="white latch" counts a "red button" instance only when it lies
+mostly inside a "white latch" instance (grown by --inside-margin of its size on
+each side); no latch in the frame -> no button. Several --inside prompts for
+one target: any of them. Not part of the state either.
+
 Needs SAM3 in the Python that has lerobot, a GPU, and access to the gated
 checkpoint (request it on huggingface.co/facebook/sam3, then `hf auth login`).
 Install SAM3 without its dependencies, because its package pins numpy<2 and
@@ -46,17 +53,20 @@ OUTPUT (--out)
                                      (marked not found; see track_points.py)
         targets, prompts, camera, image_size, threshold, episode
         with --distractors also distractor_score / _box / _centre / _area
-        (each distractor's own best instance) and distractors, distractor_prompts
+        (each distractor's own best instance) and distractors, distractor_prompts;
+        with --inside also container_score / _box / _centre / _area (each
+        container prompt's best instance) and container_prompts
     objects.json   the run's settings; a later run into the same folder must
-                   use the same targets, distractors, camera and threshold
+                   use the same targets, distractors, --inside, camera and threshold
     summary.csv    per episode and target: share of frames found, mean score,
                    jumps (centre moving more than --jump-fraction of the image
                    width between consecutive frames); distractors as
-                   "<name> (distractor)" rows
+                   "<name> (distractor)" rows, containers as "<prompt> (container)"
     preview_episode_000012.png / .mp4  for the --preview episodes: each target's
                    mask, box, centre and score on the frame ("not found" when
                    SAM3 has none), each distractor's best instance as a thin
-                   grey dashed box, the crop box of --crop-target, and beside
+                   grey dashed box, each container prompt's best instance as a
+                   thin light-blue dashed box, the crop box of --crop-target, and beside
                    each frame the crop the policy will be given. The PNG is 8
                    evenly spread frames, the MP4 every frame.
 
@@ -114,14 +124,17 @@ def _dashed_rect(img, box, color, dash=8, thickness=2):
 
 
 RIVAL_BGR = (210, 210, 210)
+HOLDER_BGR = (255, 200, 120)
 
 
 def draw_frame(image_rgb, detections, names, t: int, crop_index: int | None, crop_params: dict | None,
-               rivals=(), rival_names=()):
+               rivals=(), rival_names=(), holders=(), holder_prompts=()):
     """One preview tile (BGR): the annotated frame and, beside it, the crop the policy gets.
 
     ``rivals``: each distractor's best instance (or None), drawn as a thin grey
-    dashed box: what the targets were kept off.
+    dashed box: what the targets were kept off. ``holders``: each container
+    prompt's best instance (or None), a thin light-blue dashed box: what the
+    targets must sit in.
     """
     import cv2
 
@@ -148,6 +161,12 @@ def draw_frame(image_rgb, detections, names, t: int, crop_index: int | None, cro
             _dashed_rect(img, [int(round(v)) for v in det.box], RIVAL_BGR, dash=4, thickness=1)
             x0, y0 = (int(round(v)) for v in det.box[:2])
             _label(img, f"not {name}", (x0, max(14, y0 - 6)), RIVAL_BGR, 0.4)
+    for k, (det, prompt) in enumerate(zip(holders, holder_prompts)):
+        y = 40 + 18 * (len(names) + len(rival_names) + k)
+        _label(img, f"in {prompt} {det.score:.2f}" if det is not None else f"in {prompt} -", (24, y),
+               HOLDER_BGR if det is not None else MISSING_BGR, 0.45)
+        if det is not None:
+            _dashed_rect(img, [int(round(v)) for v in det.box], HOLDER_BGR, dash=4, thickness=1)
     for i, (det, name) in enumerate(zip(detections, names)):
         color = COLORS_BGR[i % len(COLORS_BGR)]
         if det is None:
@@ -248,9 +267,9 @@ def check_settings(out_dir: Path, settings: dict) -> None:
     path = out_dir / "objects.json"
     if path.exists():
         old = json.loads(path.read_text())
-        keys = ("targets", "distractors", "camera", "threshold", "image_size")
-        # a folder from before distractors existed has none
-        norm = {"distractors": lambda v: v or []}
+        keys = ("targets", "distractors", "inside", "inside_margin", "camera", "threshold", "image_size")
+        # a folder from before distractors / --inside existed has none
+        norm = {"distractors": lambda v: v or [], "inside": lambda v: v or {}}
         diff = [k for k in keys
                 if norm.get(k, lambda v: v)(old.get(k)) != norm.get(k, lambda v: v)(settings.get(k))]
         if diff:
@@ -266,7 +285,7 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
         episodes=None, preview=(), overwrite: bool = False, max_frames: int | None = None,
         threshold: float = ot.DEFAULT_THRESHOLD, crop_target: str | None = None,
         crop_params: dict | None = None, jump_fraction: float = 0.05, sam3: str = "",
-        distractors=()) -> list[dict]:
+        distractors=(), inside: dict | None = None, inside_margin: float = ot.INSIDE_MARGIN) -> list[dict]:
     """Detect every target in every frame of the chosen episodes. Returns the summary rows."""
     out_dir.mkdir(parents=True, exist_ok=True)
     names = [n for n, _ in targets]
@@ -274,12 +293,17 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
     rnames = [n for n, _ in distractors]
     rprompts = [p for _, p in distractors]
     rlabels = [f"{n} (distractor)" for n in rnames]
+    inside = {k: list(v) for k, v in (inside or {}).items() if v}
+    need = ot.inside_lists(inside, names)
+    hprompts = ot.container_prompts(need)
+    hlabels = [f"{p} (container)" for p in hprompts]
     crop_index = names.index(crop_target) if crop_target else None
     settings = {
         "version": 1, "targets": [list(t) for t in targets], "camera": camera,
         "image_size": [int(v) for v in image_hw], "threshold": float(threshold), "sam3": sam3,
         "crop_target": crop_target, "crop": crop_params or {},
         "distractors": [list(d) for d in distractors],
+        "inside": inside, "inside_margin": float(inside_margin) if inside else None,
     }
     if overwrite and (out_dir / "objects.json").exists():
         (out_dir / "objects.json").unlink()
@@ -301,27 +325,34 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
                 arrays = {k: old[k] for k in ("score", "box", "centre", "area")}
                 rarrays = ({k: old[f"distractor_{k}"] for k in ("score", "box", "centre", "area")}
                            if rnames and "distractor_score" in old.files else None)
+                harrays = ({k: old[f"container_{k}"] for k in ("score", "box", "centre", "area")}
+                           if hprompts and "container_score" in old.files else None)
             rows += [{"episode": ep, **r} for r in summarize(arrays, names, image_hw[1], jump_fraction)]
             if rarrays is not None:
                 rows += [{"episode": ep, **r} for r in summarize(rarrays, rlabels, image_hw[1], jump_fraction)]
+            if harrays is not None:
+                rows += [{"episode": ep, **r} for r in summarize(harrays, hlabels, image_hw[1], jump_fraction)]
             logger.info("[%d/%d] episode %d: already done", n, len(todo), ep)
             continue
         t0 = time.time()
         frames = video.frames(ep, [tuple(image_hw)], limit=max_frames)[0]
         undecodable = sorted(getattr(video, "last_missing", []) or [])
         keep = ep in preview
-        per_frame, per_frame_rivals, tiles = [], [], []
+        per_frame, per_frame_rivals, per_frame_holders, tiles = [], [], [], []
         t_warm = None
         for t in range(len(frames)):
             if t in undecodable:
-                dets, rivals = [None] * len(names), [None] * len(rnames)
+                dets, rivals, holders = [None] * len(names), [None] * len(rnames), [None] * len(hprompts)
             else:
-                dets, rivals = ot.detect_targets(detector, frames[t], prompts, rprompts, keep_masks=keep)
+                dets, rivals, holders = ot.detect_targets(detector, frames[t], prompts, rprompts, keep_masks=keep,
+                                                          inside=need, inside_margin=inside_margin)
             per_frame.append(dets)
             per_frame_rivals.append(rivals)
+            per_frame_holders.append(holders)
             if keep:
                 tiles.append(draw_frame(frames[t], dets, names, t, crop_index, crop_params,
-                                        rivals=rivals, rival_names=rnames))
+                                        rivals=rivals, rival_names=rnames,
+                                        holders=holders, holder_prompts=hprompts))
             # Time frames 5-24: the first ones carry SAM3's GPU warm-up, which
             # made an estimate from them several times too long.
             if n == 1 and t == 4:
@@ -337,6 +368,10 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
             rarrays = detections_to_arrays(per_frame_rivals, len(rnames))
             extra = {f"distractor_{k}": v for k, v in rarrays.items()}
             extra.update(distractors=np.asarray(rnames), distractor_prompts=np.asarray(rprompts))
+        if hprompts:
+            harrays = detections_to_arrays(per_frame_holders, len(hprompts))
+            extra.update({f"container_{k}": v for k, v in harrays.items()})
+            extra.update(container_prompts=np.asarray(hprompts))
         tmp = path.with_suffix(".tmp.npz")
         np.savez_compressed(
             tmp, **arrays, **extra,
@@ -348,6 +383,8 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
         summary = summarize(arrays, names, image_hw[1], jump_fraction)
         if rnames:
             summary += summarize(rarrays, rlabels, image_hw[1], jump_fraction)
+        if hprompts:
+            summary += summarize(harrays, hlabels, image_hw[1], jump_fraction)
         rows += [{"episode": ep, **r, "undecodable_frames": len(undecodable)} for r in summary]
         if keep:
             made = write_preview(out_dir, ep, tiles, fps)
@@ -401,6 +438,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help='look-alikes to keep the targets off, e.g. estop="emergency stop button": a '
                         "target instance mostly inside a higher-scoring distractor instance is skipped. "
                         "Not part of the state; the deploy worker asks them too")
+    p.add_argument("--inside", nargs="*", default=[], metavar="TARGET=PROMPT",
+                   help='e.g. button="white latch": a button instance counts only inside a "white latch" '
+                        "instance (several for one target: any). Not part of the state; the deploy "
+                        "worker asks them too")
+    p.add_argument("--inside-margin", type=float, default=ot.INSIDE_MARGIN,
+                   help="--inside boxes grow by this fraction of their size on each side")
     p.add_argument("--crop-target", default=None,
                    help="target to crop around for the crop camera (default: the first; 'none' = no crop)")
     p.add_argument("--crop-margin", type=float, default=ot.CROP_MARGIN,
@@ -444,6 +487,7 @@ def main(argv=None, detector=None, video=None) -> int:
     try:
         targets = ot.parse_targets(args.targets)
         distractors = ot.parse_distractors(args.distractors, targets)
+        inside = ot.parse_inside(args.inside, targets)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     names = [n for n, _ in targets]
@@ -470,12 +514,14 @@ def main(argv=None, detector=None, video=None) -> int:
                                         threshold=args.threshold)
     crop_params = {"margin": args.crop_margin, "min_frac": args.crop_min, "fallback_frac": args.crop_fallback}
     logger.info("targets %s on %s (%dx%d), crop around %s%s", targets, camera, image_hw[1], image_hw[0],
-                crop_target or "nothing", f"; distractors {distractors}" if distractors else "")
+                crop_target or "nothing", (f"; distractors {distractors}" if distractors else "")
+                + (f"; inside {inside} (margin {args.inside_margin})" if inside else ""))
     run(video, detector, targets, Path(args.out), camera=camera, image_hw=image_hw, fps=fps,
         episodes=args.episodes, preview=args.preview, overwrite=args.overwrite,
         max_frames=args.max_frames, threshold=args.threshold, crop_target=crop_target,
         crop_params=crop_params, jump_fraction=args.jump_fraction,
-        sam3=args.sam3_checkpoint or args.sam3_version, distractors=distractors)
+        sam3=args.sam3_checkpoint or args.sam3_version, distractors=distractors,
+        inside=inside, inside_margin=args.inside_margin)
     return 0
 
 
