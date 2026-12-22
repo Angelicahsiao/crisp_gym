@@ -950,3 +950,81 @@ per step for 4 points instead of 10). At deploy the extra dims are predicted
 and dropped; only the open-loop check reads them. Source:
 [`docs/diagrams/track_groot_model.drawio`](../../docs/diagrams/track_groot_model.drawio)
 (edit and export as for the pipeline chart above).
+
+## Object targets (SAM3): where the target is, and a close-up of it
+
+Object-centric conditioning in the sense of SlotFlow (arXiv 2609.24155): the
+policy is *given* each target's image position and a crop around one target,
+found by SAM3 from a text prompt, instead of having to find the target in the
+whole frame among distractors. Built for policies that read `observation.state`
+directly and take several cameras (multi_task_dit). Three steps, one shared
+module (`object_targets.py`), so the dataset copy and the robot compute the same
+values.
+
+### `segment_objects.py` (GPU PC) — step 1: SAM3 on every frame, with previews
+
+```bash
+python crisp_gym/scripts/segment_objects.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --targets button="red button" handle="door handle" \
+    --crop-target button \
+    --out /workspace/datasets/franka_electricbox/objects \
+    --episodes 0 24 48 --preview 0 24 48
+```
+
+Per frame and target SAM3's best instance above `--threshold` (0.5): mask, box,
+score. Writes `episode_*.npz` (score, box, centre, area per frame and target),
+`summary.csv` (share of frames found, mean score, jumps) and, for `--preview`
+episodes, `preview_episode_*.png` (8 frames) and `.mp4` (all frames): each
+target's mask, box, centre and score ("not found" when SAM3 has none), the crop
+box as white dashes, and beside each frame the crop the policy will be given.
+Try prompts on a few episodes first, then run without `--episodes` (finished
+episodes are kept; a different set of targets, camera or threshold into the same
+`--out` is refused).
+
+Needs SAM3 in the Python that has lerobot (`git clone
+https://github.com/facebookresearch/sam3 && pip install -e sam3`), a GPU, and the
+gated checkpoint: request access on huggingface.co/facebook/sam3, then
+`hf auth login`. `--sam3-checkpoint PATH` uses local weights, `--sam3-version
+sam3.1` the newer ones. The first episode logs the time per frame and an
+estimate for the whole run.
+
+### `build_object_dataset.py` (GPU PC) — step 2: the training copy
+
+```bash
+python crisp_gym/scripts/build_object_dataset.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --objects /workspace/datasets/franka_electricbox/objects \
+    --out /workspace/datasets/franka_electricbox_objects/lerobot
+```
+
+The copy keeps every column and video and adds:
+
+| Key | Content |
+| --- | --- |
+| `observation.state.objects` | per target `x / (W-1)`, `y / (H-1)` of the mask centre and `visible`; `(0.5, 0.5, 0)` in a frame where SAM3 found nothing |
+| `observation.state` | the same values appended at its end; the relative-pose wrapper passes them through and appends wrt-start after them |
+| `observation.images.<camera>_crop` | a crop with the camera's aspect ratio around the crop target (box grown by 50 % each side, at least 25 % of the width; a centred half-width crop when not found), resized to the camera resolution, as a normal video stream |
+
+Statistics (stats.json and per episode) are updated; `meta/object_targets.json`
+describes the layout. The crop settings come from the detections' `objects.json`,
+so the crop in the copy is the one in the previews. Every episode needs complete
+detections (no `--max-frames`). Folders outside `data/`, `meta/`, `videos/`
+(e.g. `tactile_raw`) are not copied.
+
+### Train and deploy
+
+Train on the copy as on any dataset (e.g. `train_multi_task_dit_server.sh` with
+`DATASET=` the copy): multi_task_dit sees the wrist image and the crop as two
+cameras and the objects block inside `observation.state`. The training wrapper
+copies `object_targets.json` into the checkpoint's `pose_repr.json`.
+
+At deploy nothing needs configuring: the inference worker (`relative_lerobot_policy`,
+also behind `policy_server.py`) reads that record, loads the same SAM3 weights,
+and for every window it sends to the policy runs SAM3 on each frame, appends the
+objects block to `observation.state` before wrt-start (as in training) and adds
+the crop camera. The first inference logs the values and the SAM3 time. SAM3
+must be installed where the worker runs. A checkpoint path from the GPU PC that
+does not exist on the robot PC: copy the weights and set
+`CRISP_SAM3_CHECKPOINT=/path/to/them`. With `n_obs_steps = 2` each inference runs
+SAM3 on two frames, so the pause before each chunk grows by about two SAM3 calls.

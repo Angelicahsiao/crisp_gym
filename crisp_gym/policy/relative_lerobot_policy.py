@@ -658,6 +658,7 @@ class RelativeLerobotPolicy(Policy):
         if pad_missing_images:
             renames = meta.get("rename_map") or {}
             producible = {renames.get(k, k) for k in self.env.get_obs()}
+            producible |= set(meta.get("object_image_keys") or [])  # the worker makes the crop
             self._pad_shapes = {
                 key: shape
                 for key, shape in (meta.get("image_shapes") or {}).items()
@@ -1037,8 +1038,9 @@ class RelativeLerobotPolicy(Policy):
         if not expected:
             return
         wrt_extra = 6 if self.meta.get("state_input") == "relative_wrt_start" else 0
+        obj_extra = int(self.meta.get("object_dims") or 0)
         built = int(frame["observation.state"].shape[-1])
-        if built + wrt_extra != int(expected):
+        if built + wrt_extra + obj_extra != int(expected):
             parts = {
                 k: int(np.prod(np.asarray(v).shape))
                 for k, v in frame.items()
@@ -1048,6 +1050,7 @@ class RelativeLerobotPolicy(Policy):
                 f"observation.state dim mismatch: checkpoint expects {expected}, "
                 f"client built {built}"
                 + (f" (+{wrt_extra} wrt-start appended in the worker)" if wrt_extra else "")
+                + (f" (+{obj_extra} object-target values appended in the worker)" if obj_extra else "")
                 + f". Sub-keys from the env (insertion order): {parts}. "
                 "Fix by making the deploy env config produce the SAME state "
                 "components (observations_to_include_to_state / sensors) and "
@@ -1072,7 +1075,8 @@ class RelativeLerobotPolicy(Policy):
             return
         self._image_keys_checked = True
         expected = list(self.meta.get("image_keys") or [])
-        missing = [k for k in expected if k not in frame]
+        synthesized = set(self.meta.get("object_image_keys") or [])  # the worker adds these
+        missing = [k for k in expected if k not in frame and k not in synthesized]
         if not expected or not missing:
             return
         produced = sorted(k for k in frame if k.startswith("observation.images"))
@@ -1493,6 +1497,30 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
                     state_dim = int(m.group(2))
             except Exception:  # noqa: BLE001
                 pass
+        # ── object targets (a build_object_dataset.py copy) ────────────────
+        # The checkpoint's observation.state carries (x, y, visible) per SAM3
+        # target, and it may take a crop camera. Both are rebuilt HERE, on the
+        # frames of each window, with the code that built the training copy.
+        object_record = (pose_repr or {}).get("object_targets")
+        object_detector = None
+        _ot = None
+        if object_record:
+            try:
+                from crisp_gym.scripts import object_targets as _ot
+            except ImportError:  # a scripts-only checkout (policy server box)
+                import sys as _sys
+                from pathlib import Path as _Path
+
+                _sys.path.insert(0, str(_Path(__file__).resolve().parents[1] / "scripts"))
+                import object_targets as _ot
+            object_detector = _ot.detector_for(object_record)
+            wlog.info(
+                "[RelInference] object targets %s from camera %s (SAM3 %s)%s",
+                object_record["targets"], object_record["camera"], object_record.get("sam3"),
+                f"; crop camera {object_record['crop_key']} around {object_record['crop_target']}"
+                if object_record.get("crop_key") else "",
+            )
+        object_crop_key = (object_record or {}).get("crop_key")
         meta = {
             "n_obs_steps": int(getattr(policy.config, "n_obs_steps", 1)),
             "n_action_steps": int(getattr(policy.config, "n_action_steps", 1)),
@@ -1507,6 +1535,11 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
             # trained without --rename_map, which makes the client a no-op.
             "rename_map": rename_map,
             "image_shapes": image_shapes,
+            # Dims the worker appends to observation.state (object targets) and
+            # cameras it synthesizes (the crop): the client must not expect
+            # them from the env.
+            "object_dims": len((object_record or {}).get("state_names") or []),
+            "object_image_keys": [rename_map.get(object_crop_key, object_crop_key)] if object_crop_key else [],
         }
         conn.send(meta)
         wlog.info(f"[RelInference] Ready: {meta}")
@@ -1555,6 +1588,18 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
                 # frame (which only rewrites dims 0-8, keeping the appended
                 # wrt dims intact).
                 window = payload
+                if object_detector is not None:
+                    # Before wrt-start: training appends wrt AFTER the on-disk
+                    # state, which already ends with the objects block.
+                    t_obj = time.monotonic()
+                    window = _ot.window_with_objects(window, object_record, object_detector, rename_map)
+                    if first_infer:
+                        objs = np.asarray(window[-1][object_record.get("state_key", "observation.state.objects")])
+                        wlog.info(
+                            "[RelInference] CHECK first object targets %s = %s (SAM3 %.0f ms for %d frames)",
+                            object_record.get("state_names"), np.round(objs, 3).tolist(),
+                            (time.monotonic() - t_obj) * 1e3, len(window),
+                        )
                 if state_mode == "relative_wrt_start":
                     if episode_start_pose is None:
                         # Episode start = first obs after reset = the oldest

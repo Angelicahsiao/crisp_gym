@@ -1,0 +1,326 @@
+"""Object targets from SAM3 text prompts: per-frame (x, y, visible) and a crop around one target.
+
+One module, three users, so training and the robot compute the SAME numbers:
+
+    segment_objects.py         runs SAM3 over a LeRobot dataset, saves the
+                               detections, draws previews
+    build_object_dataset.py    turns the detections into a training copy:
+                               (x, y, visible) per target appended to
+                               observation.state, plus a crop camera
+    relative_lerobot_policy    the deploy worker runs SAM3 on the frames the
+                               policy is about to see and builds the same
+                               state values and crop
+
+Object-centric conditioning in the sense of SlotFlow (arXiv 2609.24155): the
+policy is GIVEN where the target is ("where": its image position) and a
+close-up of it ("what": the crop), instead of having to find it in the whole
+frame among distractors.
+
+CONVENTIONS (shared by every user of this file)
+
+    state      per target, in --targets order: x / (W - 1), y / (H - 1) of the
+               mask centroid (the box centre when the mask is empty), and
+               visible = 1. A target SAM3 does not find in a frame is
+               (0.5, 0.5, 0): a fixed placeholder, so the value of a frame never
+               depends on other frames and deploy can reproduce it exactly.
+    detection  the highest-scoring SAM3 instance above the threshold.
+    crop       a box with the camera's aspect ratio around the crop target's
+               detection, grown by CROP_MARGIN of the box size on each side, at
+               least CROP_MIN_FRAC of the image width, shifted to stay inside
+               the image; resized to the camera resolution. Without a detection:
+               a centred crop of CROP_FALLBACK_FRAC of the width (as SlotFlow).
+
+Needs numpy; OpenCV for crops and drawing; SAM3 (github.com/facebookresearch/sam3,
+gated checkpoint: request access on Hugging Face, then `hf auth login`) only
+where detection runs. No ROS or crisp imports.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+STAMP = "meta/object_targets.json"
+STATE_KEY = "observation.state.objects"
+PLACEHOLDER_XY = (0.5, 0.5)
+DEFAULT_THRESHOLD = 0.5
+CROP_MARGIN = 0.5
+CROP_MIN_FRAC = 0.25
+CROP_FALLBACK_FRAC = 0.5
+
+_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+
+@dataclass
+class Detection:
+    """One target in one frame: the best SAM3 instance."""
+
+    score: float
+    box: np.ndarray  # [4] x0, y0, x1, y1 in pixels
+    centre: np.ndarray  # [2] x, y in pixels
+    area: float  # mask pixels / image pixels
+    mask: np.ndarray | None = None  # [H, W] bool, kept only when asked
+
+
+def parse_targets(specs) -> list[tuple[str, str]]:
+    """``["button=red button", "handle=door handle"]`` -> [(name, prompt), ...], in order."""
+    out: list[tuple[str, str]] = []
+    for spec in specs or []:
+        if "=" not in spec:
+            raise ValueError(f"target {spec!r} is not NAME=PROMPT (e.g. button='red button')")
+        name, prompt = (s.strip() for s in spec.split("=", 1))
+        if not _NAME.match(name):
+            raise ValueError(f"target name {name!r}: use letters, digits and _, starting with a letter")
+        if not prompt:
+            raise ValueError(f"target {name!r} has an empty prompt")
+        if name in (n for n, _ in out):
+            raise ValueError(f"target {name!r} is given twice")
+        out.append((name, prompt))
+    if not out:
+        raise ValueError("give at least one target, e.g. --targets button='red button'")
+    return out
+
+
+def state_names(targets) -> list[str]:
+    """Names of the state dims, 3 per target: <name>_x, <name>_y, <name>_visible."""
+    return [f"{n}_{s}" for n, _ in targets for s in ("x", "y", "visible")]
+
+
+def best_detection(masks, boxes, scores, image_hw, keep_mask: bool = False) -> Detection | None:
+    """The highest-scoring instance of one prompt, or None when SAM3 returned none.
+
+    masks [N, 1, H, W] or [N, H, W] (bool or probabilities), boxes [N, 4] xyxy
+    pixels, scores [N].
+    """
+    scores = np.asarray(scores, dtype=np.float64).reshape(-1)
+    if scores.size == 0:
+        return None
+    i = int(np.argmax(scores))
+    H, W = (int(v) for v in image_hw)
+    mask = np.asarray(masks[i])
+    mask = mask.reshape(mask.shape[-2:]) > 0.5 if mask.dtype != bool else mask.reshape(mask.shape[-2:])
+    box = np.asarray(boxes[i], dtype=np.float64).reshape(4)
+    ys, xs = np.nonzero(mask)
+    if xs.size:
+        centre = np.array([xs.mean(), ys.mean()], dtype=np.float64)
+    else:
+        centre = np.array([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], dtype=np.float64)
+    centre = np.clip(centre, [0, 0], [W - 1, H - 1])
+    return Detection(
+        score=float(scores[i]),
+        box=box,
+        centre=centre,
+        area=float(xs.size) / float(H * W),
+        mask=mask if keep_mask else None,
+    )
+
+
+def object_state(detections, image_hw) -> np.ndarray:
+    """[3N] float32: (x / (W - 1), y / (H - 1), visible) per target; (0.5, 0.5, 0) when not found."""
+    H, W = (int(v) for v in image_hw)
+    out = []
+    for det in detections:
+        if det is None:
+            out += [PLACEHOLDER_XY[0], PLACEHOLDER_XY[1], 0.0]
+        else:
+            x = float(np.clip(det.centre[0] / max(W - 1, 1), 0.0, 1.0))
+            y = float(np.clip(det.centre[1] / max(H - 1, 1), 0.0, 1.0))
+            out += [x, y, 1.0]
+    return np.asarray(out, dtype=np.float32)
+
+
+def crop_box(det: Detection | None, image_hw, margin: float = CROP_MARGIN,
+             min_frac: float = CROP_MIN_FRAC, fallback_frac: float = CROP_FALLBACK_FRAC) -> np.ndarray:
+    """[4] int x0, y0, x1, y1 (exclusive end) of a crop with the image's aspect ratio."""
+    H, W = (int(v) for v in image_hw)
+    aspect = W / H
+    if det is None:
+        w = fallback_frac * W
+        cx, cy = W / 2.0, H / 2.0
+    else:
+        x0, y0, x1, y1 = (float(v) for v in det.box)
+        bw, bh = max(x1 - x0, 1.0), max(y1 - y0, 1.0)
+        w = max(bw * (1 + 2 * margin), bh * (1 + 2 * margin) * aspect, min_frac * W)
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    w = float(min(max(w, 2.0), W))
+    h = min(w / aspect, float(H))
+    wi, hi = max(1, int(round(w))), max(1, int(round(h)))
+    x0 = int(round(cx - wi / 2.0))
+    y0 = int(round(cy - hi / 2.0))
+    x0 = min(max(x0, 0), W - wi)
+    y0 = min(max(y0, 0), H - hi)
+    return np.array([x0, y0, x0 + wi, y0 + hi], dtype=np.int64)
+
+
+def crop_image(image, box, out_hw) -> np.ndarray:
+    """The ``box`` region of an HWC uint8 image, resized to ``out_hw`` (H, W)."""
+    import cv2
+
+    x0, y0, x1, y1 = (int(v) for v in box)
+    region = np.ascontiguousarray(np.asarray(image)[y0:y1, x0:x1])
+    H, W = (int(v) for v in out_hw)
+    return cv2.resize(region, (W, H), interpolation=cv2.INTER_LINEAR)
+
+
+def frame_targets(detections, image, crop_index: int | None, crop_params: dict | None = None):
+    """Everything the policy gets for one frame: (state [3N], crop image or None, crop box or None)."""
+    image = np.asarray(image)
+    hw = image.shape[:2]
+    state = object_state(detections, hw)
+    if crop_index is None:
+        return state, None, None
+    box = crop_box(detections[crop_index], hw, **(crop_params or {}))
+    return state, crop_image(image, box, hw), box
+
+
+def to_hwc_uint8(image) -> np.ndarray:
+    """A camera frame as HWC uint8 RGB (accepts CHW / HWC, uint8 / float in [0, 1], torch or numpy)."""
+    arr = image.numpy() if hasattr(image, "numpy") else np.asarray(image)
+    if arr.ndim == 3 and arr.shape[0] in (1, 3) and arr.shape[-1] not in (1, 3):
+        arr = np.transpose(arr, (1, 2, 0))
+    if arr.dtype != np.uint8:
+        arr = arr.astype(np.float64)
+        if arr.size and arr.max() <= 1.0 + 1e-6:
+            arr = arr * 255.0
+        arr = np.clip(np.rint(arr), 0, 255).astype(np.uint8)
+    if arr.ndim == 2:
+        arr = np.repeat(arr[..., None], 3, axis=-1)
+    if arr.shape[-1] == 1:
+        arr = np.repeat(arr, 3, axis=-1)
+    return np.ascontiguousarray(arr)
+
+
+def load_stamp(root) -> dict | None:
+    """A dataset copy's meta/object_targets.json, or None."""
+    path = Path(root) / STAMP
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+# ── deploy: the same values for the frames the policy is about to see ───────
+
+SAM3_CHECKPOINT_ENV = "CRISP_SAM3_CHECKPOINT"
+
+
+def detector_for(record: dict, load=None):
+    """The SAM3 detector a checkpoint's object_targets record asks for.
+
+    The record's "sam3" is the weights the dataset was labelled with: a
+    version name (sam3, sam3.1) or a checkpoint path. A path that does not
+    exist on this machine can be replaced through the CRISP_SAM3_CHECKPOINT
+    environment variable (the same weights, copied here).
+    """
+    import os
+
+    load = load or Sam3Detector.load
+    threshold = float(record.get("threshold") or DEFAULT_THRESHOLD)
+    override = os.environ.get(SAM3_CHECKPOINT_ENV)
+    used = str(record.get("sam3") or "sam3")
+    if override:
+        return load(checkpoint=override, threshold=threshold)
+    if used in ("sam3", "sam3.1"):
+        return load(version=used, threshold=threshold)
+    if not Path(used).exists():
+        raise FileNotFoundError(
+            f"the dataset was labelled with SAM3 weights at {used}, which is not on this machine: "
+            f"copy them here and set {SAM3_CHECKPOINT_ENV}=/path/to/them"
+        )
+    return load(checkpoint=used, threshold=threshold)
+
+
+def window_with_objects(window, record: dict, detector, rename_map: dict | None = None) -> list[dict]:
+    """The obs window with each frame's objects state appended to observation.state and its crop added.
+
+    Mirrors build_object_dataset.py: the objects block goes at the END of the
+    frame's observation.state (before the deploy worker appends wrt-start, as
+    the training wrapper does), the same values go under the objects sub-key,
+    and the crop camera gets the crop. Frames are copied, never changed.
+    """
+    renames = rename_map or {}
+    names = [n for n, _ in record["targets"]]
+    prompts = [p for _, p in record["targets"]]
+    camera = renames.get(record["camera"], record["camera"])
+    crop_key = record.get("crop_key")
+    crop_index = names.index(record["crop_target"]) if crop_key else None
+    crop_key = renames.get(crop_key, crop_key) if crop_key else None
+    state_key = record.get("state_key", STATE_KEY)
+    out = []
+    for frame in window:
+        if camera not in frame:
+            raise KeyError(
+                f"object targets need camera {camera!r} in the observation window; it has "
+                f"{sorted(k for k in frame if k.startswith('observation.images'))}"
+            )
+        f = dict(frame)
+        image = to_hwc_uint8(f[camera])
+        dets = detector.detect(image, prompts)
+        state, crop, _ = frame_targets(dets, image, crop_index, record.get("crop"))
+        f["observation.state"] = np.concatenate(
+            [np.asarray(f["observation.state"], np.float32).reshape(-1), state]
+        )
+        f[state_key] = state
+        if crop is not None:
+            f[crop_key] = crop
+        out.append(f)
+    return out
+
+
+class Sam3Detector:
+    """SAM3 with text prompts: one image encode per frame, one grounding pass per prompt."""
+
+    def __init__(self, processor, threshold: float = DEFAULT_THRESHOLD):
+        self.processor = processor
+        self.threshold = float(threshold)
+
+    @classmethod
+    def load(cls, checkpoint: str | None = None, version: str = "sam3", device: str | None = None,
+             threshold: float = DEFAULT_THRESHOLD, resolution: int = 1008) -> "Sam3Detector":
+        try:
+            import torch
+            from sam3.model.sam3_image_processor import Sam3Processor
+            from sam3.model_builder import build_sam3_image_model, download_ckpt_from_hf
+        except ImportError as exc:
+            raise SystemExit(
+                "SAM3 is not installed: git clone https://github.com/facebookresearch/sam3 && "
+                "pip install -e sam3 (and request checkpoint access on Hugging Face, then "
+                f"`hf auth login`). Import error: {exc}"
+            ) from exc
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        if checkpoint is None and version != "sam3":
+            checkpoint = download_ckpt_from_hf(version=version)
+        model = build_sam3_image_model(
+            checkpoint_path=checkpoint, load_from_HF=checkpoint is None, device=device
+        )
+        processor = Sam3Processor(
+            model, resolution=resolution, device=device, confidence_threshold=threshold
+        )
+        return cls(processor, threshold)
+
+    def detect(self, image, prompts, keep_masks: bool = False) -> list[Detection | None]:
+        """Best instance per prompt in one HWC uint8 RGB image."""
+        from PIL import Image
+
+        image = to_hwc_uint8(image)
+        hw = image.shape[:2]
+        state = self.processor.set_image(Image.fromarray(image))
+        out: list[Detection | None] = []
+        for prompt in prompts:
+            self.processor.reset_all_prompts(state)
+            res = self.processor.set_text_prompt(prompt=prompt, state=state)
+            out.append(best_detection(
+                _np(res["masks"]), _np(res["boxes"]), _np(res["scores"]), hw, keep_mask=keep_masks
+            ))
+        return out
+
+
+def _np(value) -> np.ndarray:
+    if hasattr(value, "detach"):
+        value = value.detach()
+        if hasattr(value, "float") and str(getattr(value, "dtype", "")) not in ("torch.bool",):
+            value = value.float()
+        value = value.cpu().numpy()
+    return np.asarray(value)

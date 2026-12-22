@@ -403,6 +403,28 @@ _TRACK_LOSS = None          # the active TrackLoss while the patch is installed
 _ORIGINAL_LOSSES: dict = {}  # (class, name) -> original method, to restore
 
 
+OBJECT_STAMP = "meta/object_targets.json"
+
+
+def find_object_targets(dataset) -> dict | None:
+    """The dataset's object-target stamp (build_object_dataset.py), or None.
+
+    Its (x, y, visible) per target are ordinary observation.state dims on disk
+    and pass through the relative conversion like any extra, and its crop
+    camera is an ordinary video stream, so training needs nothing more. The
+    record goes into pose_repr.json so the deploy worker can run SAM3 on the
+    robot's frames and build the same values.
+    """
+    import json
+    from pathlib import Path
+
+    root = getattr(dataset, "root", None)
+    if root is None:
+        return None
+    f = Path(root) / OBJECT_STAMP
+    return json.loads(f.read_text()) if f.exists() else None
+
+
 def find_track_targets(dataset) -> dict | None:
     """The dataset's track-target stamp (meta/track_targets.json), or None."""
     import json
@@ -762,7 +784,8 @@ def _installed_lerobot_version() -> str:
             return "unknown"
 
 
-def stamp_pose_repr(cfg, dataset, epoch_plan=None, track_targets: dict | None = None) -> None:
+def stamp_pose_repr(cfg, dataset, epoch_plan=None, track_targets: dict | None = None,
+                    object_targets: dict | None = None) -> None:
     """Write pose_repr.json next to the checkpoints (HANDOFF §4.2).
 
     Records what the model ACTUALLY sees, so the serving side (remote policy
@@ -880,6 +903,11 @@ def stamp_pose_repr(cfg, dataset, epoch_plan=None, track_targets: dict | None = 
             # still reads the pose from dims 0-8 and the gripper from the last.
             info["action"]["layout"] = list(track_targets["action_names"])
             info["track_targets"] = track_targets
+        if object_targets is not None:
+            # observation.state carries (x, y, visible) per SAM3 target before
+            # the wrt-start block, and a crop camera may be an input; the
+            # deploy worker reads this record to rebuild both on the robot.
+            info["object_targets"] = object_targets
         out_dir = Path(cfg.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "pose_repr.json").write_text(json.dumps(info, indent=2))
@@ -1021,7 +1049,14 @@ def main():
         # AFTER wrapping: the wrapper is what the dataloader sees, so its len()
         # is the epoch denominator. BEFORE lerobot_train.main() reads cfg.steps.
         plan = schedule_epochs(cfg, wrapped, epochs) if schedule_epochs else None
-        stamp_pose_repr(cfg, wrapped, epoch_plan=plan, track_targets=tracks)
+        objects = find_object_targets(dataset)
+        if objects is not None:
+            logger.info(
+                "Object targets (build_object_dataset.py): %s in observation.state%s; recorded in "
+                "pose_repr.json for the deploy worker.", objects.get("state_names"),
+                f", crop camera {objects['crop_key']}" if objects.get("crop_key") else "",
+            )
+        stamp_pose_repr(cfg, wrapped, epoch_plan=plan, track_targets=tracks, object_targets=objects)
         return wrapped
 
     if hasattr(lerobot_train, "make_train_eval_datasets"):  # lerobot >= 0.5
