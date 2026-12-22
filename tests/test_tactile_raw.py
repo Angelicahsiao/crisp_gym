@@ -129,6 +129,71 @@ def test_load_csv_sorts_rows_and_taxel_columns():
     assert taxels[2].tolist() == [1000 + j for j in range(12)]
 
 
+# the header of the Franka recordings' skin CSVs (franka_electricbox, owner 2026-12-22)
+FRANKA_COLUMNS = [
+    "episode_index",
+    "receive_monotonic_ns",
+    "receive_wall_time_ns",
+    "elapsed_ns",
+    "source_stamp_ns",
+    "frame_id",
+] + [f"taxel_{j:02d}" for j in range(72)]
+MONO = 4_325_796_661_771_705  # a real receive_monotonic_ns
+
+
+def test_load_csv_reads_the_franka_layout_on_its_receive_clock():
+    try:
+        import pandas as pd
+    except ImportError:
+        print("skip: pandas not installed")
+        return
+    mod = _load()
+    received = MONO + np.array([0, 4, 9]) * MS
+    source = T0 + np.array([7, 1, 3]) * MS  # the sensor's own stamps, in another order
+    df = pd.DataFrame(columns=FRANKA_COLUMNS)
+    for k in range(3):
+        row = [0, received[k], 0, 0, source[k], "left"] + [100 * k + j for j in range(72)]
+        df.loc[k] = row
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "episode_000000_left.csv"
+        df.to_csv(path, index=False)
+        got, taxels = mod.load_csv(path, stamp_column=mod.RECEIVE_COLUMN)
+        by_source, _ = mod.load_csv(path)  # the default is unchanged
+    assert got.dtype == np.int64 and got.tolist() == received.tolist()
+    assert taxels.shape == (3, 72) and taxels[1, 71] == 171  # taxel_00 .. taxel_71 in order
+    assert by_source.tolist() == sorted(source.tolist())
+
+
+def test_load_frames_csv_gives_each_frame_its_monotonic_times_exactly():
+    mod = _load()
+    big = 2**60 + 1  # would not survive a float64 detour
+    text = (
+        "frame_index,data_fn_start_monotonic_ns,data_fn_end_monotonic_ns\n"
+        f"1,{big + 65 * MS},{big + 66 * MS}\n"
+        f"0,{big},{big + 2 * MS}\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "episode_000000_frames.csv"
+        path.write_text(text)
+        frame, start, end = mod.load_frames_csv(path)
+        assert mod.frames_csv_path(tmp, 0) == path
+    assert frame.tolist() == [0, 1]
+    assert start.dtype == np.int64 and start.tolist() == [big, big + 65 * MS]
+    assert end.tolist() == [big + 2 * MS, big + 66 * MS]
+
+
+def test_match_by_value_takes_the_last_equal_row_received_before_the_frame():
+    mod = _load()
+    stamps = MONO + np.array([0, 5, 10, 15, 20]) * MS
+    rows = np.array([[0, 0], [1, 2], [-0.0, 0], [1, 2], [3, 4]], dtype=np.float32)
+    frames = np.array([[0, 0], [1, 2], [9, 9], [3, 4]], dtype=np.float32)
+    before = MONO + np.array([12, 14, 30, 19]) * MS
+    got = mod.match_by_value(stamps, rows, frames, before)
+    # zeros: the row at 10 ms (-0.0 is zero); [1, 2]: at 5 ms, the one at 15 ms
+    # came after the frame; [9, 9]: nowhere; [3, 4]: only after the frame
+    assert got.tolist() == [2, 1, -1, -1]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

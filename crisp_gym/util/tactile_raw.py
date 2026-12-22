@@ -13,6 +13,17 @@ is the SAME clock as the per-frame stamp in the dataset, so a frame is joined to
 its CSV row by exact stamp equality — no value matching, no resampling of the
 dataset. The number of taxels is read from the file.
 
+The Franka recordings (`franka_electricbox`, owner 2026-12-22) have no stamp
+column in the dataset. Their CSVs carry `receive_monotonic_ns`, the recording
+PC's `time.monotonic_ns()` when a message arrived (before `source_stamp_ns`, the
+sensor's own), and `episode_<NNNNNN>_frames.csv` gives each frame a time on that
+clock too, by its timing (episode 0: the skins start 70 ms before the first frame
+and end 58 ms after the last): `frame_index, data_fn_start_monotonic_ns,
+data_fn_end_monotonic_ns`, when the recorder gathered it. Read the skins with
+`stamp_column=RECEIVE_COLUMN` and the frames with `load_frames_csv`;
+`match_by_value` finds the row a frame holds, which proves the join
+(`latch_presses.py`, RUN_SHEETS sheet 27).
+
 Two things this module is careful about:
 
   * CAUSALITY. `windows()` holds the last sample AT OR BEFORE each grid time.
@@ -33,7 +44,10 @@ from pathlib import Path
 import numpy as np
 
 STAMP_COLUMN = "source_stamp_ns"
+RECEIVE_COLUMN = "receive_monotonic_ns"
 TAXEL_PREFIX = "taxel_"
+FRAMES_SIDE = "frames"
+FRAME_COLUMNS = ("frame_index", "data_fn_start_monotonic_ns", "data_fn_end_monotonic_ns")
 
 
 def side_of(key: str) -> str:
@@ -52,23 +66,66 @@ def csv_path(raw_dir: Path | str, episode: int, side: str) -> Path:
     return Path(raw_dir) / f"episode_{int(episode):06d}_{side}.csv"
 
 
-def load_csv(path: Path | str) -> tuple[np.ndarray, np.ndarray]:
+def frames_csv_path(raw_dir: Path | str, episode: int) -> Path:
+    """Path of one episode's frame times (the Franka recordings)."""
+    return csv_path(raw_dir, episode, FRAMES_SIDE)
+
+
+def load_csv(path: Path | str, stamp_column: str = STAMP_COLUMN) -> tuple[np.ndarray, np.ndarray]:
     """Read one stream. Returns (stamps int64 [M], taxels float32 [M, T]).
 
+    `stamp_column`: the clock to use, `RECEIVE_COLUMN` for the Franka recordings.
     Rows are sorted by stamp (stable), taxel columns by their index.
     """
     import pandas as pd
 
-    df = pd.read_csv(path, dtype={STAMP_COLUMN: "int64"})
-    if STAMP_COLUMN not in df.columns:
-        raise KeyError(f"{path}: no '{STAMP_COLUMN}' column. Columns: {list(df.columns)[:8]} ...")
+    df = pd.read_csv(path, dtype={stamp_column: "int64"})
+    if stamp_column not in df.columns:
+        raise KeyError(f"{path}: no '{stamp_column}' column. Columns: {list(df.columns)[:8]} ...")
     taxel_cols = [c for c in df.columns if c.startswith(TAXEL_PREFIX)]
     if not taxel_cols:
         raise KeyError(f"{path}: no '{TAXEL_PREFIX}*' columns.")
     taxel_cols.sort(key=lambda c: int(c[len(TAXEL_PREFIX) :]))
-    stamps = df[STAMP_COLUMN].to_numpy(np.int64)
+    stamps = df[stamp_column].to_numpy(np.int64)
     order = np.argsort(stamps, kind="stable")
     return stamps[order], df[taxel_cols].to_numpy(np.float32)[order]
+
+
+def load_frames_csv(path: Path | str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(frame_index, data_fn_start, data_fn_end), int64 [N] each, sorted by frame."""
+    import pandas as pd
+
+    df = pd.read_csv(path, dtype=dict.fromkeys(FRAME_COLUMNS, "int64"))
+    missing = [c for c in FRAME_COLUMNS if c not in df.columns]
+    if missing:
+        raise KeyError(f"{path}: no {missing} column. Columns: {list(df.columns)}")
+    df = df.sort_values(FRAME_COLUMNS[0], kind="stable")
+    return tuple(df[c].to_numpy(np.int64) for c in FRAME_COLUMNS)
+
+
+def match_by_value(
+    stamps: np.ndarray, taxels: np.ndarray, frame_taxels: np.ndarray, before_ns: np.ndarray
+) -> np.ndarray:
+    """Per frame, the LAST row at or before `before_ns` whose taxels equal the frame's; -1 if none.
+
+    For a dataset that keeps no stamp of the sample it picked. Equal is exact in
+    float32 (raw counts are), with -0.0 taken as 0.0. Rows of identical taxels
+    (untouched pads) cannot be told apart, so the latest is taken.
+    """
+    stamps = np.asarray(stamps, dtype=np.int64)
+    rows = np.ascontiguousarray(np.asarray(taxels, dtype=np.float32) + np.float32(0.0))
+    wanted = np.ascontiguousarray(np.asarray(frame_taxels, dtype=np.float32) + np.float32(0.0))
+    before = np.asarray(before_ns, dtype=np.int64).reshape(-1)
+    by_value: dict[bytes, list[int]] = {}
+    for i, row in enumerate(rows):
+        by_value.setdefault(row.tobytes(), []).append(i)
+    out = np.full(len(wanted), -1, dtype=np.int64)
+    for n, row in enumerate(wanted):
+        hits = np.asarray(by_value.get(row.tobytes(), []), dtype=np.int64)
+        hits = hits[stamps[hits] <= before[n]]
+        if hits.size:
+            out[n] = hits[np.argmax(stamps[hits])]
+    return out
 
 
 def match_frames(stamps: np.ndarray, frame_stamps: np.ndarray) -> np.ndarray:
