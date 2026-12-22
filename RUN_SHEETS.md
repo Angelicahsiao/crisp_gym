@@ -3240,5 +3240,162 @@ estimated and not measured:
 **Keep** `outputs/sheet24` and `outputs/sheet25`, photos included: copy them to
 the original GPU PC with the other real-robot data.
 
+**Then:** sheet 26, in the same session if there is time: the real button
+pressed against the held fingertips and with the teleop, the skins recording.
+
 **Result:** not run yet. `log_skins.py` was run against ROS 2 Humble with made-up
 skins (two topics of different types at 200 Hz, none lost), not on the robot.
+
+---
+
+## Sheet 26 · The real button pressed, the skins recording (robot PC; ROADMAP F8, F11)
+
+**Where it comes from.** Written on Notion on 2026-12-22 as "Button press with
+the skins — task for the robot PC (results go here)", under the back-off
+results log; this sheet is the same task. Put the results at the end of that
+page, and in the "Result" line below.
+
+**Why.** The corrector `arm_r36_s2` was trained on simulated skins: 12 × 6
+taxels in newtons, pressed by a cap that has no snap. The real pads are 8 × 9
+in raw counts. To make it read them we need what the real skins show in a
+real press: which taxels the cap covers, the sum against a known force,
+whether the click shows, and how far the command leads the arm at the click.
+Sheet 25 measures the skins with a flat disc and the button on its own; this
+sheet measures them together.
+
+**When.** After sheet 25, ideally in the same session: it needs `log_skins.py`
+from sheet 25 step 1 and the skins' topics from its step 2. **It only
+measures:** no policy or corrector runs, and the arm moves only by the owner's
+hand or teleop. Written so that an assistant on the robot PC can carry it out
+with the owner.
+
+**Rules** (as in sheet 25):
+
+- Do not `git pull`, commit or push on the robot PC.
+- Ask the owner before each step that moves the arm. The owner keeps the stop
+  button in reach and drives the teleop; the assistant runs the logger (it
+  only listens) and reads the files.
+- Never more than 20 N on the fingertips. If the arm gives way, creeps by
+  itself or buzzes: stop, and write down what happened.
+- Two programs must not command the arm at once. Stop the teleop while
+  `rest_offset_live.py` holds the arm (Part 1), and quit that (`q`) before the
+  teleop starts again (Part 2).
+- Never give `log_skins.py` a camera topic: it writes every number of a
+  message as a column.
+- Below, `/LEFT /RIGHT` stand for the two skin topics found in sheet 25 step 2.
+
+**You need:** the kitchen scale, the button (loose for Part 1, then mounted
+where it will be used), tape, a phone for photos.
+
+### Part 1 · The button on the scale, pushed against the held fingertips (about 10 min)
+
+1. **Hold the arm** as in sheet 25 step 6: stop the teleop, home, close the
+gripper (homing opens it), then in the owner's terminal:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --home none --record outputs/button_test/arm
+```
+
+2. Tape the button on the scale's plate, cap outward. Hold the scale upright,
+plate towards the fingertips, and zero it in that position.
+
+3. In a second terminal:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/button_test/by_hand
+```
+
+4. 5 s with nothing touching. Then **5 presses**: the cap on the middle of both
+pads, pushed along −x (towards the robot) slowly, about 2 s to the click, held
+1 s, then let go; 3 s between presses. For each press write down the highest
+scale reading (g) and whether it clicked. 5 s untouched at the end, then
+Ctrl-C in the logger, and `q` in the owner's terminal.
+
+### Part 2 · Pressed with the teleop, as in a demonstration (about 15 min)
+
+5. The button mounted where it will be used, in front of home. The teleop
+running, the gripper closed. Find the arm's pose topics:
+
+```bash
+ros2 topic list -t | grep -i pose
+```
+
+The defaults are `/current_pose` (measured) and `/target_pose` (the command);
+use the names this setup has.
+
+6. The logger, with the skins and both poses:
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose /target_pose --out outputs/button_test/teleop
+```
+
+7. 5 s still. Then **10 presses**, each from about 5 cm in front of the cap:
+approach along +x, slowly over the last 2 cm, press until it clicks, hold
+about 0.5 s, back off 5 cm. Stop advancing at the click: past it, every cm of
+command adds about 4 N.
+
+- Presses 1–6: the middle of the cap on the middle of the pads.
+- Presses 7 and 8: the fingertips about 5 mm to the left, then to the right,
+  of the cap's middle (base ±y).
+- Presses 9 and 10: about 5 mm above, then below it (base ±z).
+
+For each, write down whether it clicked and anything unusual. 5 s still at the
+end, then Ctrl-C. A photo of the fingertips on the cap at one centred press.
+
+8. *Optional:* if the owner's recording tool is set up, record the same 10
+presses as episodes with it as well, with the logger running alongside (it
+only listens). Those keep the wrist camera too, for the button position later
+(as the Franka pilot of sheet 16). Write down the dataset's name.
+
+### What to compute
+
+Every file of a run has `t_s`, one clock for all of them (the PC's
+`time.monotonic()`, also in `rest_offset_live.py`'s `samples.csv`). The same
+definitions for every press:
+
+- **Zero**, per taxel: the median over the first 5 s of the run. **Noise**: its
+  standard deviation there.
+- **Pad sum** S: the sum over the pad's 72 taxels of (reading − zero).
+  **Both** = S left + S right.
+- **A press**: a stretch where Both is above 5 % of the run's largest Both;
+  stretches less than 1 s apart are one press. Touch = its start, release = its
+  end.
+- **Snap**: the largest fall of Both within 0.2 s between touch and release
+  that ends above 30 % of the press's peak (so not the release), in % of Both
+  just before it. Under 5 %: no visible snap. **Click** = the start of the
+  snap; with no snap, the peak.
+- **Lit taxel**: reading − zero above 5 × its noise and above 1 count.
+- **Centroid**: the mean row and column weighted by (reading − zero), negatives
+  as 0, with row = index ÷ 9 and column = index mod 9 (index order; sheet 25's
+  map says which edge is which).
+- **Part 2, the arm:** gap = command − measured position, base frame, mm, from
+  the pose messages nearest in time. Give gap x, y and z at the click, and the
+  largest gap x in the press.
+- If sheet 25 gave counts per newton, also give each pad's sum in N.
+
+### Paste back
+
+**Table 1 · the skins untouched**, per run and pad: rate (Hz), longest gap (s),
+sum of the zero, noise of S over the first 5 s, taxels that never read, taxels
+that read untouched.
+
+**Table 2 · one row per press** (15 rows):
+
+| # | part | where | clicked (owner) | scale peak, g (Part 1) | touch → click, s | Both at click | left / right at click | Both peak | snap % | lit left / right at click | centroid left, right (row, col) | gap x / y / z at click, mm (Part 2) | largest gap x, mm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | | | | | |
+
+**Table 3 · four presses in full** (Part 1 press 3; Part 2 presses 3, 7 and 9):
+S left and S right every 1/15 s (the median over each 1/15 s), from 0.5 s
+before touch to 0.5 s after release, as two comma-separated lines per press.
+
+**Table 4 · the pads at the click**, Part 2 presses 3 and 7: each pad as 8 rows
+of 9 numbers, reading − zero, index order.
+
+**Then:** anything unexpected, and the photos.
+
+**Keep** `outputs/button_test`, photos included: zip it and attach it to the
+Notion page if the page takes files; otherwise copy it to the original GPU PC
+with the other real-robot data.
+
+**Result:** not run yet.
