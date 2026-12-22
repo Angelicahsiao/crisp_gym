@@ -3010,13 +3010,13 @@ How to read it:
 
 ---
 
-## Sheet 25 · Before the first real button press: the arm, the skins, the button (robot PC; ROADMAP F8, F11)
+## Sheet 25 · Before the first real press of the latch: the arm, the skins, the latch (robot PC; ROADMAP F8, F11)
 
 **Why (2026-12-21).** A corrector for the button press, `arm_r36_s2`, passes in
 simulation with the friction sheet 24 found (Notion, back-off results log,
 round 36). It adds the push under a measured-pose planner and backs off above
-18 N. Before it can press a real button, three things the simulation assumes
-have to be measured:
+18 N. Before it can press the real target, three things the simulation
+assumes have to be measured:
 
 - **the arm:** friction, steady force and stiffness along the press, with the
   controller's friction compensation off and on (Part A);
@@ -3024,8 +3024,13 @@ have to be measured:
   (Part B). The model reads 12 × 6 taxels in newtons, zero when untouched. The
   real pads are 8 × 9 in raw counts, so **it cannot read them yet**; Part B
   collects what that needs;
-- **the button:** its force and travel, and how exactly its position can be
-  known (Part C).
+- **the latch:** its release force and travel (Part C).
+
+**The target is the latch (owner, 2026-12-22):** the red part under the white
+handle (聖益). The closed fingertips press it and the handle pops out. Each of
+the 100 episodes of `franka_electricbox` holds such a press, so the latch's
+position, the taxels it covers, whether its click shows and the direction of
+the press come from them, offline (sheet 27).
 
 **This sheet only measures.** No policy and no corrector runs, and the robot
 presses nothing by itself.
@@ -3046,12 +3051,15 @@ an assistant on that PC can carry it out with the owner:
 - Never push the gripper with more than 20 N. If the arm gives way, creeps by
   itself or buzzes: let go, stop, write down what happened.
 
-**Directions.** The press goes along base **+x**; at home the closed fingertips
-point along +x. `gap_x` is command − measured in x, mm (sheet 24's sign): it
-goes up when the arm is pushed towards −x, as a button pushes it.
+**Directions.** The press is taken to go along base **+x**: at home the closed
+fingertips point along +x. For the latch, sheet 27
+prints where the fingertips point at the touch (`the fingertips (TCP z) at the
+touch point along base x y z`); if that is far from `1 0 0`, say so before
+Part A, whose steps are along x. `gap_x` is command − measured in x, mm (sheet
+24's sign): it goes up when the arm is pushed towards −x, as a press pushes it.
 
 **You need** a digital kitchen scale to 2.5 kg or more, a rigid flat disc about
-as wide as the real button's cap, a pencil with an eraser, calipers, a phone
+as wide as the latch's red part, a pencil with an eraser, calipers, a phone
 for photos. For sheet 24's pulls also its luggage scale and string; without
 them skip the pulls, step 9 gives the newtons for the direction of the press.
 
@@ -3083,7 +3091,7 @@ only here.
 ### Part A · The arm
 
 3. **As it is now:** sheet 24's third run, as written there (x only, at home
-and where a press starts).
+and in front of the latch, where a press starts).
 
 4. **With friction compensation on,** after the owner's yes. Only the nudges
 along x, at home:
@@ -3152,7 +3160,7 @@ the way up, nor push harder on the way down. Each run three times over:
 |---|---|---|
 | `skins_left` | the left pad only | 0, 5, 10, 15, 10, 5, 0 |
 | `skins_right` | the right pad only | 0, 5, 10, 15, 10, 5, 0 |
-| `skins_both` | the middle of both pads, as a button | 0, 5, 10, 15, 20, 15, 10, 5, 0 |
+| `skins_both` | the middle of both pads, as in a press | 0, 5, 10, 15, 20, 15, 10, 5, 0 |
 
 The scale shows 510 g for 5 N, 1020 for 10, 1530 for 15 and 2040 for 20. The
 order tells the forces apart afterwards, so nobody types; write down any force
@@ -3181,31 +3189,36 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
   where the arm had really moved. So K is the slope, F_steady the mean of the
   two values at g = 0, F_friction half their difference.
 
-### Part C · The button
+### Part C · The latch
 
-11. **Force and travel, no robot.** The button on the scale, pressed slowly with
-the disc until it clicks: the highest reading, five times. The cap's diameter,
-its travel to the click and in full, and how far it stands out at rest.
+11. **Release force and travel, no robot.** The box as in the recordings, the
+handle in. A latch fixed on the door cannot go on the scale, so the scale goes
+on the latch: zero it held upright, then press its plate (or the disc taped on
+it) on the red part, along the direction the fingertips press it, slowly until
+the handle pops out. The highest reading, five times, pushing the handle back
+in between. With the calipers: how far the red part goes in until it releases,
+how far in full, and its size where the fingertips meet it.
 
-12. **Position.** The button where it will be used. The logger writes the arm's
-pose too when given its topic:
+12. **Position.** If the box has not moved since the recordings (2026-11-26),
+sheet 27 gives it from the 100 recorded presses: the TCP at each touch, its
+mean and spread per block of episodes. Only if it has moved, measure it again,
+with the logger writing the arm's pose too:
 
 ```bash
-cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose --out outputs/sheet25/button_position
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose --out outputs/sheet25/latch_position
 ```
 
-With the teleop and the gripper closed, the owner brings the pads to the middle
-of the cap until they **just touch** (the sums start to rise, under about 2 N),
+With the teleop and the gripper closed, the owner brings the fingertips to the
+red part until they **just touch** (the sums start to rise, under about 2 N),
 holds 2 s, backs off 5 cm. Five times. The measured position at each touch: the
-mean and the spread in x, y and z. Then the button in the TCP frame at home,
-from the measured pose there.
+mean and the spread in x, y and z.
 
 ### How to read it all
 
 | result | what it means |
 |---|---|
-| on a fresh command the arm slides towards the button by itself (x after 3 s below 0), at home and where a press starts | the steady force towards the button beats the friction there, as the simulation assumes (at home 4.44 N against 2.63 N, at 400 N/m) |
-| x stays at about 0 on a fresh command, or a hands-off rest in x is above 0 | the friction holds against the steady force, and under the measured-pose planner the arm stalls short of the button. In simulation, at 5 and 6 N of friction against 4.44 N, it stopped about 10 mm before the cap and clicked 0 %, except 8–16 % at 5 N with the button believed 10 mm lower (Notion, back-off results log, 2026-12-22): the planner asks for less lead than the friction needs, and the corrector, trained only with friction below the steady force, adds nothing before contact. A limit of the planner, not of the back-off; what fixes it is not tested, the owner decides |
+| on a fresh command the arm slides towards the latch by itself (x after 3 s below 0), at home and where a press starts | the steady force towards the latch beats the friction there, as the simulation assumes (at home 4.44 N against 2.63 N, at 400 N/m) |
+| x stays at about 0 on a fresh command, or a hands-off rest in x is above 0 | the friction holds against the steady force, and under the measured-pose planner the arm stalls short of the latch. In simulation, at 5 and 6 N of friction against 4.44 N, it stopped about 10 mm before the cap and clicked 0 %, except 8–16 % at 5 N with the button believed 10 mm lower (Notion, back-off results log, 2026-12-22): the planner asks for less lead than the friction needs, and the corrector, trained only with friction below the steady force, adds nothing before contact. A limit of the planner, not of the back-off; what fixes it is not tested, the owner decides |
 | friction along x up to 4 N | inside the model's training (0–4 N). In simulation, with 4.44 N of steady force, 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N and 2 of 800 at 4 N (3 of 4 seeds pass, 2026-12-22) |
 | more than 4 N, the arm still sliding as in the first row | outside the model's training; not tested in simulation |
 | stiffness about 340–400 N/m | probably usable; an earlier model lost some clicks at 340 |
@@ -3213,8 +3226,8 @@ from the measured pose there.
 | the steady part at home and where a press starts more than 2.5 mm (1 N) apart | zeroing the arm's reading at home is not enough; an earlier model stopped clicking with this reading 2 N off |
 | counts within about 15 % of a straight line, on both pads | one number per pad is the calibration |
 | more than that, or a zero that drifts | a curve per pad, or skins like these in the training |
-| the button clicks at 5–15 N with 2–4 mm of travel | inside the simulation |
-| its position known to well under 8 mm sideways | needed: 8 mm off, the model clicks 5 % (smaller errors not tested) |
+| the latch releases at 5–15 N with 2–4 mm of travel | inside the simulated button's range |
+| the latch's position known to well under 8 mm sideways (sheet 27's spread per block) | needed: 8 mm off, the model clicks 5 % on the simulated button (smaller errors not tested) |
 
 **Paste back** (or write `outputs/sheet25/results.md`), marking what was
 estimated and not measured:
@@ -3232,170 +3245,184 @@ estimated and not measured:
 | pad layout: rows × columns, the edges of row 0 and column 0, size in mm | |
 | taxels that never read, and that read untouched, left / right | |
 | the skins' topics and message types, rate, longest gap | |
-| button: five click forces, travel to click / in full, cap diameter | |
-| button position, base frame: mean and spread x / y / z; in the TCP frame at home | |
+| latch: five release forces (g), travel to the release / in full, the red part's size | |
+| latch position: "sheet 27" if the box has not moved since 2026-11-26, else step 12's mean and spread x / y / z | |
 | the text of `dric_oakcam_franka_umi` | |
 | anything unexpected | |
 
 **Keep** `outputs/sheet24` and `outputs/sheet25`, photos included: copy them to
 the original GPU PC with the other real-robot data.
 
-**Then:** sheet 26, in the same session if there is time: the real button
-pressed against the held fingertips and with the teleop, the skins recording.
+**Then:** nothing more on the robot for the press: sheet 27 measures the
+recorded latch presses offline, in place of sheet 26's robot parts.
 
-**Result:** not run yet. `log_skins.py` was run against ROS 2 Humble with made-up
-skins (two topics of different types at 200 Hz, none lost), not on the robot.
+**Result:** not run yet; rewritten for the latch on 2026-12-22. `log_skins.py`
+was run against ROS 2 Humble with made-up skins (two topics of different types
+at 200 Hz, none lost), not on the robot.
 
 ---
 
-## Sheet 26 · The real button pressed, the skins recording (robot PC; ROADMAP F8, F11)
+## Sheet 26 · The real button pressed, the skins recording: replaced by sheet 27 (ROADMAP F8, F11)
 
 **Where it comes from.** Written on Notion on 2026-12-22 as "Button press with
 the skins — task for the robot PC (results go here)", under the back-off
-results log; this sheet is the same task. Put the results at the end of that
-page, and in the "Result" line below.
+results log. Its two robot parts are not needed any more: the target is the
+latch, not a loose button (owner, 2026-12-22), and each of the 100 episodes of
+`franka_electricbox` already holds a press of it with the skins at about
+220 Hz. Sheet 27 measures those, offline. The robot parts as written are on the
+Notion page and in git at `63b39e9`.
 
-**Why.** The corrector `arm_r36_s2` was trained on simulated skins: 12 × 6
-taxels in newtons, pressed by a cap that has no snap. The real pads are 8 × 9
-in raw counts. To make it read them we need what the real skins show in a
-real press: which taxels the cap covers, the sum against a known force,
-whether the click shows, and how far the command leads the arm at the click.
-Sheet 25 measures the skins with a flat disc and the button on its own; this
-sheet measures them together.
+**What the recordings replace.** Part 2, the presses with the teleop: which
+taxels the latch covers, whether its release shows in the skins, how far the
+command leads the arm at that moment, and the push at the TCP from the joint
+torques there (sheet 27). Part 1, the loose button on the scale pushed against
+the held fingertips, has no counterpart for a latch fixed on a door: its force
+and travel are measured in sheet 25 Part C, with the scale held against the
+latch.
 
-**When.** After sheet 25, ideally in the same session: it needs `log_skins.py`
-from sheet 25 step 1 and the skins' topics from its step 2. **It only
-measures:** no policy or corrector runs, and the arm moves only by the owner's
-hand or teleop. Written so that an assistant on the robot PC can carry it out
-with the owner.
+**What still needs the robot: sheet 25.** Part A: whether the friction at home
+and in front of the latch beats the steady force towards it. Part B: counts per
+newton from the disc on the scale, and the eraser map. The recordings' only
+force is the joint torques', which cannot read below about 4 N. Part C: the
+latch's release force and travel.
 
-**Rules** (as in sheet 25):
+**One gap.** The recordings hold no presses made off the middle on purpose
+(Part 2's presses 7–10, 5 mm to each side). How far the touch point spreads
+over the 100 episodes (sheet 27's latch position) shows how much it varies
+anyway.
 
-- Do not `git pull`, commit or push on the robot PC.
-- Ask the owner before each step that moves the arm. The owner keeps the stop
-  button in reach and drives the teleop; the assistant runs the logger (it
-  only listens) and reads the files.
-- Never more than 20 N on the fingertips. If the arm gives way, creeps by
-  itself or buzzes: stop, and write down what happened.
-- Two programs must not command the arm at once. Stop the teleop while
-  `rest_offset_live.py` holds the arm (Part 1), and quit that (`q`) before the
-  teleop starts again (Part 2).
-- Never give `log_skins.py` a camera topic: it writes every number of a
-  message as a column.
-- Below, `/LEFT /RIGHT` stand for the two skin topics found in sheet 25 step 2.
+### The definitions (`crisp_gym/util/press_events.py`; sheet 27 uses them)
 
-**You need:** the kitchen scale, the button (loose for Part 1, then mounted
-where it will be used), tape, a phone for photos.
-
-### Part 1 · The button on the scale, pushed against the held fingertips (about 10 min)
-
-1. **Hold the arm** as in sheet 25 step 6: stop the teleop, home, close the
-gripper (homing opens it), then in the owner's terminal:
-
-```bash
-cd /workspace/crisp_gym && python -u crisp_gym/scripts/rest_offset_live.py --follower-config dric_oakcam_franka_umi --home none --record outputs/button_test/arm
-```
-
-2. Tape the button on the scale's plate, cap outward. Hold the scale upright,
-plate towards the fingertips, and zero it in that position.
-
-3. In a second terminal:
-
-```bash
-cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/button_test/by_hand
-```
-
-4. 5 s with nothing touching. Then **5 presses**: the cap on the middle of both
-pads, pushed along −x (towards the robot) slowly, about 2 s to the click, held
-1 s, then let go; 3 s between presses. For each press write down the highest
-scale reading (g) and whether it clicked. 5 s untouched at the end, then
-Ctrl-C in the logger, and `q` in the owner's terminal.
-
-### Part 2 · Pressed with the teleop, as in a demonstration (about 15 min)
-
-5. The button mounted where it will be used, in front of home. The teleop
-running, the gripper closed. Find the arm's pose topics:
-
-```bash
-ros2 topic list -t | grep -i pose
-```
-
-The defaults are `/current_pose` (measured) and `/target_pose` (the command);
-use the names this setup has.
-
-6. The logger, with the skins and both poses:
-
-```bash
-cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose /target_pose --out outputs/button_test/teleop
-```
-
-7. 5 s still. Then **10 presses**, each from about 5 cm in front of the cap:
-approach along +x, slowly over the last 2 cm, press until it clicks, hold
-about 0.5 s, back off 5 cm. Stop advancing at the click: past it, every cm of
-command adds about 4 N.
-
-- Presses 1–6: the middle of the cap on the middle of the pads.
-- Presses 7 and 8: the fingertips about 5 mm to the left, then to the right,
-  of the cap's middle (base ±y).
-- Presses 9 and 10: about 5 mm above, then below it (base ±z).
-
-For each, write down whether it clicked and anything unusual. 5 s still at the
-end, then Ctrl-C. A photo of the fingertips on the cap at one centred press.
-
-8. *Optional:* if the owner's recording tool is set up, record the same 10
-presses as episodes with it as well, with the logger running alongside (it
-only listens). Those keep the wrist camera too, for the button position later
-(as the Franka pilot of sheet 16). Write down the dataset's name.
-
-### What to compute
-
-Every file of a run has `t_s`, one clock for all of them (the PC's
-`time.monotonic()`, also in `rest_offset_live.py`'s `samples.csv`). The same
-definitions for every press:
-
-- **Zero**, per taxel: the median over the first 5 s of the run. **Noise**: its
-  standard deviation there.
+- **Zero**, per taxel: the median over a stretch with nothing touching (sheet
+  27: each episode's first second). **Noise**: its standard deviation there.
 - **Pad sum** S: the sum over the pad's 72 taxels of (reading − zero).
   **Both** = S left + S right.
-- **A press**: a stretch where Both is above 5 % of the run's largest Both;
-  stretches less than 1 s apart are one press. Touch = its start, release = its
-  end.
+- **A press**: on the robot, a stretch where Both is above 5 % of the run's
+  largest Both, stretches less than 1 s apart being one press. A recorded
+  episode holds other contacts too, so sheet 27 takes a contact as Both above
+  100 counts and above 5 × its noise, joins contacts less than 0.3 s apart,
+  drops those shorter than 0.1 s, and takes as the press the first contact
+  with the gripper closed at its touch that the arm also feels (a joint 2 Nm
+  from its rest). Touch = its start, release = its end.
 - **Snap**: the largest fall of Both within 0.2 s between touch and release
-  that ends above 30 % of the press's peak (so not the release), in % of Both
-  just before it. Under 5 %: no visible snap. **Click** = the start of the
-  snap; with no snap, the peak.
+  after which Both settles above 30 % of the press's peak: the fall's lowest
+  point is above that, and the median of the 0.1 s that follow is not lower
+  than the lowest point. In % of Both where the fall starts. Under 5 %: no
+  visible snap. **Click** = the start of the snap; with no snap, the peak. The
+  Notion text asked only that the fall end above 30 %, which takes the top of
+  an ordinary release for a snap; a release keeps falling, so the settling
+  rules it out (2026-12-22).
 - **Lit taxel**: reading − zero above 5 × its noise and above 1 count.
 - **Centroid**: the mean row and column weighted by (reading − zero), negatives
   as 0, with row = index ÷ 9 and column = index mod 9 (index order; sheet 25's
   map says which edge is which).
-- **Part 2, the arm:** gap = command − measured position, base frame, mm, from
-  the pose messages nearest in time. Give gap x, y and z at the click, and the
-  largest gap x in the press.
+- **The arm**: the command lead = command − measured position at the click,
+  mm, in the base frame and in the TCP frame (TCP z: where the fingertips
+  point), and the largest lead along TCP z in the press. On the robot it was to
+  come from the pose messages nearest in time; in the recordings it comes from
+  the frames.
 - If sheet 25 gave counts per newton, also give each pad's sum in N.
+
+**Result:** replaced by sheet 27 on 2026-12-22; the robot parts were not run.
+
+---
+
+## Sheet 27 · The latch presses already recorded, offline (original GPU PC; ROADMAP F8, F11)
+
+**Why.** The press target is the latch: the red part under the white handle
+(聖益), which the closed fingertips press until the handle pops out (owner,
+2026-12-22). Each of the 100 episodes of `franka_electricbox` holds such a
+press, with the skins at about 220 Hz in `tactile_raw/` beside the dataset.
+This sheet measures them with sheet 26's definitions, in place of sheet 26's
+robot parts, and of sheet 25 step 12 while the box stays where it was: which
+taxels the latch covers, whether its release shows in the skins, how far the
+command leads the arm at that moment and the push the joint torques give
+there, how far the arm moves from touch to click, which way the fingertips
+point, where the latch is and how much the touch point varies. And the pads
+untouched: dead taxels, taxels that read with nothing touching, and how far
+the zero drifts between episodes.
+
+**What it cannot give** (sheet 25, on the robot): newtons below about 4 N (the
+only force here is the joint torques'), counts per newton from a known force
+(Part B), the latch's release force and travel by scale and calipers (Part C),
+the arm's friction (Part A). Nor presses made off the latch's middle on purpose
+(sheet 26's presses 7–10): the natural spread of the touch point stands in.
+
+**The machine.** The original GPU PC, with the paths of sheets 12–15 and 23.
+Read-only: it writes only its report. Under a minute (2 s for 10 fake episodes
+of the same size); numpy, pandas and pyarrow, as `inspect_tactile.py` (sheet
+13).
+
+**How it finds the press.** One clock for everything: `episode_<N>_frames.csv`
+gives each frame the recording PC's monotonic time when it was gathered, and
+the raw rows carry their `receive_monotonic_ns`. The dataset keeps no stamp,
+so the script first checks the join: each frame's skins should equal a raw row
+received before the frame was gathered. Each taxel's zero and noise come from
+the episode's first second. A contact is Both above 100 counts and 5 × its
+noise. The latch press is the first contact with the gripper closed at its
+touch that the arm also feels (a joint 2 Nm from its rest). The plan said
+"before the door moves", but nothing recorded shows the door, so the arm's
+feel stands in for it, and every touch more than 15 mm from its block's median
+is listed, so that a wrong pick shows. A block is a run of episodes recorded
+without a pause over 10 minutes: one session, the box in one place.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `f3a7f62` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/latch_presses.py
+```
+
+2. All episodes, episode 72 in full (the one in the owner's photos, the press
+near frame 70), and a line per episode. The printout also goes to a file, and
+every number to a JSON file, both in `outputs`.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --show 72 --per-episode --json /workspace/team/anglica/outputs/latch_presses.json | tee /workspace/team/anglica/outputs/latch_presses.txt
+```
+
+**Works:** the first line says `100 episodes`, with no `no raw skins for`.
+Then the join, each skin untouched, the presses (p10, median and p90 of each
+number), the latch position per block, the skins against the push, a table of
+one line per episode, episode 72 in full, and `wrote …/latch_presses.json`.
+
+3. *Only if* step 2 finds the press in fewer than 90 episodes, or lists
+episodes far from their block: up to five of them in full. The numbers below
+are examples; use the episodes step 2 names.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --show 12 40 77
+```
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| the join: each pad near 100 % of frames | the frames' times and the raw rows are on one clock, so the times below hold | well under 100 %: the arm's numbers at the click may be off in time; say so |
+| `the latest row` and `age` | the share of frames that held the newest row received before the frame was gathered, and how old the held row was then | under 100 % is fine here (the skins may be read early in the gathering); for training on the raw stream (F8) the age is the delay |
+| `left skin: … Hz`, `longest` | about 220 Hz, as in episode 0; `% of the time in gaps` counts the intervals over twice the median, so it is high if messages come in bursts | a longest interval near 0.1 s or more can hide a click |
+| `never lit in any episode` | taxels that read in no episode: dead, or never touched | sheet 25 Part B's map tells which edge they are on |
+| `reading untouched in over half the episodes` | taxels that read with nothing touching (sheet 15: left taxel 50 and right taxel 64 read low and often in contact) | they should be left out of a sum |
+| `zero sum` median and largest, `noise of the sum` | how far the zero drifts between episodes, and how noisy a pad's sum is untouched | |
+| `latch press found in N of 100` | the press as defined above | under 90: step 3 on some of those missing |
+| `snaps of 5 % or more in N`, `snap, %` | in most episodes: the latch's release shows in the skins at 220 Hz, and the click is timed by it | in few: it does not show, and the click is the peak |
+| `lit taxels` and `centroid` at the click, and episode 72's two grids | which taxels the latch covers, on each pad | |
+| `command lead, TCP z, at the click, mm` and `push along TCP z at the click, N` | how far the command is ahead along where the fingertips point when the latch gives, and the push the arm feels then (positive: the fingertips push along TCP z) | at 400 N/m, each 10 mm of lead asks for 4 N; what the joint torques do not show of it is friction or lag. The lead includes the arm's offset at rest (sheet 24: about −11 mm in x at home) |
+| `travel along TCP z, touch to click, mm` | how far the arm moves while pressing: the latch's travel and the pads' give | set it against the calipers in sheet 25 Part C |
+| `the fingertips (TCP z) at the touch point along base x y z` | about `1 0 0`: the press goes along base +x, as sheet 25 assumes | otherwise say so before sheet 25 Part A |
+| `latch position`, each block's mean and spread | where the latch is, and how well a press finds it | a spread under 8 mm across the press is enough (in simulation, 8 mm off gave 5 % clicks); blocks apart by more than their spread: the box moved between sessions |
+| `farther than 15 mm from the median` | a touch that is not on the latch, or a box that moved within a block | step 3 on them |
+| `the skins against the push` | Spearman over the press frames, and counts per newton where the push is over 5 N | a rough counts per newton, for sheet 25 Part B's disc to confirm |
 
 ### Paste back
 
-**Table 1 · the skins untouched**, per run and pad: rate (Hz), longest gap (s),
-sum of the zero, noise of S over the first 5 s, taxels that never read, taxels
-that read untouched.
+The whole of `/workspace/team/anglica/outputs/latch_presses.txt` (step 2), and
+step 3's printout if it was run. Keep `latch_presses.json` there: it has every
+press's grids and trace, for later.
 
-**Table 2 · one row per press** (15 rows):
-
-| # | part | where | clicked (owner) | scale peak, g (Part 1) | touch → click, s | Both at click | left / right at click | Both peak | snap % | lit left / right at click | centroid left, right (row, col) | gap x / y / z at click, mm (Part 2) | largest gap x, mm |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | | | | |
-
-**Table 3 · four presses in full** (Part 1 press 3; Part 2 presses 3, 7 and 9):
-S left and S right every 1/15 s (the median over each 1/15 s), from 0.5 s
-before touch to 0.5 s after release, as two comma-separated lines per press.
-
-**Table 4 · the pads at the click**, Part 2 presses 3 and 7: each pad as 8 rows
-of 9 numbers, reading − zero, index order.
-
-**Then:** anything unexpected, and the photos.
-
-**Keep** `outputs/button_test`, photos included: zip it and attach it to the
-Notion page if the page takes files; otherwise copy it to the original GPU PC
-with the other real-robot data.
+**Then:** the numbers go into HANDOFF §7 and this sheet's Result. Sheet 25
+Part C takes the latch position from here if the box has not moved since the
+recordings; the skins' input to the corrector (F8) starts from the taxels the
+latch covers.
 
 **Result:** not run yet.

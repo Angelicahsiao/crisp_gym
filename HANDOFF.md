@@ -1089,6 +1089,19 @@ established so far — verify before contradicting them:
   is BURSTY — median interval 4.7 ms (~213 Hz), mean rate 157 Hz, 1 % of
   intervals above 18 ms, max 34 ms — so cut windows by TIME, never by row
   count (`crisp_gym/util/tactile_raw.py::windows`, causal hold + sample age).
+- **The Franka recordings keep no stamp in the dataset (2026-12-22, the
+  owner's listing of `franka_electricbox/lerobot/tactile_raw`).** Per episode,
+  `episode_<NNNNNN>_frames.csv` (`frame_index, data_fn_start_monotonic_ns,
+  data_fn_end_monotonic_ns`: when the recorder gathered each frame) and
+  `episode_<NNNNNN>_left.csv` / `_right.csv` (`episode_index,
+  receive_monotonic_ns, receive_wall_time_ns, elapsed_ns, source_stamp_ns,
+  frame_id, taxel_00` … `taxel_71`), about 223 Hz. Join frames and skins by
+  `receive_monotonic_ns`, the recording PC's clock, not by `source_stamp_ns`,
+  the sensor's: in episode 0 the skins start 70.5 ms before the first frame
+  and end 57.5 ms after the last, so the two files share the clock.
+  `latch_presses.py` checks it by value (each frame's skins a raw row received
+  before the frame was gathered, `tactile_raw.match_by_value`); not run on the
+  data yet (RUN_SHEETS sheet 27).
 - **Measured-pose vs command action comparison (owner asked for it, 2026-11).**
   The tooling existed already: `swap_action_offline.py` (command -> `action`
   copy) + `lerobot_relative_pose.py` on both = two RELATIVE policies that differ
@@ -1216,6 +1229,16 @@ established so far — verify before contradicting them:
   inputs (err/move 0.71–0.85, POOR, even on training episodes); 3e-4 with 500
   warmup steps fits. Next: F7 at 200 and 800 N/m; F8 (correct the measured
   label) step 1 in simulation.
+- **The press target is the latch (2026-12-22, owner).** The red part under
+  the white handle (聖益) of the electrical box's door: the closed gripper's
+  fingertips press it, the handle pops out and the door is pulled open
+  (`franka_electricbox` episode 72, frames about 70–135). Each of the 100
+  episodes holds such a press with the raw skins, so the robot parts of
+  RUN_SHEETS sheet 26, written for a loose button, give way to sheet 27,
+  offline (`latch_presses.py`); sheet 25 measures the latch's release force
+  with the scale held against it. "Before the door moves" is not in the
+  recordings, so the press is taken as the first contact with the gripper
+  closed that the arm feels, and touches far from the others are listed.
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
