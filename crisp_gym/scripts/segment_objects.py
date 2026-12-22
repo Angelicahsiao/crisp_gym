@@ -71,8 +71,10 @@ import object_targets as ot  # noqa: E402
 
 logger = logging.getLogger("segment_objects")
 
-# BGR, one per target, then repeating (the track tools' palette)
-COLORS_BGR = [(60, 60, 235), (80, 200, 60), (235, 140, 40), (40, 200, 235), (200, 80, 200), (160, 160, 160)]
+# BGR, one per target: 10 distinct colours, none grey or white (a grey mask
+# disappears on a white latch), so a prompt comparison stays readable.
+COLORS_BGR = [(40, 40, 255), (0, 200, 0), (255, 90, 0), (0, 215, 255), (255, 0, 255),
+              (255, 255, 0), (0, 130, 255), (160, 0, 110), (130, 255, 130), (120, 60, 0)]
 MISSING_BGR = (170, 170, 170)
 
 
@@ -112,19 +114,23 @@ def draw_frame(image_rgb, detections, names, t: int, crop_index: int | None, cro
             overlay[det.mask] = COLORS_BGR[i % len(COLORS_BGR)]
     img = cv2.addWeighted(overlay, 0.45, img, 0.55, 0)
     r = max(4, W // 110)
-    y_missing = 40
+    # legend: every target with its colour and score ("-" = not found)
+    for i, (det, name) in enumerate(zip(detections, names)):
+        color = COLORS_BGR[i % len(COLORS_BGR)]
+        y = 40 + 18 * i
+        cv2.rectangle(img, (8, y - 10), (18, y), color if det is not None else MISSING_BGR, -1)
+        _label(img, f"{name} {det.score:.2f}" if det is not None else f"{name} -", (24, y),
+               color if det is not None else MISSING_BGR, 0.45)
     for i, (det, name) in enumerate(zip(detections, names)):
         color = COLORS_BGR[i % len(COLORS_BGR)]
         if det is None:
-            _label(img, f"{name}: not found", (8, y_missing), MISSING_BGR, 0.5)
-            y_missing += 20
             continue
         x0, y0, x1, y1 = (int(round(v)) for v in det.box)
         cv2.rectangle(img, (x0, y0), (x1, y1), color, 2)
         cx, cy = (int(round(v)) for v in det.centre)
         cv2.circle(img, (cx, cy), r + 2, (255, 255, 255), -1, cv2.LINE_AA)
         cv2.circle(img, (cx, cy), r, color, -1, cv2.LINE_AA)
-        _label(img, f"{name} {det.score:.2f}", (x0, max(14, y0 - 6)), color, 0.5)
+        _label(img, name, (x0, max(14, y0 - 6)), color, 0.5)
     crop = None
     if crop_index is not None:
         box = ot.crop_box(detections[crop_index], (H, W), **(crop_params or {}))
