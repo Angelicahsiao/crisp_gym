@@ -32,7 +32,14 @@ CONVENTIONS (shared by every user of this file)
 
 Needs numpy; OpenCV for crops and drawing; SAM3 (github.com/facebookresearch/sam3,
 gated checkpoint: request access on Hugging Face, then `hf auth login`) only
-where detection runs. No ROS or crisp imports.
+where detection runs. Install SAM3 WITHOUT its dependencies: its package pins
+numpy<2, and pip would downgrade the numpy lerobot 0.6.1 needs (>=2.0), which
+breaks scipy and every lerobot import:
+
+    pip install --no-deps -e sam3
+    pip install 'timm>=1.0.17' ftfy==6.1.1 regex iopath pycocotools
+
+No ROS or crisp imports.
 """
 
 from __future__ import annotations
@@ -284,9 +291,11 @@ class Sam3Detector:
             from sam3.model_builder import build_sam3_image_model, download_ckpt_from_hf
         except ImportError as exc:
             raise SystemExit(
-                "SAM3 is not installed: git clone https://github.com/facebookresearch/sam3 && "
-                "pip install -e sam3 (and request checkpoint access on Hugging Face, then "
-                f"`hf auth login`). Import error: {exc}"
+                "SAM3 is not installed: git clone https://github.com/facebookresearch/sam3, then "
+                "pip install --no-deps -e sam3 && pip install 'timm>=1.0.17' ftfy==6.1.1 regex "
+                "iopath pycocotools (--no-deps: SAM3 pins numpy<2, lerobot 0.6.1 needs numpy>=2). "
+                "Request checkpoint access on Hugging Face, then `hf auth login`. "
+                f"Import error: {exc}"
             ) from exc
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"

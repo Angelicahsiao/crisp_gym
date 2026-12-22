@@ -982,10 +982,19 @@ Try prompts on a few episodes first, then run without `--episodes` (finished
 episodes are kept; a different set of targets, camera or threshold into the same
 `--out` is refused).
 
-Needs SAM3 in the Python that has lerobot (`git clone
-https://github.com/facebookresearch/sam3 && pip install -e sam3`), a GPU, and the
-gated checkpoint: request access on huggingface.co/facebook/sam3, then
-`hf auth login`. `--sam3-checkpoint PATH` uses local weights, `--sam3-version
+Needs SAM3 in the Python that has lerobot, a GPU, and the gated checkpoint
+(request access on huggingface.co/facebook/sam3, then `hf auth login`). Install
+SAM3 **without its dependencies**: its package pins `numpy<2`, and a plain
+`pip install -e sam3` downgrades the numpy lerobot 0.6.1 needs (`>=2.0`), which
+breaks scipy and every lerobot import (`module 'numpy' has no attribute 'long'`):
+
+```bash
+git clone https://github.com/facebookresearch/sam3
+pip install --no-deps -e sam3
+pip install 'timm>=1.0.17' ftfy==6.1.1 regex iopath pycocotools
+```
+
+The script stops with this fix when it finds numpy older than 2. `--sam3-checkpoint PATH` uses local weights, `--sam3-version
 sam3.1` the newer ones. The first episode logs the time per frame and an
 estimate for the whole run.
 

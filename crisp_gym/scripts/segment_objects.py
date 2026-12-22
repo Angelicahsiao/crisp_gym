@@ -17,9 +17,14 @@ training copy is built from them.
 Run it on a few episodes first (--episodes 0 24 48 --preview 0 24 48) to
 check the prompts, then on all of them (already finished episodes are kept).
 
-Needs SAM3 (git clone https://github.com/facebookresearch/sam3 && pip install
--e sam3, in the Python that has lerobot), a GPU, and access to the gated
-checkpoint: request it on huggingface.co/facebook/sam3, then `hf auth login`.
+Needs SAM3 in the Python that has lerobot, a GPU, and access to the gated
+checkpoint (request it on huggingface.co/facebook/sam3, then `hf auth login`).
+Install SAM3 without its dependencies, because its package pins numpy<2 and
+lerobot 0.6.1 needs numpy>=2.0:
+
+    git clone https://github.com/facebookresearch/sam3
+    pip install --no-deps -e sam3
+    pip install 'timm>=1.0.17' ftfy==6.1.1 regex iopath pycocotools
 --sam3-checkpoint PATH uses a local checkpoint; --sam3-version sam3.1 the
 newer weights.
 
@@ -352,8 +357,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def check_numpy() -> None:
+    """Stop early when numpy is older than lerobot 0.6.1 allows (a plain `pip install -e sam3` does that)."""
+    major = int(np.__version__.split(".")[0])
+    if major < 2:
+        raise SystemExit(
+            f"numpy {np.__version__} is installed, but lerobot 0.6.1 needs numpy>=2.0 (scipy and every "
+            "lerobot import break otherwise). A plain `pip install -e sam3` downgrades it: SAM3 pins "
+            "numpy<2. Fix:\n    pip install 'numpy>=2.0,<2.3'\n    pip install --no-deps -e sam3\n"
+            "    pip install 'timm>=1.0.17' ftfy==6.1.1 regex iopath pycocotools"
+        )
+
+
 def main(argv=None, detector=None, video=None) -> int:
     args = build_parser().parse_args(argv)
+    if video is None:
+        check_numpy()
     logging.basicConfig(level=args.log_level.upper(), force=True,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
