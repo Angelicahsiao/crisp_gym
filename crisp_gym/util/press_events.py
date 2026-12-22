@@ -4,8 +4,8 @@ What it is: pure functions on the pads' readings once they sit on one time
 grid (`tactile_raw.windows` holds each stream causally): each taxel's zero
 and noise, contact stretches, the snap and the click, the taxels lit and the
 centroid at an instant, a press's trace, which contact is the press; and,
-on the arm's frames, its presses, the first one near the latch, and the
-skins' contact that goes with it.
+on the arm's frames, its presses, the skins' contact that goes with one, and
+the rules that pick, of the tries at the latch, the one that worked.
 Runs on: any machine (GPU PC, robot PC, CI).
 Imports: numpy only.
 Tested by: tests/test_press_events.py. Used by crisp_gym/scripts/latch_presses.py.
@@ -29,9 +29,10 @@ Definitions, the same on the robot (sheet 26) and offline (sheet 27):
     pads: 8 rows x 9 columns, row-major as stored).
   * arm press: frames with the gripper closed and the arm feeling contact
     whose push along the fingertips is at least `low_n`, stretched as contacts
-    are, that reach `high_n`; the latch press is the first one pushing hardest
-    near the latch position, and the skins saw it if one of their contacts
-    overlaps it, give or take `merge_s` (the one with the largest peak).
+    are, that reach `high_n`. A try: an arm press pushing hardest near the
+    latch; the skins saw it if one of their contacts overlaps it, give or take
+    `merge_s` (the one with the largest peak). Teleop retries, so the try that
+    worked is the owner's mark or a rule's pick (`pick_try`).
 """
 
 from __future__ import annotations
@@ -179,14 +180,6 @@ def arm_presses(
     return [(s, e) for s, e in spans if np.any(felt[s:e] & (push[s:e] >= high_n))]
 
 
-def first_near(points: list, prior: list | None, near: float) -> int | None:
-    """Index of the first point within `near` of `prior`; with no prior, the first point."""
-    for k, point in enumerate(points):
-        if prior is None or np.linalg.norm(np.subtract(point, prior)) <= near:
-            return k
-    return None
-
-
 def link(
     start: float, end: float, spans: list[tuple[float, float, float]], margin: float
 ) -> int | None:
@@ -200,3 +193,29 @@ def link(
         if s <= end + margin and e >= start - margin and (best is None or peak > spans[best][2]):
             best = k
     return best
+
+
+RULES = ("last_before_pull", "last", "first", "hardest", "snap")
+
+
+def pick_try(tries: list[dict], pull_s: float | None, rule: str) -> int | None:
+    """Index of the try `rule` takes for the one that worked, of tries in time order.
+
+    Each try has "start_s", "largest_push_z" and "snap_pct" (None: the skins
+    missed it). last_before_pull: the last try starting before the door's pull
+    (the last of all with no pull); last; first; hardest: the largest push;
+    snap: the largest snap the skins saw (None if they saw no try).
+    """
+    if rule not in RULES:
+        raise ValueError(f"rule must be one of {RULES}, got {rule!r}")
+    if not tries:
+        return None
+    if rule == "last_before_pull":
+        before = [k for k, x in enumerate(tries) if pull_s is None or x["start_s"] < pull_s]
+        return before[-1] if before else len(tries) - 1
+    if rule in ("last", "first"):
+        return len(tries) - 1 if rule == "last" else 0
+    if rule == "hardest":
+        return int(np.argmax([x["largest_push_z"] for x in tries]))
+    snaps = [-1.0 if x["snap_pct"] is None else x["snap_pct"] for x in tries]
+    return int(np.argmax(snaps)) if max(snaps) >= 0 else None

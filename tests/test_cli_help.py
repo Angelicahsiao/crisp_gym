@@ -108,6 +108,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "rest_offset_readings.py",
         "rest_offset_summary.py",
         "latch_summary.py",
+        "latch_attempts.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

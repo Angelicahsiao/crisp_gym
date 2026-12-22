@@ -175,15 +175,27 @@ def test_an_arm_press_reaches_the_press_force_and_spans_the_lower_one():
     assert got == []  # frames 9-10 hold 4 N at most; frame 14 alone is too short
 
 
-def test_the_first_point_near_the_latch_and_any_point_without_one():
-    points = [[100.0, 0.0, 0.0], [5.0, 3.0, 0.0], [0.0, 0.0, 0.0]]
-    assert pe.first_near(points, [0.0, 0.0, 0.0], 10.0) == 1
-    assert pe.first_near(points, None, 10.0) == 0
-    assert pe.first_near(points, [0.0, 50.0, 0.0], 10.0) is None
-
-
 def test_the_skins_contact_linked_to_an_arm_press_is_the_largest_that_overlaps_it():
     spans = [(0.2, 0.5, 900.0), (1.0, 1.4, 300.0), (1.5, 2.6, 8000.0), (3.5, 3.9, 9000.0)]
     assert pe.link(1.6, 2.4, spans, margin=0.3) == 2
     assert pe.link(0.9, 1.05, spans, margin=0.0) == 1  # only the second overlaps
     assert pe.link(2.95, 3.1, spans, margin=0.3) is None  # 0.35 and 0.4 s from its neighbours
+
+
+def test_each_rule_picks_its_try():
+    tries = [
+        {"start_s": 1.0, "largest_push_z": 9.0, "snap_pct": 0.0},  # a retry
+        {"start_s": 3.0, "largest_push_z": 7.0, "snap_pct": 25.0},  # the handle pops out
+        {"start_s": 6.0, "largest_push_z": 6.0, "snap_pct": None},  # a bump while taking the handle
+    ]
+    assert pe.pick_try(tries, 5.0, "last_before_pull") == 1
+    assert pe.pick_try(tries, None, "last_before_pull") == 2  # no pull: the last
+    assert pe.pick_try(tries, 5.0, "last") == 2
+    assert pe.pick_try(tries, 5.0, "first") == 0
+    assert pe.pick_try(tries, 5.0, "hardest") == 0
+    assert pe.pick_try(tries, 5.0, "snap") == 1
+    assert pe.pick_try([tries[2]], None, "snap") is None  # the skins saw no try
+    assert pe.pick_try([], None, "last") is None
+    assert set(pe.RULES) == {"last_before_pull", "last", "first", "hardest", "snap"}
+    with pytest.raises(ValueError, match="rule"):
+        pe.pick_try(tries, None, "best")
