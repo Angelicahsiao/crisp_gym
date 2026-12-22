@@ -266,16 +266,21 @@ def run(video, detector, targets, out_dir: Path, *, camera: str, image_hw, fps: 
         undecodable = sorted(getattr(video, "last_missing", []) or [])
         keep = ep in preview
         per_frame, tiles = [], []
+        t_warm = None
         for t in range(len(frames)):
             dets = [None] * len(names) if t in undecodable else detector.detect(frames[t], prompts, keep_masks=keep)
             per_frame.append(dets)
             if keep:
                 tiles.append(draw_frame(frames[t], dets, names, t, crop_index, crop_params))
-            if n == 1 and t == 9:
-                per = (time.time() - t0) / 10
+            # Time frames 5-24: the first ones carry SAM3's GPU warm-up, which
+            # made an estimate from them several times too long.
+            if n == 1 and t == 4:
+                t_warm = time.time()
+            if n == 1 and t == 24 and t_warm is not None:
+                per = (time.time() - t_warm) / 20
                 total = sum(hi - lo for lo, hi in (video.source.ranges[e] for e in todo))
-                logger.info("SAM3: %.2f s per frame; about %.0f min for the %d frames of %d episode(s)",
-                            per, per * total / 60, total, len(todo))
+                logger.info("SAM3: %.2f s per frame%s; about %.0f min for the %d frames of %d episode(s)",
+                            per, " (with preview drawing)" if keep else "", per * total / 60, total, len(todo))
         arrays = detections_to_arrays(per_frame, len(names))
         tmp = path.with_suffix(".tmp.npz")
         np.savez_compressed(
