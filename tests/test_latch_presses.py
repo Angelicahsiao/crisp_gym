@@ -4,7 +4,9 @@ Checked on a small Franka-like dataset written here in the owner's layout
 (`franka_electricbox`, 2026-12-22): `tactile_raw/episode_<N>_frames.csv` with
 the frames' monotonic times, `_left/_right.csv` with `receive_monotonic_ns`
 and `taxel_00 .. taxel_71`, and joint torques made from a known push at the
-TCP. Each episode presses with the gripper closed: Both rises to a peak, falls
+TCP (the torque the robot exerts, J^T times the push, as the FR3's column holds:
+franka_electricbox, 2026-12-22); the command leads by push / K, and by 20 mm of
+teleop lag in free motion. Each episode presses with the gripper closed: Both rises to a peak, falls
 40 % within 20 ms (the click), holds, and is released; episode 1 first touches
 something with the gripper open. Pinned: the join of the frames' skins to the
 raw rows, the zero and the taxels never lit or reading untouched, the press
@@ -102,7 +104,7 @@ def _write_raw(raw, e, start, end):
     return stamps, pads
 
 
-def _write(root):
+def _write(root, torque_sign=1.0):
     raw = root / "tactile_raw"
     raw.mkdir(parents=True)
     rows = []
@@ -118,13 +120,15 @@ def _write(root):
         for f in range(FRAMES):
             t = (start[f] - STARTS[e]) / 1e9
             push = _both(t, e) / 100.0
-            w_base = np.r_[tcp[:3, :3] @ np.array([0.0, 0.0, -push]), np.zeros(3)]
+            by_robot = np.array([0.0, 0.0, torque_sign * push])  # -1: the other convention
+            w_base = np.r_[tcp[:3, :3] @ by_robot, np.zeros(3)]
             tau = J.T @ w_base + np.array([-1.3, 0, 0, 0, 0, 0, 0])
             held = pads[np.searchsorted(stamps, end[f], side="right") - 1]
             if e == 0 and f == CORRUPT:
                 held = (held[0].copy(), held[1])
                 held[0][0] = 7.0
-            cmd = tcp[:3, 3] + tcp[:3, 2] * push / K
+            lag = 0.02 if 0.3 <= t < 0.7 else 0.0  # teleop lag in free motion: no push
+            cmd = tcp[:3, 3] + tcp[:3, 2] * (push / K + lag)
             rot6d = tcp[:2, :3].reshape(-1)
             closed = not (e == 1 and t < 1.2)
             rows.append(
@@ -264,3 +268,17 @@ def test_the_direction_the_fingertips_press_is_pooled_over_the_presses(run):
     _, flange = audit.fr3_joint_frames(HOME_Q[None])
     assert d["n"] == 3 and d["consistency"] > 0.99
     assert np.dot(d["direction"], flange[0][:3, 2]) > 0.99  # the TCP z: the flange's
+
+
+def test_the_push_rises_with_the_command_lead_where_the_arm_feels_contact(run):
+    c = run["push_vs_lead"]
+    assert c["frames"] > 10
+    assert c["spearman"] == pytest.approx(1.0, abs=0.01)
+    assert c["n_per_m"] == pytest.approx(K, rel=0.01)  # the fake's stiffness
+
+
+def test_a_torque_column_of_the_other_sign_is_flagged(tmp_path, capsys):
+    root = _write(tmp_path / "franka", torque_sign=-1.0)
+    assert lp.main([str(root), "--zero-s", "0.5"]) == 0
+    text = capsys.readouterr().out
+    assert "Spearman -1.00" in text and "NEGATIVE" in text

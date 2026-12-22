@@ -173,9 +173,12 @@ def arm_force(cols: dict) -> dict:
 
     Returns {"present": False, "why": ...}, or {"present": True,
     "push_tcp": [N, 3] the force the fingertips exert on the world, in the
-    TCP frame (minus the external force on the robot), "arm": [N] the
-    audit's torque contact flag, "good": [N] away from singularities,
-    "tool_offset_std_m"}.
+    TCP frame, "arm": [N] the audit's torque contact flag, "good": [N] away
+    from singularities, "tool_offset_std_m"}. `extra.ext_torque` holds the
+    torque the ROBOT exerts, so J^T w = tau gives that push directly: on
+    `franka_electricbox` the push along the fingertips rises with the command
+    lead in every latch press (2026-12-22; it was read as the force on the
+    robot before, which turned every push into a pull).
     """
     if JOINTS_KEY not in cols or EXT_TORQUE_KEY not in cols:
         return {"present": False, "why": "no extra.joints / extra.ext_torque"}
@@ -198,7 +201,7 @@ def arm_force(cols: dict) -> dict:
     wrench, sigma = audit.tcp_wrench_from_joint_torque(q, tau - resting, T)
     return {
         "present": True,
-        "push_tcp": -wrench[:, :3],
+        "push_tcp": wrench[:, :3],  # by the robot, see above
         "arm": arm,
         "good": sigma > MIN_SIGMA,
         "tool_offset_std_m": float(offset_std),

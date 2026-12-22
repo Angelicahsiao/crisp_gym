@@ -193,6 +193,14 @@ def contacts(g: dict, fr: dict, args: argparse.Namespace) -> tuple[list, list[di
     return spans, out
 
 
+def lead_tcp_mm(fr: dict) -> np.ndarray | None:
+    """Command - measured position per frame in the TCP frame, mm (z: where the fingertips point)."""
+    if fr.get("cmd") is None:
+        return None
+    R = rot6d_to_mat(fr["pose"][:, 3:9])  # columns: the TCP axes in the base frame
+    return np.einsum("nji,nj->ni", R, (fr["cmd"][:, :3] - fr["pose"][:, :3]) * 1e3)  # R^T gap
+
+
 def arm_at(fr: dict, t_touch: int, t_click: int, t_release: int) -> dict:
     """The arm in a press: TCP at the touch, travel to the click, command lead and push there."""
     t, pos = fr["t"], fr["pose"][:, :3]
@@ -211,10 +219,9 @@ def arm_at(fr: dict, t_touch: int, t_click: int, t_release: int) -> dict:
     }
     inside = (t >= t_touch) & (t <= t_release)
     inside[k] = True
-    if fr.get("cmd") is not None:
-        gap = (fr["cmd"][:, :3] - pos) * 1e3
-        gap_tcp = np.einsum("nji,nj->ni", R, gap)  # R^T gap
-        out["gap_base_mm_at_click"] = gap[k].tolist()
+    gap_tcp = lead_tcp_mm(fr)
+    if gap_tcp is not None:
+        out["gap_base_mm_at_click"] = ((fr["cmd"][k, :3] - pos[k]) * 1e3).tolist()
         out["gap_tcp_mm_at_click"] = gap_tcp[k].tolist()
         out["largest_gap_tcp_z_mm"] = float(gap_tcp[inside, 2].max())
     if fr.get("push") is not None:
@@ -279,7 +286,10 @@ def episode_report(ep: int, fr: dict, raw: dict, args: argparse.Namespace) -> tu
         inside = (fr["t"] >= g["grid"][s]) & (fr["t"] <= g["grid"][e - 1]) & fr["good"]
         gi = np.searchsorted(g["grid"], fr["t"][inside], side="right") - 1
         pairs = (g["both"][np.clip(gi, 0, len(g["grid"]) - 1)], fr["push"][inside, 2])
+    lead = lead_tcp_mm(fr)
+    felt = None if fr["push"] is None or lead is None else fr["arm"] & fr["good"]
     extras = {
+        "lead_push": None if felt is None else (lead[felt, 2], fr["push"][felt, 2]),
         "age_ms": {s: joined[s]["age_ms"] for s in SIDES},
         "dt_ms": {s: np.diff(raw[s][0]) / 1e6 for s in SIDES},
         "ever_lit": {s: g[s]["ever_lit"] for s in SIDES},

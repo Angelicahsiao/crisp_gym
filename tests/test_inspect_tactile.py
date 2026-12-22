@@ -136,8 +136,10 @@ def _write_franka(root):
     """A Franka-like dataset whose joint torques come from a known press force.
 
     The left skin reads 100 + 50 k + 5 e on frames 20-25 (e the episode: no two
-    presses read alike) and the fingertips push forward (TCP +z) with reading / 10 N, so the environment pushes back along
-    TCP -z. Joint 1 rests at -1.3 Nm throughout (the owner's FR3 bias). In
+    presses read alike) and the fingertips push forward (TCP +z) with reading / 10 N.
+    The torque column holds the torque the ROBOT exerts for that push, J^T times
+    it, as the FR3's does (franka_electricbox, 2026-12-22: the arm pushed where
+    its command led). Joint 1 rests at -1.3 Nm throughout (the owner's FR3 bias). In
     episode 1 the right skin reads on frames 35-39 with the gripper closed and
     no force at all: self-contact.
     """
@@ -158,7 +160,7 @@ def _write_franka(root):
             closed = e == 1 and f >= 35
             if closed:
                 right[:5] = 4.0
-            w_base = np.r_[tcp[:3, :3] @ np.array([0.0, 0.0, -push]), np.zeros(3)]
+            w_base = np.r_[tcp[:3, :3] @ np.array([0.0, 0.0, push]), np.zeros(3)]  # by the robot
             J = audit.fr3_jacobian_at(q[None], tcp[None, :3, 3])[0]
             tau = J.T @ w_base + np.array([-1.3, 0, 0, 0, 0, 0, 0])
             rows.append(

@@ -146,6 +146,21 @@ def skins_and_join(reports: list[dict], extras: list[dict]) -> tuple[dict, dict]
     return skins, joined
 
 
+def push_vs_lead(extras: list[dict]) -> dict:
+    """The push along TCP z against the command lead there, on frames where the arm feels contact.
+
+    Under impedance control the arm pushes where its command is ahead: a positive
+    rank and a line near the stiffness. Negative means the torque column has the
+    other sign convention, and every push here is flipped.
+    """
+    pairs = [x["lead_push"] for x in extras if x.get("lead_push") is not None]
+    lead, push = (np.concatenate([p[i] for p in pairs]) if pairs else np.zeros(0) for i in (0, 1))
+    out = {"frames": int(len(lead)), "spearman": _rank_corr(lead, push), "n_per_m": None}
+    if len(lead) >= 3 and lead.std() > 0:
+        out["n_per_m"] = float(np.polyfit(lead, push, 1)[0] * 1e3)
+    return out
+
+
 def summarize(reports: list[dict], extras: list[dict], args: argparse.Namespace) -> dict:
     """Everything over all episodes; each report gets its block."""
     if not reports:
@@ -186,6 +201,7 @@ def summarize(reports: list[dict], extras: list[dict], args: argparse.Namespace)
         },
         "latch_position": latch_position(reports, block_of, args.far_mm),
         "skins_vs_push": vs_push,
+        "push_vs_lead": push_vs_lead(extras),
     }
 
 
@@ -234,6 +250,18 @@ def _describe_skins(r: dict) -> list[str]:
         lines.append(f"  never lit in any episode ({len(k['never_lit'])}): {k['never_lit']}")
         lines.append(f"  reading untouched in over half the episodes: {k['reads_untouched']}")
     lines.append(f"the push from the joint torques: {r['force']}")
+    c = r["push_vs_lead"]
+    if c["frames"]:
+        lines.append(
+            f"  against the command lead along TCP z where the arm feels contact: Spearman "
+            f"{_num(c['spearman'], 2)} over {c['frames']} frames, a line through them "
+            f"{_num(c['n_per_m'], 0)} N/m (positive: the arm pushes where its command leads)"
+        )
+        if (c["spearman"] or 0.0) < 0:
+            lines.append(
+                "  NEGATIVE: the torque column has the other sign convention, so every push "
+                "here is flipped"
+            )
     return lines
 
 
