@@ -131,6 +131,56 @@ def test_a_crop_is_resized_to_the_camera_resolution():
     assert crop[60:100, 60:100].mean(axis=(0, 1))[0] > 150   # the square (x 54-66, y 74-86), 4x larger
 
 
+class FakeProcessor:
+    """Sam3Processor's interface: set_image, reset_all_prompts, set_text_prompt -> masks/boxes/scores."""
+
+    def __init__(self):
+        self.calls = []
+
+    def set_image(self, image):
+        self.calls.append(("image", image.size))
+        return {"backbone_out": {}}
+
+    def reset_all_prompts(self, state):
+        self.calls.append(("reset",))
+
+    def set_text_prompt(self, prompt, state):
+        self.calls.append(("prompt", prompt))
+        if prompt == "nothing":
+            return {"masks": np.zeros((0, 1, 240, 320), bool), "boxes": np.zeros((0, 4)), "scores": np.zeros(0)}
+        masks = np.zeros((2, 1, 240, 320), bool)
+        masks[0, 0, 10:20, 10:20] = True
+        masks[1, 0, 100:110, 200:220] = True
+        return {"masks": masks, "boxes": np.array([[10, 10, 20, 20], [200, 100, 220, 110]], float),
+                "scores": np.array([0.6, 0.9])}
+
+
+def test_the_sam3_wrapper_encodes_once_and_asks_each_prompt_fresh():
+    proc = FakeProcessor()
+    det = ot.Sam3Detector(proc, device="cpu")
+    out = det.detect(scene(0), ["red button", "nothing"])
+    assert proc.calls == [("image", (320, 240)), ("reset",), ("prompt", "red button"),
+                          ("reset",), ("prompt", "nothing")]
+    np.testing.assert_allclose(out[0].centre, [209.5, 104.5])   # the higher-scoring instance
+    assert out[1] is None
+
+
+def test_sam3_runs_under_bfloat16_autocast_on_cuda_only():
+    torch = pytest.importorskip("torch")
+    seen = []
+
+    class Recording(FakeProcessor):
+        def set_image(self, image):
+            seen.append(torch.is_autocast_enabled("cuda"))
+            return super().set_image(image)
+
+    ot.Sam3Detector(Recording(), device="cuda").detect(scene(0), ["red"])
+    ot.Sam3Detector(Recording(), device="cpu").detect(scene(0), ["red"])
+    assert seen[1] is False
+    if torch.cuda.is_available():
+        assert seen[0] is True
+
+
 def test_frames_arrive_in_any_layout():
     chw_float = np.transpose(scene(0), (2, 0, 1)).astype(np.float32) / 255.0
     np.testing.assert_array_equal(ot.to_hwc_uint8(chw_float), scene(0))

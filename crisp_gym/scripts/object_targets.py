@@ -278,9 +278,26 @@ def window_with_objects(window, record: dict, detector, rename_map: dict | None 
 class Sam3Detector:
     """SAM3 with text prompts: one image encode per frame, one grounding pass per prompt."""
 
-    def __init__(self, processor, threshold: float = DEFAULT_THRESHOLD):
+    def __init__(self, processor, threshold: float = DEFAULT_THRESHOLD, device: str = "cuda"):
         self.processor = processor
         self.threshold = float(threshold)
+        self.device = str(device)
+
+    def _precision(self):
+        """bfloat16 autocast on CUDA, as SAM3's own examples run it.
+
+        Parts of SAM3 compute in bfloat16; without autocast a bf16 activation
+        meets a float32 layer ("mat1 and mat2 must have the same dtype"). The
+        context covers the SAM3 calls only, so a policy in the same process
+        (the deploy worker) keeps its own precision.
+        """
+        import contextlib
+
+        if not self.device.startswith("cuda"):
+            return contextlib.nullcontext()
+        import torch
+
+        return torch.autocast("cuda", dtype=torch.bfloat16)
 
     @classmethod
     def load(cls, checkpoint: str | None = None, version: str = "sam3", device: str | None = None,
@@ -307,7 +324,7 @@ class Sam3Detector:
         processor = Sam3Processor(
             model, resolution=resolution, device=device, confidence_threshold=threshold
         )
-        return cls(processor, threshold)
+        return cls(processor, threshold, device=device)
 
     def detect(self, image, prompts, keep_masks: bool = False) -> list[Detection | None]:
         """Best instance per prompt in one HWC uint8 RGB image."""
@@ -315,14 +332,15 @@ class Sam3Detector:
 
         image = to_hwc_uint8(image)
         hw = image.shape[:2]
-        state = self.processor.set_image(Image.fromarray(image))
         out: list[Detection | None] = []
-        for prompt in prompts:
-            self.processor.reset_all_prompts(state)
-            res = self.processor.set_text_prompt(prompt=prompt, state=state)
-            out.append(best_detection(
-                _np(res["masks"]), _np(res["boxes"]), _np(res["scores"]), hw, keep_mask=keep_masks
-            ))
+        with self._precision():
+            state = self.processor.set_image(Image.fromarray(image))
+            for prompt in prompts:
+                self.processor.reset_all_prompts(state)
+                res = self.processor.set_text_prompt(prompt=prompt, state=state)
+                out.append(best_detection(
+                    _np(res["masks"]), _np(res["boxes"]), _np(res["scores"]), hw, keep_mask=keep_masks
+                ))
         return out
 
 
