@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 SIDES = ("left", "right")
 FIRM_N = 5.0  # counts per newton only where the push is above this
+MAD_SCALE = 1.4826  # x the median absolute deviation = the standard deviation of a normal
 LABELS = {
     "touch_to_click_s": "touch to click, s",
     "press_s": "touch to release, s",
@@ -99,7 +100,12 @@ def blocks(spans: list[tuple[int, int, int]], gap_s: float) -> dict[int, int]:
 
 
 def latch_position(reports: list[dict], block_of: dict[int, int], far_mm: float) -> dict:
-    """The TCP at each press's touch: mean and spread per block and over all, and the far ones."""
+    """The TCP at each press's touch: median and spread per block and over all, and the far ones.
+
+    The spread is MAD_SCALE x the median distance from the median, per axis:
+    the standard deviation of a normal spread, which a few far touches (the
+    gripper pressing elsewhere first) barely move.
+    """
 
     def stats(group: list[dict]) -> dict:
         pts = [(r["episode"], r["press"]["tcp_mm_at_touch"]) for r in group if r["press"]]
@@ -107,8 +113,8 @@ def latch_position(reports: list[dict], block_of: dict[int, int], far_mm: float)
         if pts:
             xyz = np.array([p for _, p in pts])
             median = np.median(xyz, axis=0)
-            entry["mean_mm"] = xyz.mean(0).tolist()
-            entry["std_mm"] = xyz.std(0).tolist()
+            entry["median_mm"] = median.tolist()
+            entry["spread_mm"] = (MAD_SCALE * np.median(np.abs(xyz - median), axis=0)).tolist()
             entry["far"] = [e for e, p in pts if np.linalg.norm(np.asarray(p) - median) > far_mm]
         return entry
 
@@ -355,7 +361,10 @@ def _describe_presses(r: dict) -> list[str]:
             f"the fingertips (TCP z) at the touch point along base x y z "
             f"{_xyz(d['direction'], 2)} (consistency {d['consistency']:.2f}, 1 = all alike)"
         )
-    lines.append("latch position, the TCP at the touch, base frame, mm (mean, spread):")
+    lines.append(
+        "latch position, the TCP at the skins' touch, base frame, mm (median; spread "
+        f"{MAD_SCALE} x the median distance from it, which the far touches barely move):"
+    )
     for b in r["latch_position"]["blocks"] + [{"block": None, **r["latch_position"]["all"]}]:
         eps = b["episodes"]
         where = f"episode {eps[0]}" if len(eps) == 1 else f"episodes {eps[0]}-{eps[-1]}"
@@ -363,8 +372,8 @@ def _describe_presses(r: dict) -> list[str]:
         far = b.get("far")
         far = f"; farther than {r['settings']['far_mm']} mm from the median: {far}" if far else ""
         lines.append(
-            f"  {where}, presses {b['presses']}: x y z {_xyz(b.get('mean_mm'))}, "
-            f"spread {_xyz(b.get('std_mm'))}{far}"
+            f"  {where}, presses {b['presses']}: x y z {_xyz(b.get('median_mm'))}, "
+            f"spread {_xyz(b.get('spread_mm'))}{far}"
         )
     v = r["skins_vs_push"]
     if v["frames"]:

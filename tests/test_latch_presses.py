@@ -239,10 +239,26 @@ def test_the_push_and_the_command_lead_at_the_click_come_from_the_nearest_frame(
 def test_the_latch_position_is_given_per_block_of_episodes(run):
     blocks = run["latch_position"]["blocks"]
     assert [b["episodes"] for b in blocks] == [[0, 1], [2]]
-    assert blocks[0]["std_mm"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert blocks[0]["spread_mm"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
     _, flange = audit.fr3_joint_frames(_q(2)[None])
     tcp = flange[0][:3, 3] + flange[0][:3, 2] * 0.1034
-    assert blocks[1]["mean_mm"] == pytest.approx((tcp * 1e3).tolist(), abs=1e-3)
+    assert blocks[1]["median_mm"] == pytest.approx((tcp * 1e3).tolist(), abs=1e-3)
+
+
+def test_the_latch_position_and_its_spread_ignore_a_far_touch():
+    import latch_summary
+
+    xs = [-2.0, -1.0, -1.0, 0.0, 0.0, 1.0, 1.0, 2.0, 300.0]  # the last touched elsewhere
+    reports = [
+        {"episode": k, "press": {"tcp_mm_at_touch": [x, 0.0, 0.0]}} for k, x in enumerate(xs)
+    ]
+    got = latch_summary.latch_position(reports, {k: 1 for k in range(len(xs))}, far_mm=15.0)
+    b = got["blocks"][0]
+    assert b["presses"] == 9 and b["far"] == [8]
+    assert b["median_mm"] == pytest.approx([0.0, 0.0, 0.0])
+    # 1.4826 x the median distance from the median: the standard deviation of a normal spread
+    assert b["spread_mm"] == pytest.approx([1.4826, 0.0, 0.0])
+    assert got["all"]["median_mm"] == b["median_mm"]
 
 
 def test_the_skins_follow_the_push_on_the_press_frames(run):
