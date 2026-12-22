@@ -235,14 +235,19 @@ A Franka recording with `tactile_raw/` beside it (`franka_electricbox`): the
 frames' times (`episode_<N>_frames.csv`) and the skins' rows
 (`receive_monotonic_ns`) on one clock, checked by value (each frame's skins a
 row received before it). Per episode: the skins' zero and noise over the first
-`--zero-s`; contacts (Both over `--min-counts`); the latch press, the first
-contact with the gripper closed that the arm feels; with sheet 26's definitions
-(`crisp_gym/util/press_events.py`) its touch, click, snap and release, both
+`--zero-s`; contacts (Both over `--min-counts`); the latch press, found by the
+arm first (its first push along the fingertips with the gripper closed that
+reaches `--press-n`, pushing hardest within `--near-mm` of the latch position
+from the arm), and the skins' contact then, if they saw it (without joint
+torques: their first contact with the gripper closed); with sheet 26's
+definitions (`crisp_gym/util/press_events.py`) its touch, click, snap and
+release, both
 pads at the click (sum, lit taxels, centroid, the 8 × 9 grids), the command
 lead and the push from the joint torques there, the travel from touch to click,
 where the fingertips point, and the TCP at the touch. Over all episodes:
-spreads, the latch position per block of episodes recorded without a long
-pause, the skins against the push. `latch_summary.py` beside it pools and
+how often the skins saw the arm's press, spreads, the latch position per block
+of episodes recorded without a long pause (median and robust spread), the
+skins against the push, the push against the command lead (the torques' sign). `latch_summary.py` beside it pools and
 prints (RUN_SHEETS sheet 27).
 
 ```bash
