@@ -1272,11 +1272,14 @@ established so far — verify before contradicting them:
   click, median: 8 N along the fingertips with the command 14 mm ahead, 5.3 mm
   of travel from the touch. Latch position, the TCP at the touch (median;
   spread): episodes 0–69 at 511.5, −122.9, 404.0 mm (2.1, 5.6, 6.2); in 70–99
-  y drifts with the episode, −98.6 in 70–82 and −115.7 in 83–99: the box
-  moved, or the press went to one side. The summed counts track the push only
-  loosely (Spearman 0.30). In episode 72 the latch press read only right taxel
-  64, the one sheet 15 found reading often: the pads' front did not touch, as
-  in several block-2 presses. Details: sheet 27's Results.
+  y drifts with the episode, −98.6 in 70–82 and −115.7 in 83–99, with the box
+  still (owner): the teleop put the fingertips about 17 mm to one side (the
+  robot's measured pose, not the command), perhaps through its source's noise
+  (owner), and the latch still opened; the latch's position is block 1's. The
+  summed counts track the push only loosely (Spearman 0.30). In episode 72 the
+  latch press read only right taxel 64, the one sheet 15 found reading often:
+  the pads' front did not touch, as in several block-2 presses. Details: sheet
+  27's Results.
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the

@@ -3570,8 +3570,13 @@ try; the rule only matters for new recordings.
 - Block 2's spread is a drift: the touch's y falls with the episode number
   (Spearman −0.60, p 0.001; −0.64 over the 22 touches reading 5,000 counts or
   more). Episodes 70–82 touch at y −98.6 mm (spread 13.6), 83–99 at −115.7
-  (9.3), block 1 at −122.9 (5.6). Either the box moved about 17 mm along y
-  during block 2, or early in it the fingertips met the latch further to one
-  side. Block 1 drifts less (+0.25, p 0.04).
+  (9.3), block 1 at −122.9 (5.6). The box did not move (owner), and the TCP
+  here is the robot's measured pose (`observation.state.cartesian`), not the
+  command: early in block 2 the fingertips met the box about 17 mm further
+  along +y, perhaps through the teleop source's noise (owner), and those
+  presses still opened the latch (70, 71 and 77 marked). So the latch opens
+  that far off its middle along y, or the fingertips touched beside it and
+  slid on; the latch's position is block 1's median. Block 1 drifts less
+  (+0.25, p 0.04).
 - Odd marked tries: in 28 the command was 24.9 mm behind at the click; 53's
   and 64's barely read on the skins (1,158 and 698 counts).
