@@ -1,0 +1,353 @@
+"""Pooling and printing for latch_presses.py: the latch press over all episodes.
+
+What it is: the part of the latch-press report that pools the per-episode
+reports (spreads of each press number, the latch position per block of
+episodes, the skins against the push, the join, taxels never lit or reading
+untouched) and prints them. A module latch_presses.py imports, not a script.
+Runs on: the original GPU PC, with latch_presses.py.
+Imports: numpy, pandas; inspect_tactile.py beside it; crisp_gym/util/tactile_raw.py
+(latch_presses.py puts the repository on the path first).
+Tested by: tests/test_latch_presses.py.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import inspect_tactile as it  # beside this file
+import numpy as np
+import pandas as pd
+
+from crisp_gym.util import tactile_raw as tr
+
+if TYPE_CHECKING:
+    import argparse
+
+SIDES = ("left", "right")
+FIRM_N = 5.0  # counts per newton only where the push is above this
+LABELS = {
+    "touch_to_click_s": "touch to click, s",
+    "press_s": "touch to release, s",
+    "both_at_click": "Both at the click, counts",
+    "left_at_click": "  left pad",
+    "right_at_click": "  right pad",
+    "peak": "Both's peak in the press",
+    "snap_pct": "snap, % of Both (under 5: none)",
+    "lit_left_at_click": "lit taxels at the click, left",
+    "lit_right_at_click": "  right",
+    "centroid_left_row": "centroid at the click, left row",
+    "centroid_left_col": "  left column",
+    "centroid_right_row": "  right row",
+    "centroid_right_col": "  right column",
+    "gap_tcp_z_mm_at_click": "command lead, TCP z, at the click, mm",
+    "largest_gap_tcp_z_mm": "largest command lead, TCP z, mm",
+    "push_tcp_z_at_click": "push along TCP z at the click, N",
+    "largest_push_tcp_z": "largest push along TCP z, N",
+    "travel_mm": "travel along TCP z, touch to click, mm",
+}
+
+
+def _third(v: list | None) -> float | None:
+    return None if v is None else v[2]
+
+
+def press_values(p: dict) -> dict:
+    """The numbers of one press pooled over episodes; None where not measured."""
+    cl, cr = p["left"]["centroid"], p["right"]["centroid"]
+    return {
+        "touch_to_click_s": p["click_s"] - p["touch_s"],
+        "press_s": p["release_s"] - p["touch_s"],
+        "both_at_click": p["both_at_click"],
+        "left_at_click": p["left"]["sum_at_click"],
+        "right_at_click": p["right"]["sum_at_click"],
+        "peak": p["peak"],
+        "snap_pct": p["snap_pct"],
+        "lit_left_at_click": p["left"]["lit_at_click"],
+        "lit_right_at_click": p["right"]["lit_at_click"],
+        "centroid_left_row": None if cl is None else cl[0],
+        "centroid_left_col": None if cl is None else cl[1],
+        "centroid_right_row": None if cr is None else cr[0],
+        "centroid_right_col": None if cr is None else cr[1],
+        "gap_tcp_z_mm_at_click": _third(p.get("gap_tcp_mm_at_click")),
+        "largest_gap_tcp_z_mm": p.get("largest_gap_tcp_z_mm"),
+        "push_tcp_z_at_click": _third(p.get("push_tcp_at_click")),
+        "largest_push_tcp_z": p.get("largest_push_tcp_z"),
+        "travel_mm": p["travel_mm"],
+    }
+
+
+def _rank_corr(a: np.ndarray, b: np.ndarray) -> float | None:
+    """Spearman's rho, without scipy."""
+    if len(a) < 3:
+        return None
+    ra, rb = pd.Series(a).rank().to_numpy(), pd.Series(b).rank().to_numpy()
+    if ra.std() == 0 or rb.std() == 0:
+        return None
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def blocks(spans: list[tuple[int, int, int]], gap_s: float) -> dict[int, int]:
+    """Episode -> block (from 1): a new block where the clock goes back or pauses over gap_s."""
+    out, block, prev_end = {}, 0, None
+    for ep, start, end in spans:
+        if prev_end is None or start < prev_end or start - prev_end > gap_s * 1e9:
+            block += 1
+        out[ep] = block
+        prev_end = end
+    return out
+
+
+def latch_position(reports: list[dict], block_of: dict[int, int], far_mm: float) -> dict:
+    """The TCP at each press's touch: mean and spread per block and over all, and the far ones."""
+
+    def stats(group: list[dict]) -> dict:
+        pts = [(r["episode"], r["press"]["tcp_mm_at_touch"]) for r in group if r["press"]]
+        entry = {"episodes": [r["episode"] for r in group], "presses": len(pts)}
+        if pts:
+            xyz = np.array([p for _, p in pts])
+            median = np.median(xyz, axis=0)
+            entry["mean_mm"] = xyz.mean(0).tolist()
+            entry["std_mm"] = xyz.std(0).tolist()
+            entry["far"] = [e for e, p in pts if np.linalg.norm(np.asarray(p) - median) > far_mm]
+        return entry
+
+    numbers = sorted(set(block_of.values()))
+    groups = [[r for r in reports if block_of[r["episode"]] == b] for b in numbers]
+    return {
+        "blocks": [{"block": b, **stats(g)} for b, g in zip(numbers, groups, strict=True)],
+        "all": stats(reports),
+    }
+
+
+def skins_and_join(reports: list[dict], extras: list[dict]) -> tuple[dict, dict]:
+    """Per pad: the stream, the zero, taxels never lit or reading untouched; and the join."""
+    skins, joined = {}, {}
+    for s in SIDES:
+        zeros = np.array([x["zero"][s] for x in extras])
+        ever = np.any([x["ever_lit"][s] for x in extras], axis=0)
+        untouched = np.flatnonzero((zeros >= 1.0).mean(0) > 0.5)
+        skins[s] = {
+            "rate": tr.interval_stats(np.concatenate([x["dt_ms"][s] for x in extras])),
+            "zero_sum": it._spread(np.array([r["zero_sum"][s] for r in reports])),
+            "noise_sum": it._spread(np.array([r["noise_sum"][s] for r in reports])),
+            "never_lit": np.flatnonzero(~ever).tolist(),
+            "reads_untouched": untouched.tolist(),
+            "untouched_zero_median": np.median(zeros[:, untouched], axis=0).tolist(),
+        }
+        n = sum(r["join"][s]["frames"] for r in reports)
+        hit = sum(r["join"][s]["matched"] for r in reports)
+        latest = sum(r["join"][s]["latest"] for r in reports)
+        joined[s] = {
+            "frames": n,
+            "matched": hit / n if n else None,
+            "latest": latest / hit if hit else None,
+            "age_ms": it._spread(np.concatenate([x["age_ms"][s] for x in extras])),
+        }
+    return skins, joined
+
+
+def summarize(reports: list[dict], extras: list[dict], args: argparse.Namespace) -> dict:
+    """Everything over all episodes; each report gets its block."""
+    if not reports:
+        raise SystemExit("no episode has its raw skins and frame times: nothing to report")
+    spans = [(r["episode"], r["start_ns"], r["end_ns"]) for r in reports]
+    block_of = blocks(spans, args.block_gap_s)
+    for r in reports:
+        r["block"] = block_of[r["episode"]]
+    presses = [r["press"] for r in reports if r["press"]]
+    values = [press_values(p) for p in presses]
+    pooled = {
+        k: it._spread(np.array([v[k] for v in values if v[k] is not None], dtype=float))
+        for k in LABELS
+    }
+    pairs = [x["pairs"] for x in extras if x["pairs"] is not None]
+    vs_push = {"frames": 0}
+    if pairs:
+        both, push = (np.concatenate([p[i] for p in pairs]) for i in (0, 1))
+        firm = push > FIRM_N
+        vs_push = {
+            "frames": int(len(both)),
+            "spearman": _rank_corr(both, push),
+            "counts_per_newton": it._spread(both[firm] / push[firm]),
+        }
+    skins, joined = skins_and_join(reports, extras)
+    return {
+        "episodes": reports,
+        "skins": skins,
+        "join": joined,
+        "presses": {
+            "found": len(presses),
+            "of": len(reports),
+            "first_contact": sum(r["press_of"] == 0 for r in reports),
+            "contacts": it._spread(np.array([len(r["contacts"]) for r in reports], dtype=float)),
+            "snapped": sum(p["snapped"] for p in presses),
+            "direction": it._direction(np.array([p["tcp_z_base_at_touch"] for p in presses])),
+            **pooled,
+        },
+        "latch_position": latch_position(reports, block_of, args.far_mm),
+        "skins_vs_push": vs_push,
+    }
+
+
+def _num(v: float | None, digits: int = 1) -> str:
+    return "-" if v is None else f"{v:,.{digits}f}"
+
+
+def _pct(v: float | None) -> str:
+    return "-" if v is None else f"{100 * v:.1f} %"
+
+
+def _xyz(v: list | None, digits: int = 1) -> str:
+    return "-" if v is None else " ".join(_num(x, digits) for x in v)
+
+
+def _centroid(c: list | None) -> str:
+    return "-" if c is None else f"(row {c[0]:.1f}, column {c[1]:.1f})"
+
+
+def _describe_skins(r: dict) -> list[str]:
+    missing = f"; no raw skins for {r['missing']}" if r["missing"] else ""
+    lines = [
+        f"latch presses in {r['dataset']} ({r['fps']} fps), {len(r['episodes'])} episodes{missing}"
+    ]
+    lines.append("the join (a frame's skins = a raw row received before the frame was gathered):")
+    for s in SIDES:
+        j = r["join"][s]
+        lines.append(
+            f"  {s}: {_pct(j['matched'])} of {j['frames']:,} frames, the latest row "
+            f"{_pct(j['latest'])}; age median {_num(j['age_ms'].get('median'))} ms, "
+            f"largest {_num(j['age_ms'].get('max'))} ms"
+        )
+    if any((r["join"][s]["matched"] or 0) < 0.95 for s in SIDES):
+        lines.append("  UNDER 95 %: the clocks may differ; the arm at the click is then unreliable")
+    zero_s = r["settings"]["zero_s"]
+    for s in SIDES:
+        k, rate = r["skins"][s], r["skins"][s]["rate"]
+        lines.append(
+            f"{s} skin: {_num(rate.get('mean_rate_hz'))} Hz, interval median "
+            f"{_num(rate.get('dt_ms_median'))} ms, longest {_num(rate.get('dt_ms_max'))} ms, "
+            f"{_pct(rate.get('gap_time_fraction'))} of the time in gaps; untouched (first "
+            f"{zero_s} s) zero sum median {_num(k['zero_sum'].get('median'))}, largest "
+            f"{_num(k['zero_sum'].get('max'))}, noise of the sum median "
+            f"{_num(k['noise_sum'].get('median'))}"
+        )
+        lines.append(f"  never lit in any episode ({len(k['never_lit'])}): {k['never_lit']}")
+        lines.append(f"  reading untouched in over half the episodes: {k['reads_untouched']}")
+    lines.append(f"the push from the joint torques: {r['force']}")
+    return lines
+
+
+def _describe_presses(r: dict) -> list[str]:
+    p = r["presses"]
+    none = [e["episode"] for e in r["episodes"] if e["press"] is None]
+    lines = [
+        f"latch press found in {p['found']} of {p['of']} episodes (the first contact with the "
+        f"gripper closed and the arm feeling it)" + (f"; none in {none}" if none else ""),
+        f"contacts per episode median {_num(p['contacts'].get('median'), 0)}, largest "
+        f"{_num(p['contacts'].get('max'), 0)}; the press was the first contact in "
+        f"{p['first_contact']}; snaps of 5 % or more in {p['snapped']}",
+        f"{'':42s}{'p10':>10s}{'median':>10s}{'p90':>10s}{'n':>6s}",
+    ]
+    for key, label in LABELS.items():
+        s = p[key]
+        if s.get("n"):
+            q = (_num(s["p10"]), _num(s["median"]), _num(s["p90"]))
+            lines.append(f"{label:42s}{q[0]:>10s}{q[1]:>10s}{q[2]:>10s}{s['n']:>6d}")
+    d = p["direction"]
+    if d.get("n"):
+        lines.append(
+            f"the fingertips (TCP z) at the touch point along base x y z "
+            f"{_xyz(d['direction'], 2)} (consistency {d['consistency']:.2f}, 1 = all alike)"
+        )
+    lines.append("latch position, the TCP at the touch, base frame, mm (mean, spread):")
+    for b in r["latch_position"]["blocks"] + [{"block": None, **r["latch_position"]["all"]}]:
+        eps = b["episodes"]
+        where = f"episode {eps[0]}" if len(eps) == 1 else f"episodes {eps[0]}-{eps[-1]}"
+        where = "all episodes" if b["block"] is None else f"block {b['block']}, {where}"
+        far = f"; farther than {r['settings']['far_mm']} mm from the median: {b['far']}"
+        lines.append(
+            f"  {where}, presses {b['presses']}: x y z {_xyz(b.get('mean_mm'))}, "
+            f"spread {_xyz(b.get('std_mm'))}" + (far if b.get("far") else "")
+        )
+    v = r["skins_vs_push"]
+    if v["frames"]:
+        c = v["counts_per_newton"]
+        lines.append(
+            f"the skins against the push on the press frames: Spearman "
+            f"{_num(v['spearman'], 2)} over {v['frames']} frames; counts per N where the push "
+            f"is over {FIRM_N:.0f} N: median {_num(c.get('median'))} (p10 {_num(c.get('p10'))}, "
+            f"p90 {_num(c.get('p90'))}, n {c['n']})"
+        )
+    return lines
+
+
+def _describe_table(episodes: list[dict]) -> list[str]:
+    lines = [
+        "  ep blk press  touch s  click s  snap %  Both@click    left  right lit L/R"
+        "  push z N  lead z mm  travel mm  TCP at touch x y z, mm"
+    ]
+    for e in episodes:
+        p = e["press"]
+        if p is None:
+            lines.append(
+                f"{e['episode']:4d} {e['block']:3d}     -   ({len(e['contacts'])} contacts)"
+            )
+            continue
+        lines.append(
+            f"{e['episode']:4d} {e['block']:3d} {e['press_of']:5d} {p['touch_s']:8.2f} "
+            f"{p['click_s']:8.2f} {p['snap_pct']:7.1f} {p['both_at_click']:11.0f} "
+            f"{p['left']['sum_at_click']:7.0f} {p['right']['sum_at_click']:6.0f} "
+            f"{p['left']['lit_at_click']:3d}/{p['right']['lit_at_click']:<3d}"
+            f"{_num(_third(p.get('push_tcp_at_click'))):>10s}"
+            f"{_num(_third(p.get('gap_tcp_mm_at_click'))):>11s}"
+            f"{_num(p['travel_mm']):>11s}  {_xyz(p['tcp_mm_at_touch'])}"
+        )
+    return lines
+
+
+def _describe_episode(e: dict) -> list[str]:
+    n = len(e["contacts"])
+    lines = [f"episode {e['episode']}, block {e['block']}: {n} contact{'' if n == 1 else 's'}"]
+    for k, c in enumerate(e["contacts"]):
+        grip = {True: "closed", False: "open", None: "unknown"}[c["closed_at_touch"]]
+        arm = {True: "the arm feels it", False: "the arm does not", None: "no torques"}
+        mark = "  <- the latch press" if k == e["press_of"] else ""
+        lines.append(
+            f"  contact {k}: {c['touch_s']:.2f}-{c['release_s']:.2f} s, peak {c['peak']:,.0f}, "
+            f"gripper {grip}, {arm[c['arm_feels']]}{mark}"
+        )
+    p = e["press"]
+    if p is None:
+        return lines + ["  no latch press"]
+    lines.append(
+        f"  click at {p['click_s']:.2f} s, snap {p['snap_pct']:.1f} %; Both {p['both_at_click']:,.0f}"
+        f"; centroid left {_centroid(p['left']['centroid'])}, "
+        f"right {_centroid(p['right']['centroid'])}"
+    )
+    lines.append(
+        f"  at the click: command lead, TCP frame, {_xyz(p.get('gap_tcp_mm_at_click'))} mm; "
+        f"push {_xyz(p.get('push_tcp_at_click'))} N; travel {_num(p['travel_mm'])} mm"
+    )
+    lines.append("  S every 1/15 s from 0.5 s before the touch to 0.5 s after the release:")
+    for s in SIDES:
+        lines.append(
+            f"  {s}: " + ",".join("" if v is None else str(round(v)) for v in p[s]["trace"])
+        )
+    lines.append("  the pads at the click, reading - zero, 8 rows of 9 (row-major as stored):")
+    for s in SIDES:
+        grid = np.asarray(p[s]["grid_at_click"]).reshape(-1, 9)
+        lines.append(f"  {s}:")
+        lines += ["    " + " ".join(f"{v:6.0f}" for v in row) for row in grid]
+    return lines
+
+
+def describe(result: dict, show: list[int], per_episode: bool) -> str:
+    """The printed report: the skins and the join, the presses, then optional detail."""
+    lines = [*_describe_skins(result), "", *_describe_presses(result)]
+    if per_episode:
+        lines += ["", *_describe_table(result["episodes"])]
+    by_episode = {e["episode"]: e for e in result["episodes"]}
+    for ep in show:
+        detail = _describe_episode(by_episode[ep]) if ep in by_episode else [f"episode {ep}: none"]
+        lines += ["", *detail]
+    return "\n".join(lines)

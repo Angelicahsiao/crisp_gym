@@ -1709,6 +1709,22 @@ listens. RUN_SHEETS sheet 25 is the protocol.
 python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/sheet25/skins_zero_start --seconds 60
 ```
 
+**The latch presses already recorded.** `latch_presses.py` reads a Franka
+recording with its raw skins (`tactile_raw/`: `episode_<N>_frames.csv` and the
+skins at about 220 Hz, on the recording PC's monotonic clock) and measures the
+press on the latch in every episode with sheet 26's definitions: the join of
+the frames' skins to the raw rows, each taxel's zero and noise, touch, click,
+snap and release, both pads at the click (sum, lit taxels, centroid, the 8 × 9
+grids), the command lead and the push from the joint torques there, the travel
+from touch to click, where the fingertips point, and the latch position per
+block of episodes. Read-only, numpy + pandas. `--show` prints episodes in
+full, `--per-episode` a line each, `--json` keeps every number. RUN_SHEETS
+sheet 27.
+
+```bash
+python crisp_gym/scripts/latch_presses.py /path/to/datasets/franka_electricbox/lerobot --show 72 --json latch_presses.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:

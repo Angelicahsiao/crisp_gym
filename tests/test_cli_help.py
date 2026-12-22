@@ -43,6 +43,7 @@ ROS_FREE = [
     SCRIPTS / "compare_tactile.py",
     SCRIPTS / "tactile_corrector.py",
     SCRIPTS / "rest_offset.py",
+    SCRIPTS / "latch_presses.py",
     # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
     SCRIPTS / "rest_offset_live.py",
     # imports rclpy only after parsing, too
@@ -106,6 +107,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "compare_tactile_page.py",
         "rest_offset_readings.py",
         "rest_offset_summary.py",
+        "latch_summary.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

@@ -229,6 +229,26 @@ in `summary.json`. Needs ROS; `--help` works without it (RUN_SHEETS sheet 25).
 python -u log_skins.py --topics /LEFT /RIGHT --out outputs/sheet25/skins_zero_start --seconds 60
 ```
 
+### `latch_presses.py` — the latch press in every episode, from the raw skins (read-only)
+
+A Franka recording with `tactile_raw/` beside it (`franka_electricbox`): the
+frames' times (`episode_<N>_frames.csv`) and the skins' rows
+(`receive_monotonic_ns`) on one clock, checked by value (each frame's skins a
+row received before it). Per episode: the skins' zero and noise over the first
+`--zero-s`; contacts (Both over `--min-counts`); the latch press, the first
+contact with the gripper closed that the arm feels; with sheet 26's definitions
+(`crisp_gym/util/press_events.py`) its touch, click, snap and release, both
+pads at the click (sum, lit taxels, centroid, the 8 × 9 grids), the command
+lead and the push from the joint torques there, the travel from touch to click,
+where the fingertips point, and the TCP at the touch. Over all episodes:
+spreads, the latch position per block of episodes recorded without a long
+pause, the skins against the push. `latch_summary.py` beside it pools and
+prints (RUN_SHEETS sheet 27).
+
+```bash
+python latch_presses.py datasets/franka_electricbox/lerobot --show 72 --json latch_presses.json
+```
+
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)
 
 The robot recording first, then the handheld one. Six parts on each skin's
