@@ -235,11 +235,13 @@ A Franka recording with `tactile_raw/` beside it (`franka_electricbox`): the
 frames' times (`episode_<N>_frames.csv`) and the skins' rows
 (`receive_monotonic_ns`) on one clock, checked by value (each frame's skins a
 row received before it). Per episode: the skins' zero and noise over the first
-`--zero-s`; contacts (Both over `--min-counts`); the latch press, found by the
-arm first (its first push along the fingertips with the gripper closed that
-reaches `--press-n`, pushing hardest within `--near-mm` of the latch position
-from the arm), and the skins' contact then, if they saw it (without joint
-torques: their first contact with the gripper closed); with sheet 26's
+`--zero-s`; contacts (Both over `--min-counts`); the tries at the latch, found
+by the arm (its pushes along the fingertips with the gripper closed that reach
+`--press-n`, pushing hardest within `--near-mm` of the latch position from the
+arm; `latch_attempts.py` beside it); the latch press, the try that worked (your
+mark, `--success`, else `--rule`: by default the last try before the door's
+pull), and the skins' contact then, if they saw it (without joint torques:
+their first contact with the gripper closed); with sheet 26's
 definitions (`crisp_gym/util/press_events.py`) its touch, click, snap and
 release, both
 pads at the click (sum, lit taxels, centroid, the 8 × 9 grids), the command
@@ -252,6 +254,21 @@ prints (RUN_SHEETS sheet 27).
 
 ```bash
 python latch_presses.py datasets/franka_electricbox/lerobot --show 72 --json latch_presses.json
+```
+
+### `latch_frames.py` — the wrist camera at every try at the latch, to mark (read-only)
+
+From the JSON `latch_presses.py --json` wrote: 20 episodes (`--count`), spread
+over those with more than one try first, each drawn as one picture with a row
+per try (the wrist camera 0.5 s before it, at its hardest push, 0.5 s and 2 s
+after it ends), and `attempts.csv` with one line per try: put 1 in `success`
+on the try after which the handle is out, then pass the file to
+`latch_presses.py --success`. Neither shows which try a rule picks. It never
+overwrites a CSV and skips episodes already in one. PyAV decodes the video
+(v3.0 or v2.1 layout), as lerobot does (RUN_SHEETS sheet 27).
+
+```bash
+python latch_frames.py outputs/latch_presses.json --count 20
 ```
 
 ### `compare_tactile.py` — two recordings' skins side by side (read-only)

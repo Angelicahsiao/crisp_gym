@@ -3304,11 +3304,14 @@ anyway.
   and drops those shorter than 0.1 s. It finds the press from the arm first:
   frames with the gripper closed and the arm feeling contact (a joint 2 Nm
   from its rest) that push along the fingertips over 2 N, joined and dropped
-  as contacts are, and reach 5 N; the first such press pushing hardest within
-  40 mm of the latch position from the arm. The skins saw it if one of their
-  contacts overlaps it within 0.3 s, and that contact (the largest) is the
-  press. Without joint torques: the first contact with the gripper closed at
-  its touch. Touch = the contact's start, release = its end.
+  as contacts are, and reach 5 N; each such press pushing hardest within
+  40 mm of the latch position from the arm is a try. The episodes hold
+  retries, so the press is the try that worked: the owner's mark from the
+  wrist camera, else a rule (the last try before the door's pull). The skins
+  saw it if one of their contacts overlaps it within 0.3 s, and that contact
+  (the largest) is the press. Without joint torques: the first contact with
+  the gripper closed at its touch. Touch = the contact's start, release = its
+  end.
 - **Snap**: the largest fall of Both within 0.2 s between touch and release
   after which Both settles above 30 % of the press's peak: the fall's lowest
   point is above that, and the median of the 0.1 s that follow is not lower
@@ -3356,9 +3359,12 @@ the arm's friction (Part A). Nor presses made off the latch's middle on purpose
 (sheet 26's presses 7–10): the natural spread of the touch point stands in.
 
 **The machine.** The original GPU PC, with the paths of sheets 12–15 and 23.
-Read-only: it writes only its report. Under a minute (2 s for 10 fake episodes
-of the same size); numpy, pandas and pyarrow, as `inspect_tactile.py` (sheet
-13).
+Read-only on the dataset: it writes its reports, the pictures and the CSV you
+mark, all in `outputs`. Steps 2 and 5 take under a minute each (2 s for 10
+fake episodes of the same size), with numpy, pandas and pyarrow, as
+`inspect_tactile.py` (sheet 13). Step 3 decodes the wrist camera with PyAV,
+which lerobot installs, and draws with Pillow; not yet timed on the real
+video.
 
 **How it finds the press.** One clock for everything: `episode_<N>_frames.csv`
 gives each frame the recording PC's monotonic time when it was gathered, and
@@ -3366,24 +3372,31 @@ the raw rows carry their `receive_monotonic_ns`. The dataset keeps no stamp, so
 the script first checks the join: each frame's skins should equal a raw row
 received before the frame was gathered. Each taxel's zero and noise come from
 the episode's first second. A contact is Both above 100 counts and 5 × its
-noise. The latch press is found from the arm first, so that the skins can be
-checked against it: the arm presses where, with the gripper closed and the arm
-feeling contact (a joint 2 Nm from its rest), it pushes along the fingertips
-over 2 N and reaches 5 N. The latch position from the arm is the median, per
-block, of where each episode's first press pushed hardest; the latch press is
-the first press pushing hardest within 40 mm of it, so an earlier push
-elsewhere is skipped. The skins saw it if one of their contacts overlaps it,
-give or take 0.3 s, and that contact is measured. The plan said "before the
-door moves", but nothing recorded shows the door, so the arm's push stands in
-for it, and every touch more than 15 mm from its block's median is listed, so
-that a wrong pick shows. A block is a run of episodes recorded without a pause
-over 10 minutes: one session, the box in one place.
+noise. The arm finds the press first, so that the skins can be checked
+against it: the arm presses where, with the gripper closed and the arm feeling
+contact (a joint 2 Nm from its rest), it pushes along the fingertips over 2 N
+and reaches 5 N. The latch position from the arm is the median, per block, of
+where each episode's first press pushed hardest, and every press pushing
+hardest within 40 mm of it is a try. The episodes were teleoperated, and the
+operator often pressed more than once before the handle popped out (owner,
+2026-12-22); the gripper stays closed all episode but the start, so it does
+not say which try worked either. The wrist camera does: step 3 draws every try
+of 20 episodes, you mark the try after which the handle is out (step 4), and
+step 5 uses your marks. Where there is no mark a rule picks, by default the
+last try before the door's pull: the first pull back along the fingertips,
+over 2 N and reaching 5 N, after the first try. Step 5 scores it and four other
+rules (the last try, the first, the hardest push, the largest snap the skins
+saw) against your marks. The skins saw the press if one of their contacts
+overlaps it, give or take 0.3 s, and that contact is measured. Every touch
+more than 15 mm from its block's median is listed, so that a wrong pick shows.
+A block is a run of episodes recorded without a pause over 10 minutes: one
+session, the box in one place.
 
 1. Get the newest code. The last line names the commit that last changed the
-scripts: `c7ee4d1` or a later one.
+scripts: `1b724dd` or a later one.
 
 ```bash
-cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/latch_presses.py crisp_gym/scripts/latch_summary.py
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/latch_presses.py crisp_gym/scripts/latch_attempts.py crisp_gym/scripts/latch_summary.py crisp_gym/scripts/latch_frames.py
 ```
 
 2. All episodes, episode 72 in full (the one in the owner's photos, taken at
@@ -3397,17 +3410,49 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.p
 
 **Works:** the first line says `100 episodes`, with no `no raw skins for`.
 Then the join, each skin untouched, the push against the command lead, the
-presses the arm found and how many the skins saw, the presses' numbers (p10,
-median and p90), the latch position per block, the skins against the push, a
-table of one line per episode, episode 72 in full, and
-`wrote …/latch_presses.json`.
+tries at the latch per episode, the door's pull, `no marks yet`, the presses
+the arm found and how many the skins saw, the presses' numbers (p10, median
+and p90), the latch position per block, the skins against the push, a table of
+one line per episode, episode 72 in full (each arm press with its frames,
+which of them are tries, the door's pull), and `wrote …/latch_presses.json`.
 
-3. *Only if* step 2 finds the press in fewer than 90 episodes, lists presses
-the skins missed, or lists episodes far from their block: up to five of them in
-full. The numbers below are examples; use the episodes step 2 names.
+3. The wrist camera at every try of 20 episodes, spread over those with more
+than one try: one picture per episode and the CSV to mark, in
+`outputs/latch_frames`.
 
 ```bash
-cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --show 12 40 77
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_frames.py /workspace/team/anglica/outputs/latch_presses.json --count 20
+```
+
+**Works:** `20 episodes, N tries: the pictures in …/latch_frames, to mark:
+…/latch_frames/attempts.csv`. `No module named 'av'` or `no video`: paste it
+and stop.
+
+4. Mark them. Open each `episode_<N>.png` in `outputs/latch_frames`: a row per
+try, with the wrist camera 0.5 s before it, at its hardest push, and 0.5 s and
+2 s after it ends, each with its frame number. In `attempts.csv`, put `1` in
+the `success` column of the try after which the handle sticks out. If none of
+an episode's tries did it, leave its lines blank: it still counts as looked
+at. `note` is free. Neither the pictures nor the CSV say which try a rule
+picks. Any image viewer and text editor will do, or copy the folder to your
+laptop and the CSV back.
+
+5. Again, with your marks.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv --per-episode --json /workspace/team/anglica/outputs/latch_presses_marked.json | tee /workspace/team/anglica/outputs/latch_presses_marked.txt
+```
+
+**Works:** `the try that worked: your mark in 20 episodes`, then `each rule
+against your marks`, and the tries that worked against those that failed
+before them.
+
+6. *Only if* step 5 finds the press in fewer than 90 episodes, lists presses
+the skins missed, or lists episodes far from their block: up to five of them in
+full. The numbers below are examples; use the episodes step 5 names.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv --show 12 40 77
 ```
 
 ### How to read it
@@ -3421,8 +3466,14 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.p
 | `reading untouched in over half the episodes` | taxels that read with nothing touching (sheet 15: left taxel 50 and right taxel 64 read low and often in contact) | they should be left out of a sum |
 | `zero sum` median and largest, `noise of the sum` | how far the zero drifts between episodes, and how noisy a pad's sum is untouched | |
 | `the push from the joint torques`, `against the command lead` | Spearman and the slope over the frames the arm feels: the arm pushes where its command leads, so both positive, the slope near the stiffness (400 N/m set; the audit's step C found 131–267 N/m delivered) | `NEGATIVE`: the push has the other sign; stop and paste it |
-| `latch press found by the arm in N of 100` | the press as defined above, found without the skins | under 90: step 3 on some of those under `no arm press near the latch` |
-| `the skins saw it in M of N`, `the skins missed it in episode …` | how often the skins see the latch press; for a miss, the arm's push then and the most the skins read | many misses: step 3 on some of them |
+| `tries at the latch … per episode` | how often the operator pressed more than once; `none`: no arm press near the latch | many `none`: step 6 on some under `no try at the latch` |
+| `the door's pull … in N of M`, `s after the first try started` | how often the arm feels the door pulled open along the fingertips, and how long after the first try | in few: the pull is not along the fingertips, and `last_before_pull` falls back to the last try |
+| `the try that worked: your mark in N episodes …; not the first try in K` | K: episodes where the first try is not the one that worked, which the first try alone would have got wrong | |
+| `each rule against your marks (N episodes with a marked try)` | how many of your marked episodes each rule gets right | the highest is the rule for the unmarked episodes. If none gets nearly all, those need marks too: step 3 again draws 20 more, and step 5 takes both CSVs (`--success …/attempts.csv …/attempts_1.csv`) |
+| `marked as none worked`, `the mark at frame … is no try now` | episodes where no listed try worked; a mark more than 1 s from every try | the press that worked was not found as a try: say so |
+| `the tries that worked against those that failed before them` | what tells the press that worked from a retry: the push, the travel, the distance from the latch, the command lead, the snap, where on the pads | a clear difference is a rule worth trying |
+| `latch press found by the arm in N of 100` | the try that worked (your mark, else the rule), found without the skins | under 90: step 6 on some under `no try at the latch` |
+| `the skins saw it in M of N`, `the skins missed it in episode …` | how often the skins see the latch press; for a miss, the arm's push then and the most the skins read | many misses: step 6 on some of them |
 | `the latch position from the arm`, `its start minus the skins' touch` | the point the 40 mm is counted from, per block; how long after the skins' touch the push passes 2 N | the position sits within a few mm of `latch position` below (it is where the arm pushed hardest, a little further on); a start well before the touch means the torques read a push near the latch with nothing touching: say so |
 | `snaps of 5 % or more in N`, `snap, %` | in most episodes: the latch's release shows in the skins at 220 Hz, and the click is timed by it | in few: it does not show, and the click is the peak |
 | `lit taxels` and `centroid` at the click, and episode 72's two grids | which taxels the latch covers, on each pad | |
@@ -3430,16 +3481,19 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.p
 | `travel along TCP z, touch to click, mm` | how far the arm moves while pressing: the latch's travel and the pads' give | set it against the calipers in sheet 25 Part C |
 | `the fingertips (TCP z) at the touch point along base x y z` | about `1 0 0`: the press goes along base +x, as sheet 25 assumes | otherwise say so before sheet 25 Part A |
 | `latch position`, each block's median and spread (1.4826 × the median distance from it, which the far touches barely move) | where the latch is, and how well a press finds it | a spread under 8 mm across the press is enough (in simulation, 8 mm off gave 5 % clicks); blocks apart by more than their spread: the box moved between sessions |
-| `farther than 15 mm from the median` | a touch that is not on the latch, or a box that moved within a block | step 3 on them |
+| `farther than 15 mm from the median` | a touch that is not on the latch, or a box that moved within a block | step 6 on them |
 | `the skins against the push` | Spearman over the press frames, and counts per newton where the push is over 5 N | a rough counts per newton, for sheet 25 Part B's disc to confirm |
 
 ### Paste back
 
-The whole of `/workspace/team/anglica/outputs/latch_presses.txt` (step 2), and
-step 3's printout if it was run. Keep `latch_presses.json` there: it has every
-press's grids and trace, for later.
+The whole of `/workspace/team/anglica/outputs/latch_presses.txt` (step 2) and
+`latch_presses_marked.txt` (step 5), the marked `attempts.csv`, two or three of
+the pictures where the choice was hard, and step 6's printout if it was run.
+Keep both JSON files there: they have every press's grids and trace, for
+later.
 
-**Then:** the numbers go into HANDOFF §7 and this sheet's Result. Sheet 25
+**Then:** the numbers go into HANDOFF §7 and this sheet's Result, with the rule
+your marks favour. Sheet 25
 Part C takes the latch position from here if the box has not moved since the
 recordings; the skins' input to the corrector (F8) starts from the taxels the
 latch covers.

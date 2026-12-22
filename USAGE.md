@@ -1713,9 +1713,14 @@ python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT --out outputs/she
 recording with its raw skins (`tactile_raw/`: `episode_<N>_frames.csv` and the
 skins at about 220 Hz, on the recording PC's monotonic clock) and measures the
 press on the latch in every episode with sheet 26's definitions. The arm
-finds the press (its first push along the fingertips with the gripper closed,
-over `--push-n` and reaching `--press-n`, within `--near-mm` of the latch
-position from the arm), and the report says how often the skins saw it. Then:
+finds the tries at the latch (its pushes along the fingertips with the gripper
+closed, over `--push-n` and reaching `--press-n`, within `--near-mm` of the
+latch position from the arm). The recordings are teleoperated and hold
+retries, so the press measured is the try that worked: your mark from the
+wrist camera (`--success`), else `--rule` (by default the last try before the
+door's pull). The report scores every rule against your marks, sets the tries
+that worked against those that failed, and says how often the skins saw the
+press. Then:
 the join of the frames' skins to the raw rows, each taxel's zero and noise,
 touch, click, snap and release, both pads at the click (sum, lit taxels,
 centroid, the 8 × 9 grids), the command lead and the push from the joint
@@ -1727,6 +1732,20 @@ sheet 27.
 
 ```bash
 python crisp_gym/scripts/latch_presses.py /path/to/datasets/franka_electricbox/lerobot --show 72 --json latch_presses.json
+```
+
+`latch_frames.py` draws the wrist camera at each try (0.5 s before it, its
+hardest push, 0.5 s and 2 s after it ends) for 20 episodes, spread over those
+with retries, and writes `latch_frames/attempts.csv` beside the JSON: put 1 in
+`success` on the try after which the handle is out. It never overwrites a CSV
+and skips episodes already in one, so running it again draws 20 more.
+
+```bash
+python crisp_gym/scripts/latch_frames.py latch_presses.json --count 20
+```
+
+```bash
+python crisp_gym/scripts/latch_presses.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv
 ```
 
 ### Measured-pose action vs command action: running the comparison
