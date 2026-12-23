@@ -3637,3 +3637,38 @@ try; the rule only matters for new recordings.
   0.11, sum of products over sum of squares). One click only: until all
   contacts are checked, the centroids' rows and columns here are provisional.
   That the front of the pad reads and the back never lights holds either way.
+
+**Result, step 7 (2026-12-23, owner, original GPU PC).** 182 clicks (left 92,
+right 90) in 95 episodes; 8 pads that read nothing at the click left out.
+
+| rows x columns | both | left | right | wins |
+|---|---|---|---|---|
+| 6 x 12 | 0.561 | 0.564 | 0.559 | 100 % |
+| 9 x 8 snake | 0.493 | 0.479 | 0.507 | 0 |
+| 8 x 9 snake | 0.453 | 0.447 | 0.459 | 0 |
+| 12 x 6 | 0.425 | 0.389 | 0.462 | 0 |
+| 12 x 6 snake | 0.394 | 0.374 | 0.415 | 0 |
+| 6 x 12 snake | 0.390 | 0.374 | 0.406 | 0 |
+| 8 x 9 (what the code assumes) | 0.373 | 0.390 | 0.356 | 0 |
+| 9 x 8 | 0.346 | 0.348 | 0.344 | 0 |
+
+The same values in random order: 0.137.
+
+- Each pad's 72 values are stored as 6 rows of 12, row by row (the same as
+  12 × 6 read column by column), on both pads and in all 1,000 resamples of
+  the episodes. The owner's 8 × 9, row by row, is 7th of 8. A second sign,
+  from step 5's lists: in 6 × 12 the taxels never lit in any episode form one
+  block on both pads (rows 3–5, one in row 2, of columns 5–11), and episode
+  70's click lit rows 0–2 of the same columns; in 8 × 9 they spread over all
+  nine columns. Which end of the pad is the fingertip's front: sheet 25 Part
+  B's map.
+- Read in the wrong layout so far: the centroids (this sheet's Results, sheet
+  15's rows), the pads `--show` prints, and sheet 14's 8 × 9 encoder (0.60;
+  the same network with no layout 0.58). Not affected: sums, lit taxels,
+  contacts, snaps, clicks and everything from the arm.
+- The button simulation stores its skins as 12 rows of 6, row by row
+  (sim/button_task.py), so a model fitted on simulated taxels would read the
+  real ones in another order.
+- The code still reads 8 × 9 (`press_events.COLUMNS`, the pads
+  latch_summary.py prints, compare_tactile.py's default) until the owner
+  agrees to switch it.
