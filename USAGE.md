@@ -1748,6 +1748,17 @@ python crisp_gym/scripts/latch_frames.py latch_presses.json --count 20
 python crisp_gym/scripts/latch_presses.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv
 ```
 
+`pad_layout.py` checks how each pad's 72 values fold into rows and columns,
+from the JSON: it scores the shapes a fingertip pad could have (6 × 12, 8 × 9,
+9 × 8, 12 × 6, row by row or snake) by how alike neighbouring taxels read at
+the clicks, best first, and resamples the episodes to show how firm the
+winner is. `--every-fold` scores 2 × 36 to 36 × 2 as well. Read-only, numpy.
+RUN_SHEETS sheet 27 step 7.
+
+```bash
+python crisp_gym/scripts/pad_layout.py latch_presses.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:

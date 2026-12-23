@@ -3454,6 +3454,30 @@ full. The numbers below are examples; use the episodes step 5 names.
 cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv --show 12 40 77
 ```
 
+7. The pads' layout (seconds: it reads only step 5's JSON; step 1's `git pull`
+first, for `pad_layout.py`). At episode 70's click (step 6) each pad's 72
+values form one patch only when read as 6 rows of 12, not as the 8 rows of 9
+the code assumes. This scores the ways of folding the 72 values that a
+fingertip pad could have (6 × 12, 8 × 9, 9 × 8, 12 × 6, row by row or with
+every other row running back) over every click in the JSON.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/pad_layout.py /workspace/team/anglica/outputs/latch_presses_marked.json
+```
+
+**Works:** `pad layout from the 72 values at N clicks` (N near 190: both pads
+at each of the 95 clicks the skins saw), eight folds best first, and a `best:`
+line.
+
+**Read:** the best fold is how the values are stored; `wins` near 100 % means
+the episodes agree on it. `8 x 9` best: the code's layout holds and nothing
+changes. Another fold best: the centroids, the never-lit rows and sheet 14's
+8 × 9 grid were read in the wrong layout, and `press_events.COLUMNS` and
+`--tactile-shape` change to the winner (ask first). Row by row cannot be told
+from the transposed grid read column by column (`6 x 12` is also `12 x 6`
+column by column; the printout names both); which edge is the front is sheet
+25 Part B's map.
+
 ### How to read it
 
 | line | reads as | then |
@@ -3487,7 +3511,8 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.p
 
 The whole of `/workspace/team/anglica/outputs/latch_presses.txt` (step 2) and
 `latch_presses_marked.txt` (step 5), the marked `attempts.csv`, two or three of
-the pictures where the choice was hard, and step 6's printout if it was run.
+the pictures where the choice was hard, step 6's printout if it was run, and
+step 7's printout.
 Keep both JSON files there: they have every press's grids and trace, for
 later.
 

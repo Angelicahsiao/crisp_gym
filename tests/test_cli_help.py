@@ -44,6 +44,7 @@ ROS_FREE = [
     SCRIPTS / "tactile_corrector.py",
     SCRIPTS / "rest_offset.py",
     SCRIPTS / "latch_presses.py",
+    SCRIPTS / "pad_layout.py",
     # imports av and PIL only when it draws
     SCRIPTS / "latch_frames.py",
     # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
