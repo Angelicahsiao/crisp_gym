@@ -291,6 +291,88 @@ def load_stamp(root) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+# ── fixed crops: the same image region in every frame (e.g. each fingertip) ─
+#
+# No detection: a wrist camera sees the gripper's fingertips at (nearly) the
+# same pixels in every frame, so a fixed region per fingertip is a close-up of
+# whatever the finger touches. Boxes are fractions of the image (x0, y0, x1,
+# y1); each crop is resized to the camera resolution (all cameras of a
+# multi-camera policy have one shape), stretched if its aspect ratio differs.
+# build_fixed_crop_dataset.py writes them as video streams; the deploy worker
+# makes them from each frame with the same code.
+
+FIXED_STAMP = "meta/fixed_crops.json"
+
+
+def parse_fixed_crops(specs) -> list[tuple[str, list[float]]]:
+    """``["left_tip=0.30,0.55,0.48,0.98", ...]`` -> [(name, [x0, y0, x1, y1]), ...], fractions of the image."""
+    out: list[tuple[str, list[float]]] = []
+    for spec in specs or []:
+        if "=" not in spec:
+            raise ValueError(f"crop {spec!r} is not NAME=x0,y0,x1,y1 (e.g. left_tip=0.30,0.55,0.48,0.98)")
+        name, rest = (v.strip() for v in spec.split("=", 1))
+        if not _NAME.match(name):
+            raise ValueError(f"crop name {name!r}: use letters, digits and _, starting with a letter")
+        try:
+            box = [float(v) for v in rest.split(",")]
+        except ValueError:
+            raise ValueError(f"crop {name!r}: {rest!r} is not four numbers x0,y0,x1,y1") from None
+        if len(box) != 4:
+            raise ValueError(f"crop {name!r}: give four numbers x0,y0,x1,y1, not {len(box)}")
+        x0, y0, x1, y1 = box
+        if not (0.0 <= x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0):
+            raise ValueError(f"crop {name!r}: {box} must be fractions of the image with "
+                             "0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1")
+        if name in (n for n, _ in out):
+            raise ValueError(f"crop {name!r} is given twice")
+        out.append((name, box))
+    if not out:
+        raise ValueError("give at least one crop, e.g. --crops left_tip=0.30,0.55,0.48,0.98")
+    return out
+
+
+def fixed_crop_key(camera: str, name: str) -> str:
+    """observation.images.oakw_cam + left_tip -> observation.images.oakw_cam_left_tip."""
+    return f"{camera}_{name}"
+
+
+def fixed_pixel_box(frac, image_hw) -> np.ndarray:
+    """[4] int x0, y0, x1, y1 (exclusive end) of a fractional box in an image of this size."""
+    H, W = (int(v) for v in image_hw)
+    x0, y0, x1, y1 = (float(v) for v in frac)
+    px0, py0 = min(int(round(x0 * W)), W - 2), min(int(round(y0 * H)), H - 2)
+    px1, py1 = max(int(round(x1 * W)), px0 + 2), max(int(round(y1 * H)), py0 + 2)
+    return np.array([px0, py0, min(px1, W), min(py1, H)], dtype=np.int64)
+
+
+def fixed_crops_of(image, crops, out_hw) -> dict[str, np.ndarray]:
+    """{name: HWC uint8 crop at out_hw} for one frame; ``crops`` = [(name, frac box), ...]."""
+    image = to_hwc_uint8(image)
+    hw = image.shape[:2]
+    return {name: crop_image(image, fixed_pixel_box(box, hw), out_hw) for name, box in crops}
+
+
+def window_with_fixed_crops(window, record: dict, rename_map: dict | None = None) -> list[dict]:
+    """The obs window with each fixed crop added under its camera key (a build_fixed_crop_dataset.py record)."""
+    renames = rename_map or {}
+    camera = renames.get(record["camera"], record["camera"])
+    crops = [(c["name"], c["box"]) for c in record["crops"]]
+    keys = {c["name"]: renames.get(c["key"], c["key"]) for c in record["crops"]}
+    out_hw = tuple(int(v) for v in record["image_size"])
+    out = []
+    for frame in window:
+        if camera not in frame:
+            raise KeyError(
+                f"fixed crops need camera {camera!r} in the observation window; it has "
+                f"{sorted(k for k in frame if k.startswith('observation.images'))}"
+            )
+        f = dict(frame)
+        for name, crop in fixed_crops_of(f[camera], crops, out_hw).items():
+            f[keys[name]] = crop
+        out.append(f)
+    return out
+
+
 # ── deploy: the same values for the frames the policy is about to see ───────
 
 SAM3_CHECKPOINT_ENV = "CRISP_SAM3_CHECKPOINT"

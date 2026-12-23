@@ -248,6 +248,18 @@ def test_the_client_state_width_excludes_what_the_worker_appends():
     assert ps.client_state_dim({"state_dim": 10, "state_input": "relative"}) == 10
     assert ps.client_state_dim({"state_dim": 10, "state_input": "absolute"}) == 10
     assert ps.client_state_dim({"state_input": "relative"}) is None
+    # object-target values (SAM3 checkpoints) are appended by the worker too
+    assert ps.client_state_dim({"state_dim": 22, "state_input": "relative_wrt_start", "object_dims": 6}) == 10
+
+
+def test_the_contract_leaves_out_cameras_the_worker_cuts_itself(tmp_path):
+    meta = {"state_dim": 16, "state_input": "relative_wrt_start", "n_obs_steps": 2, "n_action_steps": 8,
+            "image_shapes": {"observation.images.cam": [3, 480, 640],
+                             "observation.images.cam_left_tip": [3, 480, 640]},
+            "object_image_keys": ["observation.images.cam_left_tip"]}
+    spec = ps.checkpoint_spec(str(tmp_path), meta)
+    assert [k["name"] for k in spec["observation"]["keys"]] == ["observation.state", "observation.images.cam"]
+    assert spec["observation"]["keys"][1]["shape"] == [480, 640, 3]
 
 
 def test_the_warm_up_window_matches_what_a_robot_sends():

@@ -425,6 +425,26 @@ def find_object_targets(dataset) -> dict | None:
     return json.loads(f.read_text()) if f.exists() else None
 
 
+FIXED_CROPS_STAMP = "meta/fixed_crops.json"
+
+
+def find_fixed_crops(dataset) -> dict | None:
+    """The dataset's fixed-crop record (build_fixed_crop_dataset.py), or None.
+
+    The crops are ordinary video streams on disk, so training needs nothing
+    more; the record goes into pose_repr.json so the deploy worker cuts the
+    same regions from the robot's frames.
+    """
+    import json
+    from pathlib import Path
+
+    root = getattr(dataset, "root", None)
+    if root is None:
+        return None
+    f = Path(root) / FIXED_CROPS_STAMP
+    return json.loads(f.read_text()) if f.exists() else None
+
+
 def find_track_targets(dataset) -> dict | None:
     """The dataset's track-target stamp (meta/track_targets.json), or None."""
     import json
@@ -785,7 +805,7 @@ def _installed_lerobot_version() -> str:
 
 
 def stamp_pose_repr(cfg, dataset, epoch_plan=None, track_targets: dict | None = None,
-                    object_targets: dict | None = None) -> None:
+                    object_targets: dict | None = None, fixed_crops: dict | None = None) -> None:
     """Write pose_repr.json next to the checkpoints (HANDOFF §4.2).
 
     Records what the model ACTUALLY sees, so the serving side (remote policy
@@ -908,6 +928,10 @@ def stamp_pose_repr(cfg, dataset, epoch_plan=None, track_targets: dict | None = 
             # the wrt-start block, and a crop camera may be an input; the
             # deploy worker reads this record to rebuild both on the robot.
             info["object_targets"] = object_targets
+        if fixed_crops is not None:
+            # cameras cut from a fixed region of another camera (fingertip
+            # close-ups); the deploy worker makes them from each frame.
+            info["fixed_crops"] = fixed_crops
         out_dir = Path(cfg.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "pose_repr.json").write_text(json.dumps(info, indent=2))
@@ -1056,7 +1080,14 @@ def main():
                 "pose_repr.json for the deploy worker.", objects.get("state_names"),
                 f", crop camera {objects['crop_key']}" if objects.get("crop_key") else "",
             )
-        stamp_pose_repr(cfg, wrapped, epoch_plan=plan, track_targets=tracks, object_targets=objects)
+        fixed = find_fixed_crops(dataset)
+        if fixed is not None:
+            logger.info(
+                "Fixed crops (build_fixed_crop_dataset.py): %s from %s; recorded in pose_repr.json "
+                "for the deploy worker.", [c["key"] for c in fixed["crops"]], fixed["camera"],
+            )
+        stamp_pose_repr(cfg, wrapped, epoch_plan=plan, track_targets=tracks, object_targets=objects,
+                        fixed_crops=fixed)
         return wrapped
 
     if hasattr(lerobot_train, "make_train_eval_datasets"):  # lerobot >= 0.5

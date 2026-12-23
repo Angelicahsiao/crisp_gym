@@ -182,12 +182,14 @@ def client_state_dim(meta: dict) -> int | None:
 
     The worker reports what the policy's normalizer expects. For a
     relative_wrt_start checkpoint that includes the 6 wrt-start dims the worker
-    appends itself, so the client sends 6 fewer.
+    appends itself, so the client sends 6 fewer; likewise the object-target
+    values a SAM3 checkpoint's worker appends (meta "object_dims").
     """
     state_dim = meta.get("state_dim")
     if not state_dim:
         return None
-    return int(state_dim) - 6 if meta.get("state_input") == "relative_wrt_start" else int(state_dim)
+    wrt = 6 if meta.get("state_input") == "relative_wrt_start" else 0
+    return int(state_dim) - wrt - int(meta.get("object_dims") or 0)
 
 
 def checkpoint_spec(pretrained_path: str, meta: dict) -> dict:
@@ -210,7 +212,10 @@ def checkpoint_spec(pretrained_path: str, meta: dict) -> dict:
     if state_dim:
         keys.append({"name": "observation.state", "shape": [state_dim],
                      "dtype": "float32", "layout": pose_repr.get("pose_layout")})
+    made_by_worker = set(meta.get("object_image_keys") or [])  # crops cut from another camera
     for key, shape in (meta.get("image_shapes") or {}).items():
+        if key in made_by_worker:
+            continue
         chw = [int(d) for d in shape]
         hwc = [chw[1], chw[2], chw[0]] if len(chw) == 3 else chw
         keys.append({"name": key, "shape": hwc, "dtype": "uint8", "layout": None})

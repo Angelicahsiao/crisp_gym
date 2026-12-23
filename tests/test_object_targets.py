@@ -677,6 +677,148 @@ def test_incomplete_detections_and_an_existing_output_are_refused(built, tmp_pat
         bod.build(base / "src", short, tmp_path / "copy2")
 
 
+# ── fixed crops (fingertip close-ups): build_fixed_crop_dataset.py ───────────
+
+
+def test_fixed_crops_parse_as_image_fractions():
+    assert ot.parse_fixed_crops(["left_tip=0.25,0.55,0.5,1", "right_tip = 0.5,0.55,0.75,1.0"]) == [
+        ("left_tip", [0.25, 0.55, 0.5, 1.0]), ("right_tip", [0.5, 0.55, 0.75, 1.0])]
+    for bad, msg in ((["tip"], "NAME=x0,y0,x1,y1"), (["tip=0.1,0.2,0.3"], "four numbers"),
+                     (["tip=a,b,c,d"], "not four numbers"), (["tip=0.5,0.2,0.4,0.9"], "0 <= x0 < x1"),
+                     (["tip=0,0,1,1.2"], "0 <= y0 < y1 <= 1"), (["1tip=0,0,1,1"], "letters"),
+                     (["a=0,0,1,1", "a=0,0,.5,.5"], "twice"), ([], "at least one")):
+        with pytest.raises(ValueError, match=msg):
+            ot.parse_fixed_crops(bad)
+    assert ot.fixed_crop_key("observation.images.oakw_cam", "left_tip") == "observation.images.oakw_cam_left_tip"
+
+
+def test_a_fixed_box_in_pixels_is_rounded_and_stays_inside():
+    np.testing.assert_array_equal(ot.fixed_pixel_box([0.25, 0.5, 0.5, 1.0], (480, 640)), [160, 240, 320, 480])
+    np.testing.assert_array_equal(ot.fixed_pixel_box([0.999, 0.999, 1.0, 1.0], (480, 640)), [638, 478, 640, 480])
+
+
+@needs_cv2
+def test_fixed_crops_cut_the_same_region_of_any_frame_layout():
+    img = scene(0)                                              # the red square spans x 54-66, y 74-86
+    crops = ot.fixed_crops_of(img, [("tip", [0.125, 0.25, 0.25, 0.4167])], (240, 320))
+    assert crops["tip"].shape == (240, 320, 3) and crops["tip"].dtype == np.uint8
+    assert crops["tip"][100:140, 140:180].mean(axis=(0, 1))[0] > 150   # the square, 8x larger, in the middle
+    chw = np.transpose(img, (2, 0, 1)).astype(np.float32) / 255.0
+    again = ot.fixed_crops_of(chw, [("tip", [0.125, 0.25, 0.25, 0.4167])], (240, 320))
+    np.testing.assert_array_equal(again["tip"], crops["tip"])
+
+
+FIXED = {"camera": "observation.images.cam", "image_size": [240, 320],
+         "crops": [{"name": "left_tip", "box": [0.1, 0.2, 0.3, 0.5], "key": "observation.images.cam_left_tip"},
+                   {"name": "right_tip", "box": [0.5, 0.5, 0.9, 1.0], "key": "observation.images.cam_right_tip"}]}
+
+
+@needs_cv2
+def test_the_deploy_window_gets_every_fixed_crop_and_keeps_its_frames():
+    frames = [{"observation.state": np.zeros(10, np.float32), "observation.images.cam": scene(t)} for t in (0, 5)]
+    out = ot.window_with_fixed_crops(frames, FIXED)
+    for f, src in zip(out, frames):
+        for c in FIXED["crops"]:
+            np.testing.assert_array_equal(f[c["key"]], ot.fixed_crops_of(src["observation.images.cam"],
+                                                                          [(c["name"], c["box"])], (240, 320))[c["name"]])
+        np.testing.assert_array_equal(f["observation.state"], np.zeros(10))
+    assert "observation.images.cam_left_tip" not in frames[0]
+    renames = {"observation.images.cam": "observation.images.front",
+               "observation.images.cam_left_tip": "observation.images.front_left_tip"}
+    renamed = ot.window_with_fixed_crops(
+        [{"observation.images.front": scene(0)}], FIXED, rename_map=renames)[0]
+    assert "observation.images.front_left_tip" in renamed and "observation.images.cam_right_tip" in renamed
+    with pytest.raises(KeyError, match="fixed crops need camera"):
+        ot.window_with_fixed_crops([{"observation.images.front": scene(0)}], FIXED)
+
+
+@needs_cv2
+def test_fixed_crop_previews_write_sheets_and_no_dataset(tmp_path):
+    bfc = _load("build_fixed_crop_dataset")
+    bfc.main(["--root", "unused", "--crops", "left_tip=0.1,0.2,0.3,0.5", "right_tip=0.5,0.5,0.9,1",
+              "--preview", "1", "--preview-dir", str(tmp_path / "prev")], video=FakeVideo([10, 10]))
+    assert sorted(p.name for p in (tmp_path / "prev").iterdir()) == [
+        "preview_episode_000001.mp4", "preview_episode_000001.png"]
+    with pytest.raises(SystemExit, match="--preview EPISODES"):
+        bfc.main(["--root", "unused", "--crops", "tip=0,0,1,1"], video=FakeVideo([5]))
+    with pytest.raises(SystemExit, match="0 <= x0 < x1"):
+        bfc.main(["--root", "unused", "--crops", "tip=0.5,0,0.4,1", "--preview", "0",
+                  "--preview-dir", str(tmp_path / "p2")], video=FakeVideo([5]))
+
+
+@pytest.fixture(scope="module")
+def tips_built(tmp_path_factory):
+    if not (HAVE_LEROBOT and HAVE_CV2):
+        pytest.skip("needs lerobot, PyAV and opencv")
+    if not _real_lerobot_dataset():
+        pytest.skip("lerobot's LeRobotDataset was replaced by a stub from another test module; run this file alone")
+    base = tmp_path_factory.mktemp("tips")
+    src = _make_dataset(base / "src")
+    bfc = _load("build_fixed_crop_dataset")
+    record = bfc.build(src, ot.parse_fixed_crops(["left_tip=0.1,0.2,0.3,0.5", "right_tip=0.5,0.5,0.9,1"]),
+                       base / "copy")
+    return base, record
+
+
+@needs_lerobot
+def test_the_fingertip_copy_loads_with_both_crop_cameras(tips_built):
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    base, record = tips_built
+    keys = ["observation.images.cam_left_tip", "observation.images.cam_right_tip"]
+    assert [c["key"] for c in record["crops"]] == keys and record["crops"][0]["pixels"] == [32, 48, 96, 120]
+    ds = LeRobotDataset("local/copy", root=base / "copy", delta_timestamps={k: [-1 / 15, 0] for k in keys})
+    assert ds.meta.camera_keys == ["observation.images.cam", *keys]
+    item = ds[30 + 5]
+    for k in keys:
+        assert tuple(item[k].shape) == (2, 3, 240, 320)
+    np.testing.assert_allclose(item["observation.state"].numpy(),
+                               np.append([0.05 + 1, 0, 0.3, 1, 0, 0, 0, 1, 0], 1), atol=1e-6)  # state untouched
+    assert not (base / "copy" / "tactile_raw").exists()
+    assert json.loads((base / "copy" / ot.FIXED_STAMP).read_text()) == record
+
+
+@needs_lerobot
+def test_the_fingertip_copys_statistics_and_episode_metadata(tips_built):
+    import pyarrow.parquet as pq
+
+    base, _ = tips_built
+    stats = json.loads((base / "copy" / "meta" / "stats.json").read_text())
+    for k in ("observation.images.cam_left_tip", "observation.images.cam_right_tip"):
+        assert np.asarray(stats[k]["mean"]).shape == (3, 1, 1)
+    table = pq.read_table(next((base / "copy" / "meta" / "episodes").glob("*/*.parquet")))
+    assert "videos/observation.images.cam_right_tip/to_timestamp" in table.column_names
+    assert "stats/observation.images.cam_left_tip/q01" in table.column_names
+    info = json.loads((base / "copy" / "meta" / "info.json").read_text())
+    assert info["features"]["observation.images.cam_left_tip"]["info"]["video.width"] == 320
+
+
+@needs_lerobot
+def test_deploy_cuts_the_crops_the_copy_trained_on(tips_built):
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    base, record = tips_built
+    src = LeRobotDataset("local/src", root=base / "src")
+    copy = LeRobotDataset("local/copy", root=base / "copy")
+    for row in (2, 30 + 17):
+        frame = {"observation.images.cam": ot.to_hwc_uint8(src[row]["observation.images.cam"])}
+        out = ot.window_with_fixed_crops([frame], record)[0]
+        for c in record["crops"]:
+            trained = ot.to_hwc_uint8(copy[row][c["key"]]).astype(int)
+            assert np.abs(out[c["key"]].astype(int) - trained).mean() < 6     # video codec only
+
+
+@needs_lerobot
+def test_a_fingertip_copy_is_not_built_twice(tips_built, tmp_path):
+    base, _ = tips_built
+    bfc = _load("build_fixed_crop_dataset")
+    crops = ot.parse_fixed_crops(["left_tip=0.1,0.2,0.3,0.5"])
+    with pytest.raises(SystemExit, match="exists already"):
+        bfc.build(base / "src", crops, base / "copy")
+    with pytest.raises(SystemExit, match="already has"):
+        bfc.build(base / "copy", crops, tmp_path / "copy2")
+
+
 # ── training: the record goes next to the checkpoint ─────────────────────────
 
 
@@ -693,6 +835,13 @@ def test_the_training_wrapper_records_the_object_targets(tmp_path):
     dataset = SimpleNamespace(meta=SimpleNamespace(features={"observation.state": {"shape": [13]}}))
     lrp.stamp_pose_repr(cfg, dataset, object_targets=record)
     assert json.loads((tmp_path / "run" / "pose_repr.json").read_text())["object_targets"] == record
+    crops = {"version": 1, "camera": "observation.images.cam", "crops": []}
+    (root / ot.FIXED_STAMP).write_text(json.dumps(crops))
+    assert lrp.find_fixed_crops(SimpleNamespace(root=root)) == crops
+    assert lrp.find_fixed_crops(SimpleNamespace(root=tmp_path)) is None
+    lrp.stamp_pose_repr(cfg, dataset, fixed_crops=crops)
+    stamped = json.loads((tmp_path / "run" / "pose_repr.json").read_text())
+    assert stamped["fixed_crops"] == crops and "object_targets" not in stamped
 
 
 # ── deploy client: dims and cameras the worker adds ──────────────────────────

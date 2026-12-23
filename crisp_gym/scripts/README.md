@@ -1057,3 +1057,63 @@ must be installed where the worker runs. A checkpoint path from the GPU PC that
 does not exist on the robot PC: copy the weights and set
 `CRISP_SAM3_CHECKPOINT=/path/to/them`. With `n_obs_steps = 2` each inference runs
 SAM3 on two frames, so the pause before each chunk grows by about two SAM3 calls.
+
+## Fixed crops: a close-up of each fingertip, no detection
+
+During contact the useful view is where the fingers touch the object, and the
+fingertips hide what is under them (SAM3 loses the latch button there). A
+wrist camera sees each fingertip at nearly the same pixels in every frame, so a
+fixed region per fingertip is a close-up of whatever that finger touches, with
+nothing to detect. `build_fixed_crop_dataset.py` adds one camera per region;
+multi_task_dit then sees the full wrist image and each close-up.
+
+### 1. Choose the regions (previews only; nothing is written to a dataset)
+
+```bash
+python crisp_gym/scripts/build_fixed_crop_dataset.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --crops left_tip=0.25,0.55,0.50,1.0 right_tip=0.45,0.55,0.70,1.0 \
+    --preview 0 24 48 \
+    --preview-dir /workspace/datasets/franka_electricbox/fixed_crop_preview
+```
+
+Boxes are fractions of the image, `NAME=x0,y0,x1,y1`, (0, 0) the top-left
+corner. `preview_episode_*.png` shows 8 frames with a 10 % grid to read the
+fractions off, the boxes, and each crop beside the frame; the `.mp4` shows every
+frame. Check that each fingertip stays inside its box when the gripper opens
+and closes, and that the box also covers what the finger touches. Each crop is
+resized to the camera resolution (all cameras of a policy share one shape); a
+box with the camera's aspect ratio (4:3 in pixels for 640x480) is not
+stretched.
+
+### 2. Build the copy and train
+
+```bash
+python crisp_gym/scripts/build_fixed_crop_dataset.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --crops left_tip=0.25,0.55,0.50,1.0 right_tip=0.45,0.55,0.70,1.0 \
+    --out /workspace/datasets/franka_electricbox_tips/lerobot
+```
+
+| Key | Content |
+| --- | --- |
+| `observation.images.<camera>_<name>` | that region of every frame, resized to the camera resolution, encoded like the source camera |
+
+Everything else is the source dataset unchanged (state included). Statistics
+and video metadata are updated; `meta/fixed_crops.json` records the boxes and
+the training wrapper copies it into the checkpoint's `pose_repr.json`. Folders
+outside `data/`, `meta/`, `videos/` (e.g. `tactile_raw`) are not copied.
+
+### Deploy
+
+Nothing to configure and no new model: the inference worker reads the record
+and cuts the same pixel regions from each frame it feeds the policy (the first
+inference logs `CHECK first fixed crops`). The robot provides only the original
+camera; the client does not expect the crop cameras, and `policy_server.py`
+leaves them (and SAM3's object values) out of the contract a client must meet.
+The boxes are fractions, so they also fit a camera of another resolution, but
+the fingertips must be where they were in training: same camera mount and
+gripper.
+
+The SAM3 copy and this one compose: build the fingertip copy, then run
+`build_object_dataset.py --root` on it to get both.

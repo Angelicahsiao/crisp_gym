@@ -1502,9 +1502,10 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
         # target, and it may take a crop camera. Both are rebuilt HERE, on the
         # frames of each window, with the code that built the training copy.
         object_record = (pose_repr or {}).get("object_targets")
+        fixed_record = (pose_repr or {}).get("fixed_crops")
         object_detector = None
         _ot = None
-        if object_record:
+        if object_record or fixed_record:
             try:
                 from crisp_gym.scripts import object_targets as _ot
             except ImportError:  # a scripts-only checkout (policy server box)
@@ -1513,6 +1514,14 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
 
                 _sys.path.insert(0, str(_Path(__file__).resolve().parents[1] / "scripts"))
                 import object_targets as _ot
+        if fixed_record:
+            # Cameras cut from a fixed region of another camera (a
+            # build_fixed_crop_dataset.py copy, e.g. fingertip close-ups).
+            wlog.info(
+                "[RelInference] fixed crops %s from camera %s",
+                [c["key"] for c in fixed_record["crops"]], fixed_record["camera"],
+            )
+        if object_record:
             object_detector = _ot.detector_for(object_record)
             wlog.info(
                 "[RelInference] object targets %s from camera %s (SAM3 %s)%s",
@@ -1521,6 +1530,8 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
                 if object_record.get("crop_key") else "",
             )
         object_crop_key = (object_record or {}).get("crop_key")
+        synthesized_keys = ([object_crop_key] if object_crop_key else []) + [
+            c["key"] for c in (fixed_record or {}).get("crops", [])]
         meta = {
             "n_obs_steps": int(getattr(policy.config, "n_obs_steps", 1)),
             "n_action_steps": int(getattr(policy.config, "n_action_steps", 1)),
@@ -1539,7 +1550,7 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
             # cameras it synthesizes (the crop): the client must not expect
             # them from the env.
             "object_dims": len((object_record or {}).get("state_names") or []),
-            "object_image_keys": [rename_map.get(object_crop_key, object_crop_key)] if object_crop_key else [],
+            "object_image_keys": [rename_map.get(k, k) for k in synthesized_keys],
         }
         conn.send(meta)
         wlog.info(f"[RelInference] Ready: {meta}")
@@ -1588,6 +1599,15 @@ def inference_worker(conn, pretrained_path: str, overrides: dict,
                 # frame (which only rewrites dims 0-8, keeping the appended
                 # wrt dims intact).
                 window = payload
+                if fixed_record:
+                    window = _ot.window_with_fixed_crops(window, fixed_record, rename_map)
+                    if first_infer:
+                        wlog.info(
+                            "[RelInference] CHECK first fixed crops %s",
+                            {rename_map.get(c["key"], c["key"]): (
+                                list(np.shape(window[-1][rename_map.get(c["key"], c["key"])])), c["pixels"])
+                             for c in fixed_record["crops"]},
+                        )
                 if object_detector is not None:
                     # Before wrt-start: training appends wrt AFTER the on-disk
                     # state, which already ends with the objects block.
