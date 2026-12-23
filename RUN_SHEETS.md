@@ -3199,10 +3199,9 @@ the handle pops out. The highest reading, five times, pushing the handle back
 in between. With the calipers: how far the red part goes in until it releases,
 how far in full, and its size where the fingertips meet it.
 
-12. **Position.** If the box has not moved since the recordings (2026-11-26),
-sheet 27 gives it from the 100 recorded presses: the TCP at each touch, its
-median and spread per block of episodes. Only if it has moved, measure it again,
-with the logger writing the arm's pose too:
+12. **Position.** Measure it, with the logger writing the arm's pose too. The
+recordings give no one position: the box was moved between episodes on
+purpose (owner, 2026-12-23), and sheet 27 gives only the range it was in.
 
 ```bash
 cd /workspace/crisp_gym && python -u crisp_gym/scripts/log_skins.py --topics /LEFT /RIGHT /current_pose --out outputs/sheet25/latch_position
@@ -3227,7 +3226,7 @@ mean and the spread in x, y and z.
 | counts within about 15 % of a straight line, on both pads | one number per pad is the calibration |
 | more than that, or a zero that drifts | a curve per pad, or skins like these in the training |
 | the latch releases at 5–15 N with 2–4 mm of travel | inside the simulated button's range |
-| the latch's position known to well under 8 mm sideways (sheet 27's spread per block) | needed: 8 mm off, the model clicks 5 % on the simulated button (smaller errors not tested) |
+| the latch's position known to well under 8 mm sideways (step 12's spread) | needed: 8 mm off, the model clicks 5 % on the simulated button (smaller errors not tested) |
 
 **Paste back** (or write `outputs/sheet25/results.md`), marking what was
 estimated and not measured:
@@ -3246,7 +3245,7 @@ estimated and not measured:
 | taxels that never read, and that read untouched, left / right | |
 | the skins' topics and message types, rate, longest gap | |
 | latch: five release forces (g), travel to the release / in full, the red part's size | |
-| latch position: "sheet 27" if the box has not moved since 2026-11-26, else step 12's median and spread x / y / z | |
+| latch position: step 12's median and spread x / y / z | |
 | the text of `dric_oakcam_franka_umi` | |
 | anything unexpected | |
 
@@ -3480,8 +3479,8 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.p
 | `command lead, TCP z, at the click, mm` and `push along TCP z at the click, N` | how far the command is ahead along where the fingertips point when the latch gives, and the push the arm feels then (positive: the fingertips push along TCP z) | at 400 N/m, each 10 mm of lead asks for 4 N; what the joint torques do not show of it is friction or lag. The lead includes the arm's offset at rest (sheet 24: about −11 mm in x at home) |
 | `travel along TCP z, touch to click, mm` | how far the arm moves while pressing: the latch's travel and the pads' give | set it against the calipers in sheet 25 Part C |
 | `the fingertips (TCP z) at the touch point along base x y z` | about `1 0 0`: the press goes along base +x, as sheet 25 assumes | otherwise say so before sheet 25 Part A |
-| `latch position`, each block's median and spread (1.4826 × the median distance from it, which the far touches barely move) | where the latch is, and how well a press finds it | a spread under 8 mm across the press is enough (in simulation, 8 mm off gave 5 % clicks); blocks apart by more than their spread: the box moved between sessions |
-| `farther than 15 mm from the median` | a touch that is not on the latch, or a box that moved within a block | step 6 on them |
+| `latch position`, each block's median and spread (1.4826 × the median distance from it, which the far touches barely move) | where the box was: it was moved between episodes on purpose (owner, 2026-12-23), so the spread is the box's moves more than the presses' scatter | the range a model trained on these episodes has seen; the robot's latch is measured in sheet 25 step 12 |
+| `farther than 15 mm from the median` | mostly the box, moved on purpose; else a touch that is not on the latch | step 6 on those the skins barely read |
 | `the skins against the push` | Spearman over the press frames, and counts per newton where the push is over 5 N | a rough counts per newton, for sheet 25 Part B's disc to confirm |
 
 ### Paste back
@@ -3493,9 +3492,9 @@ Keep both JSON files there: they have every press's grids and trace, for
 later.
 
 **Then:** the numbers go into HANDOFF §7 and this sheet's Result, with the rule
-your marks favour. Sheet 25 Part C takes the latch position from here if the
-box has not moved since the recordings; the skins' input to the corrector (F8)
-starts from the taxels the latch covers.
+your marks favour. Sheet 25 Part C measures the latch position on the robot
+(the box was moved between the recorded episodes); the skins' input to the
+corrector (F8) starts from the taxels the latch covers.
 
 **Result, first run (2026-12-22, owner, original GPU PC, steps 1–3; steps 4–6
 wait for the marks).** 100 episodes, every one with its raw skins and frame
@@ -3570,13 +3569,21 @@ try; the rule only matters for new recordings.
 - Block 2's spread is a drift: the touch's y falls with the episode number
   (Spearman −0.60, p 0.001; −0.64 over the 22 touches reading 5,000 counts or
   more). Episodes 70–82 touch at y −98.6 mm (spread 13.6), 83–99 at −115.7
-  (9.3), block 1 at −122.9 (5.6). The box did not move (owner), and the TCP
-  here is the robot's measured pose (`observation.state.cartesian`), not the
-  command: early in block 2 the fingertips met the box about 17 mm further
-  along +y, perhaps through the teleop source's noise (owner), and those
-  presses still opened the latch (70, 71 and 77 marked). So the latch opens
-  that far off its middle along y, or the fingertips touched beside it and
-  slid on; the latch's position is block 1's median. Block 1 drifts less
-  (+0.25, p 0.04).
+  (9.3), block 1 at −122.9 (5.6); block 1 drifts less (+0.25, p 0.04). The
+  owner moved the box between episodes on purpose, so that the model learns
+  more than one path (2026-12-23, correcting "did not move" the day before):
+  these are where the box was, and a block's median is not one latch
+  position. The touch is the robot's measured pose
+  (`observation.state.cartesian`), not the command. The 84 touches reading
+  5,000 counts or more span x 508.7 to 515.2 mm, y −129.4 to −107.2 and z
+  396.9 to 412.6 (p10 to p90); in all, x 506.9 to 519.8, y −139.0 to −77.8,
+  z 388.4 to 422.6.
+- What the moved box changes here: a try is a press within 40 mm of its
+  block's median (`--near-mm`), which takes the box to stay put in a block.
+  Episode 70's touch is 34 mm sideways (y and z) from block 2's arm median,
+  so a press with the box moved farther would be missed; 22, 25 and 89, with
+  no try, may be such. The hardest push's distance from the latch position
+  (worked 8.3, failed 14.1 mm) is blurred the same way; the travel (5.7
+  against 0.2 mm) is not.
 - Odd marked tries: in 28 the command was 24.9 mm behind at the click; 53's
   and 64's barely read on the skins (1,158 and 698 counts).
