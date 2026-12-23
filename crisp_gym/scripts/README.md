@@ -1117,3 +1117,30 @@ gripper.
 
 The SAM3 copy and this one compose: build the fingertip copy, then run
 `build_object_dataset.py --root` on it to get both.
+
+## Start poses: does a failing start lie outside the demonstrations?
+
+`check_start_poses.py` maps where each episode starts (its first `observation.state`
+pose: x, y, z and rot6d, absolute in the base frame) and checks other starts
+against that range: another dataset recorded on the same robot (rollouts), or
+positions read off the robot where it failed.
+
+```bash
+python crisp_gym/scripts/check_start_poses.py \
+    --root /workspace/datasets/franka_electricbox/lerobot \
+    --compare rollouts=/workspace/datasets/franka_electricbox_rollouts/lerobot \
+    --mark fail1=0.452,0.105,0.312 \
+    --out /workspace/datasets/franka_electricbox/start_poses.png
+```
+
+It prints the spread of the training starts (per axis, in mm; orientation as
+tilt about the mean start's tool x and y and spin about its tool z, in
+degrees), the typical gap between neighbouring starts, and for each compared
+start or mark its nearest training start and the axes on which it lies outside
+the training range. The PNG shows top and side views of the positions with the
+outline of the training starts, and the orientations; `start_poses.csv` has
+one row per start. A failing start outside the range is a data-coverage
+problem: record demonstrations from around it. Failing starts inside it point
+elsewhere (perception, distractors, timing). Only compare datasets recorded in
+the same base frame (not Franka against UR). Needs pandas/pyarrow, numpy,
+scipy, matplotlib; not lerobot.
