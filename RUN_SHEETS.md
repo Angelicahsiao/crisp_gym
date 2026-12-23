@@ -3178,6 +3178,9 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
 - **Map:** the taxels each corner lights, so which edge is row 0 and which is
   column 0 (expected 6 rows × 12 columns, row by row: sheet 27 step 7). Taxels
   that never read, and taxels that read untouched.
+- **Noise at rest:** each taxel's standard deviation over `skins_zero_start`
+  and `skins_zero_end`, in N once the counts per newton are known; per pad the
+  median and the largest, and which taxels are the largest.
 - **Counts per newton,** per pad (`skins_left`, `skins_right`): the pad's sum
   less its zero against the force. The slope of a line through 0, the largest
   error from it in %, whether it bends, and whether the way down reads as the
@@ -3221,13 +3224,17 @@ mean and the spread in x, y and z.
 | x stays at about 0 on a fresh command, or a hands-off rest in x is above 0 | the friction holds against the steady force, and under the measured-pose planner the arm stalls short of the latch. In simulation, at 5 and 6 N of friction against 4.44 N, it stopped about 10 mm before the cap and clicked 0 %, except 8–16 % at 5 N with the button believed 10 mm lower (Notion, back-off results log, 2026-12-22): the planner asks for less lead than the friction needs, and the corrector, trained only with friction below the steady force, adds nothing before contact. A limit of the planner, not of the back-off; what fixes it is not tested, the owner decides |
 | friction along x up to 4 N | inside the model's training (0–4 N). In simulation, with 4.44 N of steady force, 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N and 2 of 800 at 4 N (3 of 4 seeds pass, 2026-12-22) |
 | more than 4 N, the arm still sliding as in the first row | outside the model's training; not tested in simulation |
-| stiffness about 340–400 N/m | probably usable; an earlier model lost some clicks at 340 |
-| 280 N/m or less | that model lost about half of them. The owner decides: a higher setting, or training again |
+| stiffness about 400 N/m delivered (the disc's slope) | what the latch needs. In simulation, on an arm delivering 400 N/m (steady 4.44 N, friction 2.63 N), `arm_r36_s2` released 36–48 % of normal latches (B 53 %), but in 22 of 800 stress setups it stayed over 18 N for more than 0.5 s, at most 1.5 s, 20 of them after the release, against the latch's end stop: it fails the 18 N bar on all four seeds (Notion, back-off results log, 2026-12-23). Round 37's `arm_r37_s1` (2026-12-24): 0 of 1,000 stress setups over 18 N for more than 0.5 s on the latch, seeds 2/5/8/11/30, and none on the plain button; it passes the 18 N bar on 3 of 5 seeds on the latch (every failure a releases cell, about 10 points under B with the position right) and on 5 of 5 on the plain button. Whether it presses the latch is the owner's decision |
+| about 260 N/m delivered, as sheet 27 found in the recorded presses (400 set) | on such an arm, in simulation, `arm_r36_s2` and B release the latch 0–2 % and the plain button 0 %: after the touch the command leads by about 4 mm against 10–11 mm, too little push to release. A higher setting (about 615 N/m, if 0.65 of it is delivered) or training again; the owner decides, this sheet changes no setting |
 | the steady part at home and where a press starts more than 2.5 mm (1 N) apart | zeroing the arm's reading at home is not enough; an earlier model stopped clicking with this reading 2 N off |
 | counts within about 15 % of a straight line, on both pads | one number per pad is the calibration |
 | more than that, or a zero that drifts | a curve per pad, or skins like these in the training |
-| the latch releases at 5–15 N with 2–4 mm of travel | inside the simulated button's range |
-| the latch's position known to well under 8 mm sideways (step 12's spread) | needed: 8 mm off, the model clicks 5 % on the simulated button (smaller errors not tested) |
+| the latch releases at 4–16 N, 3–8 mm in | inside the simulated latch's range (`latch.py`, outside the repo: a snap in 63 % of setups, then 2 mm free and an end stop) |
+| the latch's position known to about 2 mm sideways (step 12's spread) | needed, wherever the position comes from (a touch, a camera). In simulation, the latch on the 400 N/m arm, each millimetre off sideways costs `arm_r36_s2` 3.5–5 points of releases: 46.5 % with the position right, 38–42 % at 2 mm off, 30–34 % at 4 mm, 17–25 % at 6 mm (B 44–45, 34–40, 21–33 %); its largest force stayed at most 22.6 N (2026-12-23). A light touch can give it: in simulation the skins placed the latch within a median 0.5 mm at the first touch, and touching, backing off and pressing again released 56 % with the latch read 4 mm off and 51 % at 8 mm; started straight above the latch as read (55 mm up), 67 % and 57 %, as many as with no error at 4 mm (2026-12-24). So with a touch the camera needs about 8 mm. With `arm_r37_s1` the same procedure released 81 / 74 / 54 % with the latch read 0 / 4 / 8 mm off, 1 of 800 stress setups over 18 N for more than 0.5 s (0.73 s). Step 12's spread shows what a touch gives by hand |
+| taxels that never read (step 8's map), on either pad | in simulation the model reads them as no force and backs off too early: `arm_r37_s1` released 31 % of latches with 5 % of the taxels dead, 20 % with 10 % dead, 6 % with 20 % dead (46 % with none; never more than 1 of 800 stress setups over 18 N for more than 0.5 s). Filling each dead taxel with the mean of its live neighbours, from this map, brought it back: 43 % with 10 % dead, 42 % with 20 % (2026-12-24). The filling is simulated only (`proto_notice.py SKIN_FAULT_FILL`, outside the repo); the owner decides whether the robot gets it |
+| taxel noise at rest under about 20 mN (each taxel's spread over the zero runs) | in simulation 20 mN per taxel, with readings under three times it set to zero, changed nothing (`arm_r37_s1`: 47 % of latches released), and the skins still placed the latch within 2 mm in 80 % of first touches; at 40 mN 61 %. At the first touch the largest taxel reads about 67 mN |
+| the skins late against the arm's pose | not measured by this sheet (its rate and longest gap are). In simulation one frame late (67 ms) cost `arm_r37_s1` 10 points of releases with the position right, two frames (133 ms) 20 points, with no stays over 18 N; a delay of up to 200 ms did not change where the skins placed the latch |
+| the latch 20–25 mm from where the model is told | in simulation the fingertips came down on the flat panel beside it and pushed about 14 N (median, largest 23.5 N), never over 18 N for more than 0.5 s (0 of 400 setups; B 4 of 400, up to 46 N). Only a flat panel was simulated, not the handle or the door's edge |
 
 **Paste back** (or write `outputs/sheet25/results.md`), marking what was
 estimated and not measured:
@@ -3244,6 +3251,7 @@ estimated and not measured:
 | each pad's zero at the start and at the end, counts | |
 | pad layout: rows × columns, the edges of row 0 and column 0, size in mm | |
 | taxels that never read, and that read untouched, left / right | |
+| taxel noise at rest, mN: median and largest, left / right | |
 | the skins' topics and message types, rate, longest gap | |
 | latch: five release forces (g), travel to the release / in full, the red part's size | |
 | latch position: step 12's median and spread x / y / z | |
@@ -3256,9 +3264,11 @@ the original GPU PC with the other real-robot data.
 **Then:** nothing more on the robot for the press: sheet 27 measures the
 recorded latch presses offline, in place of sheet 26's robot parts.
 
-**Result:** not run yet; rewritten for the latch on 2026-12-22. `log_skins.py`
-was run against ROS 2 Humble with made-up skins (two topics of different types
-at 200 Hz, none lost), not on the robot.
+**Result:** not run yet; rewritten for the latch on 2026-12-22, its reading
+table updated on 2026-12-23 with the latch's simulation results (stiffness,
+position, a miss) and on 2026-12-24 with round 37 and the skins' faults (dead
+taxels, noise, latency). `log_skins.py` was run against ROS 2 Humble with made-up
+skins (two topics of different types at 200 Hz, none lost), not on the robot.
 
 ---
 
