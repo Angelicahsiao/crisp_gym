@@ -255,6 +255,12 @@ automatically, and `_verify_state_dim` compares the width with the checkpoint.
 - `add_environment_state.py` is the other route (diffusion and ACT only; no
   robot side). Keep it for experiments. Do not build its robot side unless the
   state route fails.
+- *A press / no-press input from the skins* (owner's question, 2026-12-23):
+  `press_encoder.py` with `util/press_models.py` labels frames from the arm's
+  presses and scores small models that read only the two skins, on episodes
+  they never saw (RUN_SHEETS sheet 28, not run yet). If one holds, its
+  p(press) is one number for this route. Neither writing it into a copy of
+  the dataset nor reading it live on the robot is built (ask first).
 
 **To finish.**
 1. [cloud; the next code step, left by the owner for a later session] Make

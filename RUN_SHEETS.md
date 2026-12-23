@@ -3674,3 +3674,93 @@ The same values in random order: 0.137.
   prints, compare_tactile.py's default). Switched the same day with the
   owner's go-ahead: it reads 6 × 12, and real skins get
   `--tactile-shape 6 12`.
+
+---
+
+## Sheet 28 · Press or no press from the skins alone, on unseen episodes (original GPU PC; ROADMAP F2)
+
+**Why.** Can a small model, reading only the skins, tell when the fingertips
+press (owner, 2026-12-23)? Not how the skins differ between episodes: every
+model is scored only on episodes it never saw, and the report pools them,
+with no line per episode.
+
+**What it does.** The labels come from the arm alone, as sheet 27 finds
+presses: the gripper closed, the arm feeling contact, the push along the
+fingertips over 2 N and reaching 5 N. Every frame inside such a press is a
+press, every other frame no press; nothing to mark. The input is the frame's
+two skins as the dataset stores them (72 + 72 counts: the latest raw row,
+about 5 ms old, as the robot reads them live), on a log scale, and nothing
+else. Four models, smallest first:
+- the summed counts against one threshold (the baseline to beat);
+- logistic regression on the taxels (145 weights);
+- a dense network (2,337 weights);
+- a convolution on each pad read as 6 × 12 (369 weights).
+
+Press and no press weigh alike in fitting. The two networks train with each
+pad's counts scaled by a random factor between 1/3 and 3, so a pad reading
+higher or lower in another episode changes little. Two ways of scoring on
+unseen episodes:
+- 5 folds of episodes, each episode scored once, by a model fitted on the
+  other 80;
+- fitted on episodes 0–69, scored on 70–99, recorded later.
+
+**What it cannot give.** Presses the skins read nothing on: no skins-only
+model finds those (the header gives their share). A press is what the arm
+felt: a push under 2 N, or one where the joint torques are poor (near a
+singularity), counts as no press.
+
+**The machine.** The original GPU PC, with the paths of sheets 12–15, 23 and
+27. Read-only on the dataset: it writes a report, a JSON file and the chosen
+model, all in `outputs`. numpy and pandas only, no torch. About 5 to 10
+minutes, most of it the convolution: 1.5 s an epoch on 40,000 frames here,
+30 epochs, 6 fits.
+
+1. Get the newest code. The last line names the commit that last changed the
+scripts: `4adf82b` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/press_encoder.py crisp_gym/util/press_models.py
+```
+
+2. All four models, both ways of scoring. The best over the folds is fitted
+again on all 100 episodes and saved with its scores. The printout also goes to
+a file.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/press_encoder.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/press_encoder_report.json --save /workspace/team/anglica/outputs/press_encoder.json | tee /workspace/team/anglica/outputs/press_encoder.txt
+```
+
+**Works:** while it runs, eight lines `fitting … split` (not in the file).
+Then `100 episodes, 50,125 frames at 15 fps`, the labels, two tables with a
+row per model, `best over the folds: …`, `wrote … press_encoder.json` and
+`wrote … press_encoder_report.json`.
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| `labels from the arm alone: N presses in M episodes` | the arm's presses at any target: sheet 27 found 97 latch presses and 19 failed tries at the latch, so N is at least 116 | far fewer: say so |
+| `frames: press …, the skins read but no press …, the skins read nothing …` | the three kinds of frame. The middle one is the hard one: the skins read while nobody pushes along the fingertips (holding, the door's pull, a touch on the way) | |
+| `the skins read nothing on X % of the press frames` | the ceiling: no model finds those, so `found` stays under 100 − X % unless it calls frames with no touch | a large X: the push starts before the skins read, or they miss presses (sheet 27: they saw 95 of 97) |
+| `found` | press frames called a press | |
+| `alarm: touch` | frames where the skins read but nobody pushes, called a press | the column `sum` cannot get low. A model that does reads where and how the pads are pressed, not only how hard |
+| `alarm: none` | frames the skins read nothing on, called a press | near 0 for every model |
+| `balanced` | (found + 1 − the alarm rate over all frames with no press) / 2: 0.5 is chance, 1 is perfect | the headline; `sum` is the baseline |
+| `presses missed` | arm presses with no frame called | |
+| the folds against the later episodes | close: the model holds on episodes recorded later, the box moved | much lower later: it learned something of the earlier sessions; say so |
+| `best over the folds` | the model saved | a smaller model within 0.01: it is the better choice. Fit that one alone (step 2 with `--models NAME`, same `--save`) |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/press_encoder.txt`. Keep
+`press_encoder.json` (the model with its scores) and the report JSON there.
+
+**Then:** the scores go into HANDOFF §7 and this sheet's Result. If a model
+tells press from no press well on unseen episodes, two next steps, neither
+built yet (ask first): p(press) written into a copy of the dataset as one more
+state input for the policy (ROADMAP F2), and read live on the robot PC (the
+models need numpy only).
+
+**Result:** not run yet. Tested on small made-up datasets only: a Franka-like one
+from the tests (joint torques from a known push), and random frames for the
+speed.

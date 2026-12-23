@@ -1759,6 +1759,31 @@ RUN_SHEETS sheet 27 step 7.
 python crisp_gym/scripts/pad_layout.py latch_presses.json
 ```
 
+`press_encoder.py` asks whether a small model tells, from the skins alone,
+when the fingertips press. It labels each frame from the arm (inside an arm
+press as above: press; else no press) and fits four models on the frame's two
+skins as stored, log counts (`crisp_gym/util/press_models.py`: the summed
+counts, logistic regression, a dense network, a convolution on each 6 × 12
+pad). It scores each on episodes it never saw: 5 folds of episodes, and the
+last 30 % of the episodes (`--test-from`). One pooled table per split.
+`--save` fits the best again (or `--models NAME` alone) on every episode and
+writes it as JSON with its weights. numpy and pandas, no torch. RUN_SHEETS
+sheet 28.
+
+```bash
+python crisp_gym/scripts/press_encoder.py /path/to/datasets/franka_electricbox/lerobot \
+    --json press_encoder_report.json --save press_encoder.json
+```
+
+Reading a saved model, on any machine with numpy (the robot PC too):
+
+```python
+from crisp_gym.util import press_models as pm
+
+model = pm.load("press_encoder.json")
+p_press = model.prob(pm.features(left_72_counts, right_72_counts))  # one value per frame
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:
