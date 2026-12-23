@@ -3022,7 +3022,8 @@ assumes have to be measured:
   controller's friction compensation off and on (Part A);
 - **the skins:** which taxel is where, and how many counts make a newton
   (Part B). The model reads 12 × 6 taxels in newtons, zero when untouched. The
-  real pads are 8 × 9 in raw counts, so **it cannot read them yet**; Part B
+  real pads are 6 × 12 in raw counts, row by row (sheet 27 step 7: another
+  order than the simulation's), so **it cannot read them yet**; Part B
   collects what that needs;
 - **the latch:** its release force and travel (Part C).
 
@@ -3175,8 +3176,8 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
 `samples.csv` over the same seconds.
 
 - **Map:** the taxels each corner lights, so which edge is row 0 and which is
-  column 0 (expected 8 rows × 9 columns, row by row, HANDOFF §7). Taxels that
-  never read, and taxels that read untouched.
+  column 0 (expected 6 rows × 12 columns, row by row: sheet 27 step 7). Taxels
+  that never read, and taxels that read untouched.
 - **Counts per newton,** per pad (`skins_left`, `skins_right`): the pad's sum
   less its zero against the force. The slope of a line through 0, the largest
   error from it in %, whether it bends, and whether the way down reads as the
@@ -3470,11 +3471,11 @@ at each of the 95 clicks the skins saw), eight folds best first, and a `best:`
 line.
 
 **Read:** the best fold is how the values are stored; `wins` near 100 % means
-the episodes agree on it. `8 x 9` best: the code's layout holds and nothing
-changes. Another fold best: the centroids, the never-lit rows and sheet 14's
-8 × 9 grid were read in the wrong layout, and `press_events.COLUMNS` and
-`--tactile-shape` change to the winner (ask first). Row by row cannot be told
-from the transposed grid read column by column (`6 x 12` is also `12 x 6`
+the episodes agree on it. The fold marked `<- what the code assumes` is 6 x 12
+since the owner's go-ahead (2026-12-23; it was 8 x 9 before). Another fold
+best: what the code read in that layout was wrong, and `press_events.COLUMNS`
+and `--tactile-shape` change to the winner (ask first). Row by row cannot be
+told from the transposed grid read column by column (`6 x 12` is also `12 x 6`
 column by column; the printout names both); which edge is the front is sheet
 25 Part B's map.
 
@@ -3669,6 +3670,7 @@ The same values in random order: 0.137.
 - The button simulation stores its skins as 12 rows of 6, row by row
   (sim/button_task.py), so a model fitted on simulated taxels would read the
   real ones in another order.
-- The code still reads 8 × 9 (`press_events.COLUMNS`, the pads
-  latch_summary.py prints, compare_tactile.py's default) until the owner
-  agrees to switch it.
+- The code read 8 × 9 (`press_events.COLUMNS`, the pads latch_summary.py
+  prints, compare_tactile.py's default). Switched the same day with the
+  owner's go-ahead: it reads 6 × 12, and real skins get
+  `--tactile-shape 6 12`.

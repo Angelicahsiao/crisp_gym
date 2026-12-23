@@ -26,7 +26,8 @@ Definitions, the same on the robot (sheet 26) and offline (sheet 27):
   * lit taxel: reading - zero above 5 x its noise and above 1 count.
   * centroid: the mean row and column weighted by (reading - zero), negatives
     as 0, with row = index // columns and column = index % columns (the real
-    pads: 8 rows x 9 columns, row-major as stored).
+    pads: 6 rows x 12 columns, row by row as stored; RUN_SHEETS sheet 27 step 7
+    ruled out the 8 x 9 first assumed).
   * arm press: frames with the gripper closed and the arm feeling contact
     whose push along the fingertips is at least `low_n`, stretched as contacts
     are, that reach `high_n`. A try: an arm press pushing hardest near the
@@ -39,7 +40,7 @@ from __future__ import annotations
 
 import numpy as np
 
-COLUMNS = 9
+COLUMNS = 12  # the skins store 6 rows of 12, row by row (sheet 27 step 7)
 
 
 def zero_and_noise(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

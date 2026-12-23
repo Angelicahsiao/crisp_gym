@@ -161,16 +161,16 @@ the raw taxels through a dense layer (no layout assumed), and scores them on
 held-out episodes per kind of frame: skin and arm both in contact, skin only,
 arm only, neither. Readings on a log scale unless `--no-log`. `motion_net`
 is the control for `encoder`: the same network with the skins blanked; `none`
-predicts nothing. The real skins need `--tactile-shape 8 9` (default 12 × 6,
-the simulation's). With `--target command [--stiffness K]` the models predict
+predicts nothing. The real skins need `--tactile-shape 6 12` (6 rows of 12, row
+by row: RUN_SHEETS sheet 27 step 7; default 12 × 6, the simulation's). With `--target command [--stiffness K]` the models predict
 K × (command − measured) instead, the target of `relabel_command.py`, also in
 mm (RMSE / K): how close a label predicted without the command comes to it
 (RUN_SHEETS sheet 23).
 
 ```bash
-python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
+python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 6 12 \
     --json scores.json
-python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 8 9 \
+python score_tactile_force.py datasets/franka_electricbox/lerobot --tactile-shape 6 12 \
     --target command --stiffness 400
 ```
 
@@ -244,7 +244,7 @@ pull), and the skins' contact then, if they saw it (without joint torques:
 their first contact with the gripper closed); with sheet 26's
 definitions (`crisp_gym/util/press_events.py`) its touch, click, snap and
 release, both
-pads at the click (sum, lit taxels, centroid, the 8 × 9 grids), the command
+pads at the click (sum, lit taxels, centroid, the 6 × 12 grids), the command
 lead and the push from the joint torques there, the travel from touch to click,
 where the fingertips point, and the TCP at the touch. Over all episodes:
 how often the skins saw the arm's press, spreads, the latch position per block

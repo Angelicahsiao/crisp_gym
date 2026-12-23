@@ -28,7 +28,7 @@ summary of six parts, the same bins for both recordings:
 
     python crisp_gym/crisp_gym/scripts/compare_tactile.py \
         /workspace/datasets/franka_electricbox/lerobot \
-        /workspace/datasets/umi_electricbox/lerobot --tactile-shape 8 9 \
+        /workspace/datasets/umi_electricbox/lerobot --tactile-shape 6 12 \
         --json compare.json --html compare.html
     python crisp_gym/crisp_gym/scripts/compare_tactile.py --render compare.json --html page.html
 """
@@ -326,7 +326,7 @@ def _transfer(
 def compare(
     roots: list,
     labels: tuple = ("Franka", "UMI"),
-    shape: tuple = (8, 9),
+    shape: tuple = (6, 12),
     folds: int = 2,
     epochs: int = 40,
     seed: int = 0,
@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("roots", nargs="*", help="two dataset roots, the robot (FR3) recording first")
     p.add_argument("--labels", nargs=2, default=["Franka", "UMI"], help="no spaces")
-    p.add_argument("--tactile-shape", nargs=2, type=int, default=[8, 9], help="rows cols")
+    p.add_argument("--tactile-shape", nargs=2, type=int, default=[6, 12], help="rows cols")
     p.add_argument("--folds", type=int, default=2)
     p.add_argument("--epochs", type=int, default=40, help="training epochs of the encoder")
     p.add_argument("--seed", type=int, default=0)

@@ -7,7 +7,8 @@ column (a snake's row ends meet the next row); a field that reads alike scores
 1 and a single lit taxel 0; patches stored 6 x 12, 8 x 9 or 8 x 9 snake are
 found as such in every resample of the episodes; the JSON latch_presses.py
 writes is read pad by pad, skipping episodes with no press; and the printout
-always shows the owner's 8 x 9 and names the winner. numpy only.
+always shows the fold the code assumes (press_events.COLUMNS) and names
+the winner. numpy only.
 """
 
 import importlib.util
@@ -179,17 +180,20 @@ def test_the_json_is_read_pad_by_pad_skipping_episodes_without_a_press(tmp_path)
         pl.read_grids(empty)
 
 
-def test_the_printout_names_the_winner_and_always_shows_the_owners_fold(tmp_path, capsys):
-    grids, groups, sides = _patches("6 x 12")
+def test_the_printout_names_the_winner_and_always_shows_the_fold_the_code_assumes(tmp_path, capsys):
+    grids, groups, sides = _patches("8 x 9")
     out = tmp_path / "layout.json"
-    assert (
-        pl.main([str(_report(tmp_path, grids, groups, sides)), "--top", "2", "--json", str(out)])
-        == 0
-    )
+    report = _report(tmp_path, grids, groups, sides)
+    assert pl.main([str(report), "--top", "1", "--json", str(out)]) == 0
     text = capsys.readouterr().out
-    assert "6 x 12" in text and "8 x 9" in text  # the owner's, though not in the top 2
-    assert "best: 6 x 12" in text
-    assert "12 x 6 column by column" in text  # the same fold, read the other way
+    assert "6 x 12" in text and "<- what the code assumes" in text  # though not the best
+    assert "best: 8 x 9" in text
+    assert "9 x 8 column by column" in text  # the same fold, read the other way
     saved = json.loads(out.read_text())
-    assert saved["layouts"][0]["name"] == "6 x 12"
+    assert saved["layouts"][0]["name"] == "8 x 9"
     assert "pos" not in saved["layouts"][0]  # numbers only
+
+
+def test_the_fold_shown_as_assumed_is_the_one_the_code_reads():
+    pe = _load_by_path("press_events", REPO / "crisp_gym" / "util" / "press_events.py")
+    assert pl.ASSUMED == f"{72 // pe.COLUMNS} x {pe.COLUMNS}"

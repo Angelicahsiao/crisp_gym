@@ -39,7 +39,8 @@ MONO0 = 4_325_796_732_235_277  # a real data_fn_start_monotonic_ns
 STARTS = [MONO0, MONO0 + 60_000 * MS, MONO0 + 7_200_000 * MS]  # episode 2: 2 h later
 HOME_Q = np.array([0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785])
 K = 400.0  # N/m: the command leads by push / K along TCP z
-RIGHT, LEFT = (20, 21, 29, 30), (22, 23)  # rows 2-3 x columns 2-3; row 2, columns 4-5
+# rows 2-3 x columns 2-3; row 2, columns 4-5, on 6 rows of 12 (sheet 27 step 7)
+RIGHT, LEFT = (26, 27, 38, 39), (28, 29)
 EARLY = 40  # episode 1's touch with the gripper open, right pad
 UNTOUCHED = 50  # the left pad's taxel 50 reads 38 all the time
 DROPPED = 30  # episode 2's frames CSV lacks this frame
@@ -290,7 +291,7 @@ def test_the_report_prints_the_summary_and_the_episodes_shown(tmp_path, capsys):
     text = capsys.readouterr().out
     assert "latch press found by the arm in 3 of 3 episodes" in text
     assert "the skins saw it in 3 of 3" in text
-    assert "episode 1" in text and "8 rows of 9" in text
+    assert "episode 1" in text and "6 rows of 12" in text
     assert text.count("\n  ep ") == 1  # the per-episode table's header
     # the trace: one plain number per 1/15 s from touch - 0.5 s to release + 0.5 s
     trace = text.split("episode 1, block 1")[1].split("\n  right: ")[1].split("\n")[0]

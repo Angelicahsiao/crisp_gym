@@ -36,7 +36,7 @@ monotonic time when it was gathered, the skins' rows their
     below. Without joint torques: the first contact with the gripper closed;
   * the press with sheet 26's definitions (press_events.py): touch, click,
     snap, release; each pad at the click (sum, lit taxels, centroid, the
-    8 x 9 grid); the command lead (command - measured) at the click in the
+    6 x 12 grid); the command lead (command - measured) at the click in the
     TCP frame (z: where the fingertips point) and the base frame, and its
     largest TCP z in the press; the push at the TCP from the joint torques,
     each episode's rest removed; the travel along TCP z from touch to click;
@@ -47,7 +47,7 @@ tries that worked against those that failed, the presses the skins saw, the
 same numbers as spreads, the latch position per block of episodes recorded
 without a pause over `--block-gap-s`, the skins against the push on the press
 frames, and the push against the command lead (a check of the torques' sign).
-`--json` keeps every number, with each press's 8 x 9 grids and its trace.
+`--json` keeps every number, with each press's 6 x 12 grids and its trace.
 """
 
 from __future__ import annotations

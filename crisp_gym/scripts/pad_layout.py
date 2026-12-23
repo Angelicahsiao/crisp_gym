@@ -34,7 +34,7 @@ import numpy as np
 
 TAXELS = 72
 SIDES = ("left", "right")
-OWNER = "8 x 9"  # the layout the code assumes (press_events.COLUMNS), row by row
+ASSUMED = "6 x 12"  # the layout the code reads (press_events.COLUMNS), row by row
 FIRM = 0.95  # a winner in this share of the resamples is firm
 MAX_ASPECT = 2.0  # a fingertip pad is at most this many times as long as wide
 
@@ -179,17 +179,17 @@ def _fold(row: dict) -> str:
 
 
 def verdict(result: dict) -> list[str]:
-    """The winner against the owner's fold, and whether the resamples and the pads agree."""
+    """The winner against the fold the code assumes, and whether the resamples and pads agree."""
     rows = result["layouts"]
     best = rows[0]
-    owner = next((r for r in rows if r["name"] == OWNER), None)
-    if owner is best:
-        lines = [
-            f"best: {OWNER}, the owner's: the values are stored row by row as the code assumes"
-        ]
+    assumed = next((r for r in rows if r["name"] == ASSUMED), None)
+    if assumed is best:
+        lines = [f"best: {ASSUMED}: the values are stored row by row as the code assumes"]
     else:
         against = (
-            "" if owner is None else f", {best['both']:.3f} against {owner['both']:.3f} for {OWNER}"
+            ""
+            if assumed is None
+            else f", {best['both']:.3f} against {assumed['both']:.3f} for {ASSUMED}"
         )
         lines = [f"best: {_fold(best)}{against}"]
     lines.append(
@@ -208,7 +208,7 @@ def verdict(result: dict) -> list[str]:
 
 
 def describe(result: dict, top: int = 8) -> str:
-    """The folds best first (the owner's always shown), chance, and the verdict."""
+    """The folds best first (the one the code assumes always shown), chance, the verdict."""
     s, aspect = result["sides"], result.get("max_aspect")
     shapes = "every fold" if aspect is None else f"folds at most {aspect:g} times as long as wide"
     lines = [
@@ -221,8 +221,8 @@ def describe(result: dict, top: int = 8) -> str:
         f"{'rows x columns':<18}{'both':>8}{'left':>8}{'right':>8}{'wins':>9}",
     ]
     rows = result["layouts"]
-    for r in rows[:top] + [r for r in rows[top:] if r["name"] == OWNER]:
-        mark = "  <- what the code assumes" if r["name"] == OWNER else ""
+    for r in rows[:top] + [r for r in rows[top:] if r["name"] == ASSUMED]:
+        mark = "  <- what the code assumes" if r["name"] == ASSUMED else ""
         lines.append(
             f"{r['name']:<18}{_num(r['both'])}{_num(r['left'])}{_num(r['right'])}"
             f"{r['wins'] * 100:>8.1f}%{mark}"

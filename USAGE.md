@@ -1645,7 +1645,7 @@ Things to know when reading it:
   `.right` (the handheld recorder's layout), else `left_tactile` /
   `right_tactile`. `--tactile-keys` overrides; a bare name matches a unique
   dotted suffix (`extra.left_tactile`). Any shape works — the values are
-  flattened. `--tactile-shape 8 9` only checks the stored size. The zero is the
+  flattened. `--tactile-shape 6 12` only checks the stored size. The zero is the
   mean of the first `--baseline-frames` frames of each episode, so an episode
   that starts in contact hides that contact. Frames whose
   `<tactile>.sync_valid` is false are left out of steps C and D.
@@ -1723,7 +1723,7 @@ that worked against those that failed, and says how often the skins saw the
 press. Then:
 the join of the frames' skins to the raw rows, each taxel's zero and noise,
 touch, click, snap and release, both pads at the click (sum, lit taxels,
-centroid, the 8 × 9 grids), the command lead and the push from the joint
+centroid, the 6 × 12 grids), the command lead and the push from the joint
 torques there, the travel from touch to click, where the fingertips point, the
 latch position per block of episodes (median and robust spread), and the push
 against the command lead (the torques' sign check). Read-only, numpy + pandas. `--show` prints episodes in
@@ -2171,12 +2171,13 @@ and neither. If the skins add clearly to the motion on the `both` frames and
 predict little load on the `skin only` frames, a correction model can use them.
 `motion_net` is the control for `encoder`: the same network with the skins
 blanked, so a gain from the encoder's non-linear use of the motion is not
-counted as the skins'. The real skins are 8 rows × 9 columns (`--tactile-shape
-8 9`; the default 12 × 6 is the simulation's).
+counted as the skins'. The real skins are 6 rows × 12 columns, row by row
+(`--tactile-shape 6 12`, RUN_SHEETS sheet 27 step 7; the default 12 × 6 is the
+button simulation's, another order).
 
 ```bash
 python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
-    --tactile-shape 8 9 --json scores.json
+    --tactile-shape 6 12 --json scores.json
 ```
 
 The same models on the command instead (`--target command --stiffness K`):
@@ -2184,11 +2185,11 @@ they predict K × (command − measured), the push the recorded command asked
 for, which `relabel_command.py` fits; `none` (the measured pose as the label)
 is the error to beat, also in mm. This is ROADMAP F8 step 2 on real robot data
 (RUN_SHEETS sheet 23). For a labelled copy from real skins, give
-`relabel_command.py` `--log-readings --tactile-shape 8 9`.
+`relabel_command.py` `--log-readings --tactile-shape 6 12`.
 
 ```bash
 python crisp_gym/scripts/score_tactile_force.py /path/to/datasets/franka_electricbox/lerobot \
-    --tactile-shape 8 9 --target command --stiffness 400
+    --tactile-shape 6 12 --target command --stiffness 400
 ```
 
 **Two recordings' skins side by side (`compare_tactile.py`).** The robot

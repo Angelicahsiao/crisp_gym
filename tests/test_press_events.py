@@ -3,8 +3,8 @@
 Checked on hand-built pad sums whose answer is known: contact stretches merge
 and drop as defined, the snap is the largest fall that ends above 30 % of the
 peak (so never the release), the click is the snap's start or else the peak,
-lit taxels need 5 x their noise AND one count, the centroid uses the 8 x 9
-row-major layout, a trace is the median per bin, the latch press is the
+lit taxels need 5 x their noise AND one count, the centroid uses the 6 x 12
+layout, row by row (RUN_SHEETS sheet 27 step 7), a trace is the median per bin, the latch press is the
 first contact with the gripper closed and the arm feeling it (without joint
 torques); an arm press must reach the press force but spans the lower one, the
 first press near the latch is taken, and the skins' contact linked to it is
@@ -131,12 +131,13 @@ def test_a_lit_taxel_needs_five_times_its_noise_and_one_count():
     assert pe.lit(delta, noise).tolist() == [False, True, False, True]
 
 
-def test_the_centroid_uses_rows_of_nine_and_ignores_negatives():
+def test_the_centroid_uses_rows_of_twelve_and_ignores_negatives():
+    # the skins store 6 rows of 12, row by row (RUN_SHEETS sheet 27 step 7)
     delta = np.zeros(72)
-    delta[21] = 10.0  # row 2, column 3
+    delta[27] = 10.0  # row 2, column 3
     delta[5] = -50.0
     assert pe.centroid(delta) == pytest.approx((2.0, 3.0))
-    delta[23] = 10.0  # row 2, column 5
+    delta[29] = 10.0  # row 2, column 5
     assert pe.centroid(delta) == pytest.approx((2.0, 4.0))
     assert pe.centroid(np.zeros(72)) is None
 

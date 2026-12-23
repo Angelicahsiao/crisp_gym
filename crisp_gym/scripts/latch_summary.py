@@ -21,6 +21,7 @@ import latch_attempts as la  # beside this file
 import numpy as np
 import pandas as pd
 
+from crisp_gym.util import press_events as pe
 from crisp_gym.util import tactile_raw as tr
 
 if TYPE_CHECKING:
@@ -458,9 +459,12 @@ def _describe_episode(e: dict) -> list[str]:
         lines.append(
             f"  {s}: " + ",".join("" if v is None else str(round(v)) for v in p[s]["trace"])
         )
-    lines.append("  the pads at the click, reading - zero, 8 rows of 9 (row-major as stored):")
+    rows = len(p[SIDES[0]]["grid_at_click"]) // pe.COLUMNS
+    lines.append(
+        f"  the pads at the click, reading - zero, {rows} rows of {pe.COLUMNS} (row by row as stored):"
+    )
     for s in SIDES:
-        grid = np.asarray(p[s]["grid_at_click"]).reshape(-1, 9)
+        grid = np.asarray(p[s]["grid_at_click"]).reshape(-1, pe.COLUMNS)
         lines.append(f"  {s}:")
         lines += ["    " + " ".join(f"{v:6.0f}" for v in row) for row in grid]
     return lines
