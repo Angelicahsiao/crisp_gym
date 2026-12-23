@@ -1267,21 +1267,23 @@ established so far — verify before contradicting them:
   that worked) and pushes farther from the latch (14.1 against 8.3 mm); the
   skins see both kinds and snap in 10 of the 20 tries that worked and 7 of the
   19 that failed, so they do not tell them apart. In the press the pads' front
-  rows read (centroid row 0.7 left, 1.1 right, of 0–7; most never-lit taxels
-  in rows 5–7), the right pad about twice the left; a snap in 60 of 95. At the
-  click, median: 8 N along the fingertips with the command 14 mm ahead, 5.3 mm
-  of travel from the touch. The TCP at the touch (median; spread): episodes
-  0–69 at 511.5, −122.9, 404.0 mm (2.1, 5.6, 6.2); in 70–99 y drifts with the
-  episode, −98.6 in 70–82 and −115.7 in 83–99. The owner moved the box between
-  episodes on purpose, so that the model learns more than one path
-  (2026-12-23): the touches are where the box was (p10 to p90 of the 84
-  reading 5,000 counts or more: y −129 to −107 mm, z 397 to 413, x within 7
-  mm), not one latch position, and the tries, found within 40 mm of a block's
-  median, can miss a press with the box moved farther (22, 25 and 89 have
-  none); sheet 25 measures the latch on the robot. The summed counts track the
-  push only loosely (Spearman 0.30). In episode 72 the latch press read only
-  right taxel 64, the one sheet 15 found reading often: the pads' front did
-  not touch, as in several block-2 presses. Details: sheet 27's Results.
+  rows read (centroid row 0.7 left, 1.1 right, of 0–7, provisional: the pad
+  layout, below; most never-lit taxels in rows 5–7), the right pad about twice
+  the left; a snap in 60 of 95. At the click, median: 8 N along the fingertips
+  with the command 14 mm ahead, 5.3 mm of travel from the touch. The TCP at
+  the touch (median; spread): episodes 0–69 at 511.5, −122.9, 404.0 mm (2.1,
+  5.6, 6.2); in 70–99 y drifts with the episode, −98.6 in 70–82 and −115.7 in
+  83–99. The owner moved the box between episodes on purpose, so that the
+  model learns more than one path (2026-12-23): the touches are where the box
+  was (p10 to p90 of the 84 reading 5,000 counts or more: y −129 to −107 mm, z
+  397 to 413, x within 7 mm), not one latch position, and the tries, found
+  within 40 mm of a block's median, can miss a press with the box moved
+  farther (89's two presses sit 48–52 mm from it; 22 and 25 have no arm press
+  at all, though the skins read one); sheet 25 measures the latch on the
+  robot. The summed counts track the push only loosely (Spearman 0.30). In
+  episode 72 the latch press read only right taxel 64, the one sheet 15 found
+  reading often: the pads' front did not touch, as in several block-2 presses.
+  Details: sheet 27's Results.
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
@@ -1353,18 +1355,21 @@ established so far — verify before contradicting them:
   before relabelling. Page: an artifact built with `--render --fragment`.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
-  at the TCP from the joint torques, scored on held-out episodes where skin and
-  arm both feel contact: motion alone R² −0.15, + summed readings 0.10, + the
-  8 × 9 grids through a small convolution 0.60 (9.9 N RMSE, median force
+  at the TCP from the joint torques, scored on held-out episodes where skin
+  and arm both feel contact: motion alone R² −0.15, + summed readings 0.10, +
+  the 8 × 9 grids through a small convolution 0.60 (9.9 N RMSE, median force
   14.5 N), + the raw taxels with no layout 0.58. Where the skins read with no
   load, the encoders predict the torque floor (4.0 against 4.3 N). CORRECTION
   to the two entries below: the SUM tracks the load weakly, but WHERE the pads
-  press carries it, so F8 on real data needs the encoder or the taxels, not the
-  ridge on sums. Not yet separated: part of the gain may be the encoders'
+  press carries it, so F8 on real data needs the encoder or the taxels, not
+  the ridge on sums. Not yet separated: part of the gain may be the encoders'
   non-linear use of the motion (they also beat `motion` where the skins read
   nothing, arm only 0.14 against 0.03). Real skin layout (owner): 8 rows × 9
   columns, row-major as stored (`--tactile-shape 8 9`; the code's default
-  12 × 6 is the simulation's).
+  12 × 6 is the simulation's). 2026-12-23: in one recorded click
+  (`franka_electricbox` episode 70, RUN_SHEETS sheet 27 step 6) the 72 values
+  form one patch per pad only when read as 6 rows of 12; as 8 rows of 9 the
+  row break splits it. Not checked over all contacts.
 - **On `franka_electricbox` the fingertip skins measure the grip, not the arm's
   load (2026-12-06, owner, RUN_SHEETS sheet 13, `inspect_tactile.py` against
   the TCP force from the joint torques).** Of all frames: skin and arm both

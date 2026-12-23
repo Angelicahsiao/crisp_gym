@@ -3587,3 +3587,28 @@ try; the rule only matters for new recordings.
   against 0.2 mm) is not.
 - Odd marked tries: in 28 the command was 24.9 mm behind at the click; 53's
   and 64's barely read on the skins (1,158 and 698 counts).
+
+**Result, step 6 (2026-12-23, owner, original GPU PC; `--show 22 25 89 70`).**
+
+- 22 and 25 have no arm press at all, so the 40 mm window is not why they have
+  no try. In 22 the skins read a press-sized contact at 10.80–12.30 s (peak
+  25,517) that the arm does not feel (no joint 2 Nm off its start); in 25 the
+  arm feels the first contact (12.49–13.86 s, peak 17,590), but the push
+  along the fingertips never passes 2 N and reaches 5 N.
+- In 89 two arm presses (5.93–6.59 and 7.00–7.40 s, 11.5 and 10.1 N) push
+  hardest 48 and 52 mm from block 2's median, just outside the window, and
+  the skins barely read them (peaks 177 and 577); its strongest contact
+  (11.44–12.82 s, peak 5,918) has no arm press. The moved box may have hidden
+  its tries; it is the only one of the three.
+- 70: try 0 pushed hardest 20 mm from block 2's median and failed; try 1,
+  33 mm from it, worked (37.1 N, 9.5 mm of travel, no snap). With the box
+  moved, the distance from a block's median says little about a try.
+- The pads at 70's click form one patch each only when the 72 values are read
+  as 6 rows of 12: row 0, columns 5–11 (left) and 6–11 (right), fading over
+  rows 1–2. Read as 8 rows of 9, as the code does after the owner's layout,
+  the break between rows 0 and 1 falls between taxels 8 and 9, two of the
+  strongest readings on both pads, and the patch splits in two; taxel i
+  agrees more with i + 12 than with i + 9 (0.31 and 0.28 against 0.21 and
+  0.11, sum of products over sum of squares). One click only: until all
+  contacts are checked, the centroids' rows and columns here are provisional.
+  That the front of the pad reads and the back never lights holds either way.
