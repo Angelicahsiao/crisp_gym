@@ -819,6 +819,38 @@ def test_a_fingertip_copy_is_not_built_twice(tips_built, tmp_path):
         bfc.build(base / "copy", crops, tmp_path / "copy2")
 
 
+# ── crop streams are encoded like their source camera ────────────────────────
+
+H264_INFO = {"video.height": 240, "video.width": 320, "video.codec": "h264", "video.pix_fmt": "yuv420p",
+             "video.fps": 15, "video.channels": 3, "has_audio": False, "video.g": 2, "video.crf": 21,
+             "video.preset": None, "video.fast_decode": 0, "video.video_backend": "pyav",
+             "video.extra_options": {"bf": 0}, "is_depth_map": False}
+
+
+@needs_lerobot
+def test_an_h264_camera_gives_h264_crops_with_its_own_settings(tmp_path):
+    from lerobot.datasets.video_utils import get_video_info
+
+    bod = _load("build_object_dataset")
+    enc = bod.video_encoder_for(H264_INFO)
+    assert (enc.vcodec, enc.pix_fmt, enc.g, enc.crf, enc.extra_options) == ("h264", "yuv420p", 2, 21, {"bf": 0})
+    path = tmp_path / "crop.mp4"
+    bod.encode_frames(np.stack([scene(t) for t in range(20)]), path, 15, enc)
+    info = get_video_info(path, enc)
+    assert info["video.codec"] == "h264" and info["video.crf"] == 21 and info["video.g"] == 2
+
+
+@needs_lerobot
+def test_an_av1_camera_keeps_av1_and_a_bad_info_falls_back_loudly(caplog):
+    bod = _load("build_object_dataset")
+    enc = bod.video_encoder_for({**H264_INFO, "video.codec": "av1", "video.crf": 30, "video.preset": 12,
+                                 "video.extra_options": {}})
+    assert (enc.vcodec, enc.crf, enc.preset) == ("libsvtav1", 30, 12)
+    with caplog.at_level("WARNING"):
+        enc = bod.video_encoder_for({**H264_INFO, "video.codec": "mjpeg_xyz"})
+    assert enc.vcodec == "libsvtav1" and "cannot be reused" in caplog.text
+
+
 # ── training: the record goes next to the checkpoint ─────────────────────────
 
 

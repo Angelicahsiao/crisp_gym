@@ -55,7 +55,8 @@ logger = logging.getLogger("build_object_dataset")
 
 STATE = "observation.state"
 STAT_QUANTILES = {"q01": 0.01, "q10": 0.10, "q50": 0.50, "q90": 0.90, "q99": 0.99}
-CODEC_ENCODERS = {"av1": "libsvtav1", "h264": "libx264", "hevc": "libx265"}
+# lerobot 0.6 codec names for a camera info "video.codec" (h264, hevc pass through as they are)
+CODEC_ENCODERS = {"av1": "libsvtav1"}
 
 
 def stats_of(values: np.ndarray, keys) -> dict:
@@ -94,22 +95,35 @@ def image_stats(frames_hwc: np.ndarray) -> dict:
 
 
 def video_encoder_for(camera_info: dict):
-    """The source camera's encoder settings (codec, pixel format, GOP, CRF), lerobot's defaults otherwise."""
+    """The source camera's encoder settings (codec, pixel format, GOP, CRF, extra options).
+
+    Uses lerobot's own RGBEncoderConfig.from_video_info, which reads the
+    camera's info block with lerobot's codec names ("h264", "hevc",
+    "libsvtav1"; "av1" is an alias). Falls back to lerobot's defaults (AV1,
+    CRF 30) only when the settings cannot be reused, with a warning: a crop
+    stream then differs from its source in codec and quality.
+    """
     from lerobot.configs.video import RGBEncoderConfig, rgb_encoder_defaults
 
     info = camera_info or {}
-    codec = CODEC_ENCODERS.get(str(info.get("video.codec", "")))
-    if codec is None:
+    if not info.get("video.codec"):
+        logger.warning("the source camera's info has no video.codec; encoding new streams with lerobot's "
+                       "defaults (AV1, CRF 30)")
         return rgb_encoder_defaults()
-    kwargs = {"vcodec": codec, "pix_fmt": info.get("video.pix_fmt", "yuv420p")}
-    for key, name in (("video.g", "g"), ("video.crf", "crf"), ("video.preset", "preset"),
-                      ("video.fast_decode", "fast_decode")):
-        if key in info and info[key] is not None:
-            kwargs[name] = info[key]
     try:
+        if hasattr(RGBEncoderConfig, "from_video_info"):
+            return RGBEncoderConfig.from_video_info(info)
+        kwargs = {"vcodec": CODEC_ENCODERS.get(str(info["video.codec"]), str(info["video.codec"])),
+                  "pix_fmt": info.get("video.pix_fmt", "yuv420p")}
+        for key, name in (("video.g", "g"), ("video.crf", "crf"), ("video.preset", "preset"),
+                          ("video.fast_decode", "fast_decode"), ("video.extra_options", "extra_options")):
+            if info.get(key) not in (None, {}):
+                kwargs[name] = info[key]
         return RGBEncoderConfig(**kwargs)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("source encoder settings %s not accepted (%s); using lerobot's defaults", kwargs, exc)
+        logger.warning("the source camera's encoder settings (codec %s, CRF %s) cannot be reused here (%s); "
+                       "encoding new streams with lerobot's defaults (AV1, CRF 30) instead",
+                       info.get("video.codec"), info.get("video.crf"), exc)
         return rgb_encoder_defaults()
 
 
