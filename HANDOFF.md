@@ -776,6 +776,15 @@ order. It matches today only because `_collect_obs` iterates
 - The user typically records on a ROS2 Humble/Python 3.11 machine and trains on
   a separate GPU PC with lerobot 0.6.1 (0.4.4 still supported) — keep the
   training/inference files free of crisp/ROS imports.
+- **The simulation tests the design; the robot's model is trained on real
+  recordings (owner, 2026-12-25).** The simulation checks the model and system
+  design (inputs, planner and corrector, the touch-and-retry procedure, the
+  back-off). It does not copy the real robot, so its skins need not match the
+  real pads (layout, units, the 26 taxels the mechanism keeps from being
+  pressed). The model that presses the real latch is trained on the real
+  recordings, not taken from the simulation: first `franka_electricbox`, then
+  `umi_electricbox` (the same cameras, fingers and skins). Read simulation
+  results as what the design is sensitive to, not as limits on that model.
 - **Tests and lint (set up 2026-11; keep both green).**
   - Run everything with `python -m pytest` from the repo root (settings in
     `pyproject.toml`; `pip install -r tests/requirements.txt` is enough, no
