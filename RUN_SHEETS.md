@@ -3015,8 +3015,9 @@ How to read it:
 **Why (2026-12-21).** A corrector for the button press, `arm_r36_s2`, passes in
 simulation with the friction sheet 24 found (Notion, back-off results log,
 round 36). It adds the push under a measured-pose planner and backs off above
-18 N. Before it can press the real target, three things the simulation
-assumes have to be measured:
+18 N. On the latch it fails that bar, and round 37's `arm_r37_s1` took its
+place (2026-12-24: the stiffness row at the end). Before a model can press the
+real target, three things the simulation assumes have to be measured:
 
 - **the arm:** friction, steady force and stiffness along the press, with the
   controller's friction compensation off and on (Part A);
@@ -3169,6 +3170,17 @@ that was another. **Stop and say so** if the sums do not rise with the push:
 the method needs the press to go into the skins (sheet 13 found only a weak
 link, in another task).
 
+Then three short runs, for the skins' threshold and their delay:
+
+| run | what | forces, N |
+|---|---|---|
+| `skins_light_left`, then `skins_light_right` | the pencil taped on the plate in place of the disc, the scale zeroed with it; its eraser on the pad where the latch presses it (the fingertip end) | 0, 0.1, 0.2, 0.5, 1, 0, three times over |
+| `skins_taps` | the disc on the middle of both pads, as in a press | three short, sharp taps of about 10 N, 2 s apart |
+
+The light holds read 10, 20, 51 and 102 g. Sheet 27 found the untouched pads
+read exactly 0, so the skins drop readings under some threshold; these holds
+find it. The taps show how late the skins arrive against the arm.
+
 10. The zero again (`skins_zero_end`, 60 s), then `q` in the owner's terminal.
 
 **What to compute.** `t_s` is one clock in all files (`time.monotonic()` of the
@@ -3177,10 +3189,18 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
 
 - **Map:** the taxels each corner lights, so which edge is row 0 and which is
   column 0 (expected 6 rows × 12 columns, row by row: sheet 27 step 7). Taxels
-  that never read, and taxels that read untouched.
+  that never read, and taxels that read untouched. The 26 that sheet 27 never
+  saw lit (left 29, 41, 46, 47, 53–59, 68–71; right 42, 53–55, 58, 59, 66–69,
+  71) are alive, the owner says: the mechanism keeps them from being pressed
+  (2026-12-25). Do not count them as dead if the map does not light them.
 - **Noise at rest:** each taxel's standard deviation over `skins_zero_start`
   and `skins_zero_end`, in N once the counts per newton are known; per pad the
-  median and the largest, and which taxels are the largest.
+  median and the largest, and which taxels are the largest. Sheet 27 found the
+  untouched pads read exactly 0, so expect 0: the threshold says more.
+- **Threshold** (`skins_light_left`, `skins_light_right`): the lightest hold at
+  which the pad's sum leaves 0, in mN, and the smallest reading above 0 that
+  any taxel gives in any run, in counts and in mN (over the pad's counts per
+  newton, taking the taxels as alike).
 - **Counts per newton,** per pad (`skins_left`, `skins_right`): the pad's sum
   less its zero against the force. The slope of a line through 0, the largest
   error from it in %, whether it bends, and whether the way down reads as the
@@ -3192,6 +3212,13 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
   P = K·g + F_steady − F_friction. A line through each, only over the holds
   where the arm had really moved. So K is the slope, F_steady the mean of the
   two values at g = 0, F_friction half their difference.
+- **Delay** (`skins_taps`): for each tap, when the skins' sum starts to rise
+  against when the external joint torques in `samples.csv` start to change
+  (`tau1_nm` to `tau7_nm`, the joint that changes most), both on `t_s`; the
+  median over the taps. `samples.csv` has 30 rows a second, so this is good to
+  about 33 ms: enough to see a delay of a frame (67 ms). Without the env's
+  `ext_torque` sensor those columns are blank: use `gap_x_mm`, which the
+  friction makes late.
 
 ### Part C · The latch
 
@@ -3224,16 +3251,18 @@ mean and the spread in x, y and z.
 | x stays at about 0 on a fresh command, or a hands-off rest in x is above 0 | the friction holds against the steady force, and under the measured-pose planner the arm stalls short of the latch. In simulation, at 5 and 6 N of friction against 4.44 N, it stopped about 10 mm before the cap and clicked 0 %, except 8–16 % at 5 N with the button believed 10 mm lower (Notion, back-off results log, 2026-12-22): the planner asks for less lead than the friction needs, and the corrector, trained only with friction below the steady force, adds nothing before contact. A limit of the planner, not of the back-off; what fixes it is not tested, the owner decides |
 | friction along x up to 4 N | inside the model's training (0–4 N). In simulation, with 4.44 N of steady force, 0 of 800 stress setups stayed over 18 N for more than 0.5 s at 2.63 N and 2 of 800 at 4 N (3 of 4 seeds pass, 2026-12-22) |
 | more than 4 N, the arm still sliding as in the first row | outside the model's training; not tested in simulation |
-| stiffness about 400 N/m delivered (the disc's slope) | what the latch needs. In simulation, on an arm delivering 400 N/m (steady 4.44 N, friction 2.63 N), `arm_r36_s2` released 36–48 % of normal latches (B 53 %), but in 22 of 800 stress setups it stayed over 18 N for more than 0.5 s, at most 1.5 s, 20 of them after the release, against the latch's end stop: it fails the 18 N bar on all four seeds (Notion, back-off results log, 2026-12-23). Round 37's `arm_r37_s1` (2026-12-24): 0 of 1,000 stress setups over 18 N for more than 0.5 s on the latch, seeds 2/5/8/11/30, and none on the plain button; it passes the 18 N bar on 3 of 5 seeds on the latch (every failure a releases cell, about 10 points under B with the position right) and on 5 of 5 on the plain button. Whether it presses the latch is the owner's decision |
+| stiffness about 400 N/m delivered (the disc's slope) | what the latch needs. In simulation, on an arm delivering 400 N/m (steady 4.44 N, friction 2.63 N), `arm_r36_s2` released 36–48 % of normal latches (B 53 %), but in 22 of 800 stress setups it stayed over 18 N for more than 0.5 s, at most 1.5 s, 20 of them after the release, against the latch's end stop: it fails the 18 N bar on all four seeds (Notion, back-off results log, 2026-12-23). Round 37's `arm_r37_s1` (2026-12-24): 0 of 1,000 stress setups over 18 N for more than 0.5 s on the latch, seeds 2/5/8/11/30, and none on the plain button; it passes the 18 N bar on 3 of 5 seeds on the latch (every failure a releases cell 16–26 points under B on that seed, mostly with the position right; over all seeds that cell is about 10 points under B) and on 5 of 5 on the plain button. Whether it presses the latch is the owner's decision |
 | about 260 N/m delivered, as sheet 27 found in the recorded presses (400 set) | on such an arm, in simulation, `arm_r36_s2` and B release the latch 0–2 % and the plain button 0 %: after the touch the command leads by about 4 mm against 10–11 mm, too little push to release. A higher setting (about 615 N/m, if 0.65 of it is delivered) or training again; the owner decides, this sheet changes no setting |
 | the steady part at home and where a press starts more than 2.5 mm (1 N) apart | zeroing the arm's reading at home is not enough; an earlier model stopped clicking with this reading 2 N off |
 | counts within about 15 % of a straight line, on both pads | one number per pad is the calibration |
 | more than that, or a zero that drifts | a curve per pad, or skins like these in the training |
 | the latch releases at 4–16 N, 3–8 mm in | inside the simulated latch's range (`latch.py`, outside the repo: a snap in 63 % of setups, then 2 mm free and an end stop) |
 | the latch's position known to about 2 mm sideways (step 12's spread) | needed, wherever the position comes from (a touch, a camera). In simulation, the latch on the 400 N/m arm, each millimetre off sideways costs `arm_r36_s2` 3.5–5 points of releases: 46.5 % with the position right, 38–42 % at 2 mm off, 30–34 % at 4 mm, 17–25 % at 6 mm (B 44–45, 34–40, 21–33 %); its largest force stayed at most 22.6 N (2026-12-23). A light touch can give it: in simulation the skins placed the latch within a median 0.5 mm at the first touch, and touching, backing off and pressing again released 56 % with the latch read 4 mm off and 51 % at 8 mm; started straight above the latch as read (55 mm up), 67 % and 57 %, as many as with no error at 4 mm (2026-12-24). So with a touch the camera needs about 8 mm. With `arm_r37_s1` the same procedure released 81 / 74 / 54 % with the latch read 0 / 4 / 8 mm off, 1 of 800 stress setups over 18 N for more than 0.5 s (0.73 s). Step 12's spread shows what a touch gives by hand |
-| taxels that never read (step 8's map), on either pad | in simulation the model reads them as no force and backs off too early: `arm_r37_s1` released 31 % of latches with 5 % of the taxels dead, 20 % with 10 % dead, 6 % with 20 % dead (46 % with none; never more than 1 of 800 stress setups over 18 N for more than 0.5 s). Filling each dead taxel with the mean of its live neighbours, from this map, brought it back: 43 % with 10 % dead, 42 % with 20 % (2026-12-24). The filling is simulated only (`proto_notice.py SKIN_FAULT_FILL`, outside the repo); the owner decides whether the robot gets it |
-| taxel noise at rest under about 20 mN (each taxel's spread over the zero runs) | in simulation 20 mN per taxel, with readings under three times it set to zero, changed nothing (`arm_r37_s1`: 47 % of latches released), and the skins still placed the latch within 2 mm in 80 % of first touches; at 40 mN 61 %. At the first touch the largest taxel reads about 67 mN |
-| the skins late against the arm's pose | not measured by this sheet (its rate and longest gap are). In simulation one frame late (67 ms) cost `arm_r37_s1` 10 points of releases with the position right, two frames (133 ms) 20 points, with no stays over 18 N; a delay of up to 200 ms did not change where the skins placed the latch |
+| taxels that never read (step 8's map), on either pad, other than the 26 the mechanism keeps from being pressed | in simulation the model reads them as no force and backs off too early: `arm_r37_s1` released 31 % of latches with 5 % of the taxels dead, 20 % with 10 % dead, 6 % with 20 % dead (46 % with none; never more than 1 of 800 stress setups over 18 N for more than 0.5 s). Filling each dead taxel with the mean of its live neighbours, from this map, brought it back: 43 % with 10 % dead, 42 % with 20 % (2026-12-24). The filling is simulated only (`proto_notice.py SKIN_FAULT_FILL`, outside the repo); the owner decides whether the robot gets it |
+| the 26 taxels the mechanism keeps from being pressed (sheet 27; alive, the owner says) | they read 0 in every real press: 21 % of the left pad, 15 % of the right. If the simulated pads read force at the same places, the model meets them as dead taxels: with 10 and 20 % dead it released 20 and 6 % (the row above). The map says which simulated taxels they are. Whether the simulation zeroes them in training or the robot fills them in is the owner's decision; left 69–71 have no live neighbour to fill from |
+| taxel noise at rest under about 20 mN (each taxel's spread over the zero runs) | in simulation 20 mN per taxel, with readings under three times it set to zero, changed nothing (`arm_r37_s1`: 47 % of latches released), and the skins still placed the latch within 2 mm in 80 % of first touches; at 40 mN 61 %. At the first touch the largest taxel reads about 67 mN. Sheet 27 found the untouched pads read exactly 0 (noise 0), so expect 0 here: the next row says more |
+| the skins' threshold (step 9's light holds): a taxel reports from about 60 mN or less | as in the simulation's noise test, which set readings under 60 mN to zero: no harm to `arm_r37_s1`, and the skins placed the latch within 2 mm in 80 % of first touches. With readings under 120 mN set to zero (40 mN noise), 61 %; the corrector was not tried there. At the first touch (0.5 N over about 26 taxels) the largest taxel reads a median 67 mN, so above that the first touch shows late or not at all |
+| the skins late against the arm's pose (step 9's taps) | in simulation one frame late (67 ms) cost `arm_r37_s1` 10 points of releases with the position right, two frames (133 ms) 20 points, with no stays over 18 N; a delay of up to 200 ms did not change where the skins placed the latch. In the recordings (sheet 27) each frame held a skin row a median 5 ms old, but once a right-skin row 2.4 s old while that stream never paused over 0.19 s: a policy that reads the skins the same way can meet such a row |
 | the latch 20–25 mm from where the model is told | in simulation the fingertips came down on the flat panel beside it and pushed about 14 N (median, largest 23.5 N), never over 18 N for more than 0.5 s (0 of 400 setups; B 4 of 400, up to 46 N). Only a flat panel was simulated, not the handle or the door's edge |
 
 **Paste back** (or write `outputs/sheet25/results.md`), marking what was
@@ -3252,6 +3281,8 @@ estimated and not measured:
 | pad layout: rows × columns, the edges of row 0 and column 0, size in mm | |
 | taxels that never read, and that read untouched, left / right | |
 | taxel noise at rest, mN: median and largest, left / right | |
+| the skins' threshold: the lightest hold that lit each pad, mN; the smallest reading above 0, counts and mN | |
+| the skins' delay against the joint torques at the taps, ms: each tap, median | |
 | the skins' topics and message types, rate, longest gap | |
 | latch: five release forces (g), travel to the release / in full, the red part's size | |
 | latch position: step 12's median and spread x / y / z | |
@@ -3267,8 +3298,11 @@ recorded latch presses offline, in place of sheet 26's robot parts.
 **Result:** not run yet; rewritten for the latch on 2026-12-22, its reading
 table updated on 2026-12-23 with the latch's simulation results (stiffness,
 position, a miss) and on 2026-12-24 with round 37 and the skins' faults (dead
-taxels, noise, latency). `log_skins.py` was run against ROS 2 Humble with made-up
-skins (two topics of different types at 200 Hz, none lost), not on the robot.
+taxels, noise, latency). On 2026-12-25 step 9 gained light holds for the
+skins' threshold and taps for their delay, and the 26 taxels sheet 27 never
+saw lit are marked alive (owner). `log_skins.py` was run against ROS 2 Humble
+with made-up skins (two topics of different types at 200 Hz, none lost), not
+on the robot.
 
 ---
 
