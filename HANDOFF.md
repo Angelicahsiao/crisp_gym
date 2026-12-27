@@ -1052,6 +1052,10 @@ established so far — verify before contradicting them:
   mistakes same-row neighbours for a row width (it printed 36 x 2; the
   untouched taxels repeat every 6 indices, so the width is probably 6;
   superseded: RUN_SHEETS sheet 27 step 7 finds 6 rows of 12, row by row).
+  **Lifted (2026-12-25):** closed, the skins do not touch each other (owner,
+  2026-12-10, below), and the owner wants a tactile-aware model trained on the
+  real recordings (§5). The CSVs are joined to frames by the recording PC's
+  clock since 2026-12-22 (below).
 - **KNOWN WEAKNESS of step D on sparse-contact data — do not read its tactile
   rows as evidence.** That run printed R2 of −300 for tactile. `ridge_cv`
   scales each taxel by its spread over ALL training frames; with 88 % of them

@@ -154,8 +154,8 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation, but read the simulator's live button position, which a robot does not have | cloud, then GPU PC, then research |
-| F9 | Tactile | ON HOLD (hardware) | recording on the robot, time stamps, the probe | owner |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25) | cloud, then GPU PC, then research |
+| F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the model through F2, Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
 | F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
 | F12 | GR00T (SE3 mode) | in use by the owner; level on the one-camera rig unknown here | ask which steps have run there | owner |
@@ -575,10 +575,12 @@ robot data's true command gave 72 % and 80 % on the same setups. At 200 N/m
 74 %, true command 58–68 %, measured 0 %.
 **Step 2 begun 2026-12-07 (owner, sheets 12–14):** on `franka_electricbox`
 the summed readings track the arm's force weakly (+0.38), but the pattern over
-the 8 × 9 taxels predicts it on held-out episodes where skin and arm both feel
-contact (R² 0.60 grid, 0.58 raw taxels, 0.10 sums, −0.15 motion alone): on
-real data use the encoder or the taxels. Open: how much of that is the skins
-rather than the encoders' non-linear motion; then the command fit itself.
+the taxels predicts it on held-out episodes where skin and arm both feel
+contact (R² 0.60 grid, read then as 8 × 9; the pads are 6 × 12, sheet 27
+step 7; 0.58 raw taxels, which need no layout; 0.10 sums, −0.15 motion
+alone): on real data use the encoder or the taxels. Open: how much of that is
+the skins rather than the encoders' non-linear motion; then the command fit
+itself.
 **Step 3's precondition (2026-12-07, owner, sheet 15):** the UMI's skins press
 other parts of the pads than the Franka's (told apart on 98 % of contact frames
 from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
@@ -701,21 +703,30 @@ up to 261 N with the button believed 2–10 mm lower). Do not run it on a robot
 without a ceiling, nor on top of a policy that pushes by itself. Fitting it on
 plans shifted in height teaches it to take that push off (sheet 21); reading
 the button without those shifts does not. The residual means something only
-together with the stiffness it was recorded at; use `K × residual`. Tactile is
-on hold (F9), so on the Franka the input today is joint torque, which a
-handheld device does not have.
+together with the stiffness it was recorded at; use `K × residual`. A
+handheld device has the skins but no joint torque: a relabeller fitted on the
+Franka for handheld data reads the skins and the motion, not the torques
+(tactile is no longer on hold, F9).
 
 ---
 
-### F9 · Tactile (on hold)
+### F9 · Tactile
 
-Held by the owner until the skins stop reading when the gripper closes on
-itself. When that is fixed, in this order:
+**The hold is lifted (2026-12-25).** It was held until the skins stopped
+reading when the gripper closed on itself; closed, they do not touch each
+other (owner, 2026-12-10, HANDOFF §7). The owner now wants a tactile-aware
+model trained on the real recordings, `franka_electricbox` first, then
+`umi_electricbox` (HANDOFF §5). Done offline: the raw skins joined to the
+frames by the recording PC's clock (sheet 27: a raw row received before the
+frame in 100.0 / 99.9 % of frames, median 5 ms old) and the pads read as
+6 rows × 12 (sheet 27 step 7). Still open:
 
-1. Recording on the robot goes through this repository: a sensor config and a
-   record source for the taxels AND their time stamp (`source_stamp_ns`). Today
-   an external tool records them and the robot dataset has no stamp, so its
-   high-rate CSV files cannot be joined to frames.
+1. Reading the skins on the robot goes through this repository: a sensor
+   config and a record source for the taxels AND their time stamp
+   (`source_stamp_ns`), handed to a policy as the recordings hold them (the
+   newest raw row, or the frame's mean: sheet 29). Today an external tool
+   records them; the dataset has no stamp, and the offline join uses the
+   CSVs' receive times (HANDOFF §7). The skins' topics: sheet 25 step 2.
 2. `audit_command_residual.py --tactile-only` on handheld and robot data;
    compare noise, dead taxels and contact share.
 3. Fix the probe of audit step D before reading it: fit on contact frames, a
@@ -755,8 +766,8 @@ find.
 |---|---|---|
 | The arm delivers 150–280 N/m against 400 configured | RUN_SHEETS sheet 24, scale pulls (`rest_offset_live.py`): hold a fixed target, pull the gripper with a scale at 5, 10 and 15 N each way (the forces typed first, each read as it is held), a line through force against displacement; or the same in the MuJoCo stack (F7 step 4) | the size of every command-minus-measured gap depends on it |
 | What pushes the arm 5.7 mm in +x beyond its command at home (measured in every episode, RUN_SHEETS sheet 23 Part C; 2.3 N at 400 N/m; a steady force, since the recorder sets the command at the arm's own pose, owner 2026-12-18), and how much friction comes on top | RUN_SHEETS sheet 24 (`rest_offset_live.py`) on the robot. Two runs (2026-12-18): the arm leaves a fresh command within 0.25 s (x −4.5 mm), so a force; hands-off rests in x span −17.7 to −4.5 mm, whatever came before: a steady part of about −11 mm and a friction band of at least ±6.6 mm (4.4 N and 2.6 N at 400 N/m), the recorded 5.7 mm being the band's near edge (HANDOFF §7). The second run found two faults in the nudge reader (it named a nudge after the largest push since the last rest, and its 1 Nm hand threshold missed rests: hands off up to 1.1 Nm, a hand 3.0 Nm and up); fixed 2026-12-21, with every sample now recorded (`--record`). Open: sheet 24's third run, x only, at home and in front of the latch, where a press starts (`--home none`): the scale pulls above, which give the stiffness and so the steady force and friction in N, and the cables held away against hanging as usual | in the simulation a steady 2 N error (5 mm at 400 N/m) broke the press under a measured-pose planner, corrector or not; it needs about 0.4 N (Notion, back-off results log, 2026-12-17). The simulated FR3 has no joint friction (`fr3_arm.py`); the real one holds a band of ±6.6 mm or more. With more friction along the press than the steady force towards the button, the arm stalls short of the button under a measured-pose planner (simulation at 5 and 6 N against 4.44 N, Notion, 2026-12-22). At home the real arm slides towards the target on a fresh command (to −4.5 mm), so there the steady force wins; in front of the latch, where a press starts, it is not measured yet |
-| What the simulated button press assumes of the real robot beyond that: how the skins' raw counts turn into newtons and which taxel is where, the friction with the controller's compensation on (`use_friction: true`), the latch's release force and travel (the target is the latch, the red part under the white handle, owner 2026-12-22) | RUN_SHEETS sheet 25 (`log_skins.py` beside `rest_offset_live.py`), prepared 2026-12-21 and rewritten for the latch 2026-12-22 (the release force with the scale held against the latch), not run yet. The latch's position comes from sheet 27 while the box stays where it was recorded | the corrector `arm_r36_s2` (Notion, back-off results log, round 36) reads 12 × 6 taxels in newtons and the real pads are 8 × 9 in raw counts, so it cannot read them yet; it was trained with 0–4 N of friction at 400 N/m and passes in simulation up to 4 N (3 of 4 seeds at 4 N, 2026-12-22) |
-| What the real skins show in a real press: which taxels the latch covers, whether its release shows, how far the command leads the arm then and the push the joint torques give; where the latch is and how much the touch point varies | RUN_SHEETS sheet 27 (`latch_presses.py`), offline on the 100 recorded presses of `franka_electricbox` with the raw skins at about 220 Hz, in place of sheet 26's robot presses (written on Notion 2026-12-22); teleop retries, so the owner marks which try worked from the wrist camera (`latch_frames.py`, 20 episodes first); run 2026-12-22 with the owner's marks (sheet 27's Results: retries in 17 episodes, all marked, the last try worked in 15; a failed try barely moves and the skins do not tell it from one that worked; the latch on the pads' front rows; the box was moved between episodes on purpose (owner), so the touches span 22 mm in y and 16 mm in z, p10 to p90, and sheet 25 measures the latch on the robot; step 7: over 182 clicks each pad's 72 values are stored 6 rows of 12, row by row, in all 1,000 resamples, not the 8 × 9 assumed (7th of 8), so the centroids so far were read in the wrong layout; the code reads 6 × 12 since, with the owner's go-ahead). The recordings hold no presses off the middle on purpose, nor a known force: counts per newton stay with sheet 25 Part B | `arm_r36_s2` was trained on simulated skins, 12 × 6 taxels in newtons pressed by a cap with no snap; reading the real pads needs what they show in a real press |
+| What the simulated button press assumes of the real robot beyond that: how the skins' raw counts turn into newtons and which taxel is where, the friction with the controller's compensation on (`use_friction: true`), the latch's release force and travel (the target is the latch, the red part under the white handle, owner 2026-12-22) | RUN_SHEETS sheet 25 (`log_skins.py` beside `rest_offset_live.py`), prepared 2026-12-21 and rewritten for the latch 2026-12-22 (the release force with the scale held against the latch), not run yet. The latch's position comes from sheet 27 while the box stays where it was recorded | the simulated correctors (round 36's `arm_r36_s2`, round 38's `arm_r38_s1`; Notion, back-off results log) read 12 × 6 taxels in newtons and the real pads are 6 × 12 in raw counts (sheet 27 step 7), so they cannot read them as they are; `arm_r36_s2` was trained with 0–4 N of friction at 400 N/m and passes in simulation up to 4 N (3 of 4 seeds at 4 N, 2026-12-22). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25; HANDOFF §5) |
+| What the real skins show in a real press: which taxels the latch covers, whether its release shows, how far the command leads the arm then and the push the joint torques give; where the latch is and how much the touch point varies | RUN_SHEETS sheet 27 (`latch_presses.py`), offline on the 100 recorded presses of `franka_electricbox` with the raw skins at about 220 Hz, in place of sheet 26's robot presses (written on Notion 2026-12-22); teleop retries, so the owner marks which try worked from the wrist camera (`latch_frames.py`, 20 episodes first); run 2026-12-22 with the owner's marks (sheet 27's Results: retries in 17 episodes, all marked, the last try worked in 15; a failed try barely moves and the skins do not tell it from one that worked; the latch on the pads' front rows; the box was moved between episodes on purpose (owner), so the touches span 22 mm in y and 16 mm in z, p10 to p90, and sheet 25 measures the latch on the robot; step 7: over 182 clicks each pad's 72 values are stored 6 rows of 12, row by row, in all 1,000 resamples, not the 8 × 9 assumed (7th of 8), so the centroids so far were read in the wrong layout; the code reads 6 × 12 since, with the owner's go-ahead). The recordings hold no presses off the middle on purpose, nor a known force: counts per newton stay with sheet 25 Part B | the simulated correctors were trained on simulated skins, 12 × 6 taxels in newtons, on the button and, since round 37, on a latch whose release force and snap come from these recordings (2026-12-22); the robot's model is trained on the recordings themselves (owner, 2026-12-25) |
 | Which copy of the four duplicated configs is in effect | `echo "CRISP_CONFIG_PATH=$CRISP_CONFIG_PATH"` in the robot PC's pixi shell | decides which copy is kept (HANDOFF §6.1) |
 | Skipped frames per episode | count the "returned None" lines of one episode | confirms the tested explanation (2 relative, 1 otherwise) |
 | Single-frame jumps of up to 138 mm in the measured pose | look at those frames' timing in a recorded episode | possibly dropped frames (HANDOFF §4b) |
