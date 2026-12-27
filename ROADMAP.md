@@ -684,6 +684,17 @@ measures on `franka_electricbox` how far the one row is from the mean of the
 frame's raw rows. If far, hand the corrector that mean on the robot (not built;
 ask first).
 
+**How the operators backed off (2026-12-27, RUN_SHEETS sheet 30, not run
+yet).** The robot's model learns backing off from the recordings, not from
+the simulation's labels. Sheet 27's marks give 19 tries that failed before
+the one that worked; the arm tells them apart, the skins do not.
+`latch_backoff.py` measures per try the time over 18 N, the pull back and the
+time to the next try, and scores the rule "pull back once the push reaches F N
+with under D mm moved", each episode left out. The recordings cannot teach a
+back-off from a stuck latch or past 18 N (the operators pushed a median
+19.2 N in the marked tries that worked): that stays a force cap outside the
+model (F3).
+
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
    `stiffness × (command − measured)` from tactile and velocity on

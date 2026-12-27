@@ -3893,3 +3893,102 @@ one row and the simulated cost does not apply to it.
 **Result:** not run yet. Tested on a small made-up recording only: a clean pad
 and one that flickers ±60 counts from row to row, a press that rises, holds and
 drops, and a gap in the stream.
+
+---
+
+## Sheet 30 · How the operators backed off at the latch, from your marks (original GPU PC; ROADMAP F8, F3)
+
+**Why.** In simulation the tactile models must not push over 18 N for more
+than 0.5 s, and they learned to back off from labels the simulation made
+(Notion, back-off results log). The robot's model is trained on the
+recordings (owner, 2026-12-25), so what it can learn about backing off is what
+the operators did. Your marks in sheet 27 say which try worked in each retried
+episode: 19 tries failed before the one that worked, and the arm tells them
+apart, not the skins (travel 0.2 mm against 5.7 mm, median). This sheet
+measures how the operators backed off and scores a simple back-off rule on the
+marked tries (owner's yes, 2026-12-27).
+
+**What it does.** The tries of sheet 27 step 5, found with its settings, each
+labelled from your marks: the one that worked, those that failed before it,
+and those after it (episodes 29 and 64 pushed again after the try that
+worked). An unmarked episode with one try counts that try as the one that
+worked: this assumes every episode opened the box. Per try, along the
+fingertips, with the push from the joint torques:
+- the longest stretch over 18 N, against the simulation's bar of 0.5 s;
+- the time from its hardest push to its end (the push under 2 N);
+- how far the TCP went back before the next try, and how long until that try
+  began.
+
+Then the rule "pull back once the push reaches F N while the TCP has moved
+under D mm since the try began", for F from 4 to 30 N and D from 0.5 to 5 mm.
+It should fire on the tries that failed and not on those that worked, which
+were about to release the latch. Its score is the share of failed tries it
+fires on less the share of worked ones it stops: 1 is perfect, 0 no better
+than always or never pulling back. F and D are chosen on all episodes, and
+again for each episode left out, on the other episodes: that second score is
+the one to trust.
+
+**What it cannot give.** What a policy would do with the rule: it is scored on
+the operators' own pushes, and pulling back changes what follows. A back-off
+from a stuck latch or from pushing past 18 N: the recordings hold none, and
+the operators pushed a median 19.2 N in the marked tries that worked, so the
+force cap stays outside the model (ROADMAP F3), set from sheet 25. The UMI
+device has no joint torques, so the rule needs the Franka.
+
+**The machine.** The original GPU PC, with the paths of sheets 27–29 and your
+marks from sheet 27 (`outputs/latch_frames/attempts.csv`). Read-only on the
+dataset: it writes the printout and a JSON file in `outputs`. numpy, pandas
+and pyarrow, as sheet 27; it reads the frames' times but not the raw skins.
+Under a minute.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `fbade06` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/latch_backoff.py
+```
+
+2. All episodes with your marks; episodes 28 and 64 (three and five tries)
+try by try. The printout also goes to a file, every number to a JSON file. If
+sheet 27 step 3 drew a second CSV of marks, add it after the first
+(`…/attempts.csv …/attempts_1.csv`).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_backoff.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv --show 28 64 --json /workspace/team/anglica/outputs/latch_backoff.json | tee /workspace/team/anglica/outputs/latch_backoff.txt
+```
+
+**Works:** the first lines say `back-off at the latch: 100 episodes with frame
+times`, `labelled: 20 by your marks, 77 with one try`, `left out: no try [22,
+25, 89]` and `tries: worked 97, failed 19, after 2`, as sheet 27 found. Then
+the medians, the rule's lines, episodes 28 and 64 try by try, and `wrote
+…/latch_backoff.json`.
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| `labelled`, `left out`, `tries` | which episodes count, and how | other counts than above: the tries or the marks differ from sheet 27's; paste it. `more tries, no mark [...]`: those episodes need marks (sheet 27 step 3) |
+| `over 18 N for more than 0.5 s` | how many tries the operators themselves held over the simulation's bar | many tries that worked over it: the recordings teach pushing past 18 N, and the cap (F3) must sit above what the latch needs |
+| `longest stretch over the limit` | the same in seconds | |
+| `from its hardest push to its end` | how fast the operators eased off: after a failed try, giving up; after one that worked, once the latch gave way | |
+| `pulled back before the next try` | how far they went back to try again, mm | the distance a policy would back off before retrying |
+| `from its end to the next try's start` | how long a retry took | |
+| `chosen on all episodes … score` | the best F and D on all the tries; too hopeful, since they were chosen on the same tries | |
+| `fires … before the operator's hardest push (theirs … N)` | how much sooner the rule would pull back, and the push it would spare | |
+| `each episode left out … score` | the score to trust | over about 0.5: the arm alone flags most misses early, and the rule is worth planning as a guard or as inputs (F2). Under about 0.2: it does not; the wrist images must show the miss |
+| `chosen: … in N` | how often each F and D was chosen when an episode was left out | one choice in nearly all: a steady rule. Many different ones: 19 failed tries do not settle it |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/latch_backoff.txt`. Keep the
+JSON there.
+
+**Then:** the numbers go into this sheet's Result and the Notion results log.
+If the left-out score is high, the next step is a plan (ask first): the rule as
+a guard beside the policy on the robot, or the arm's push and travel as inputs
+(F2), with the failed tries kept in training and the marks used to check
+open-loop that a trained policy pulls back where the operators did. The force
+cap (F3) comes first either way.
+
+**Result:** not run yet. Tested on hand-made tries and on a small made-up
+recording only (`tests/test_latch_backoff.py`).

@@ -1748,6 +1748,19 @@ python crisp_gym/scripts/latch_frames.py latch_presses.json --count 20
 python crisp_gym/scripts/latch_presses.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv
 ```
 
+`latch_backoff.py` asks how the operators backed off, from the marks: each try
+labelled from `attempts.csv` (worked, failed before it, after it; an unmarked
+episode's single try worked), its longest stretch over 18 N, the time from its
+hardest push to its end, how far the TCP went back before the next try and
+when that try began; then the rule "pull back once the push reaches F N while
+the TCP has moved under D mm" scored on the failed tries and those that
+worked, with F and D chosen on the other episodes for each episode left out.
+Read-only, numpy and pandas; it needs the joint torques. RUN_SHEETS sheet 30.
+
+```bash
+python crisp_gym/scripts/latch_backoff.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv --show 64 --json latch_backoff.json
+```
+
 `pad_layout.py` checks how each pad's 72 values fold into rows and columns,
 from the JSON: it scores the shapes a fingertip pad could have (6 × 12, 8 × 9,
 9 × 8, 12 × 6, row by row or snake) by how alike neighbouring taxels read at
