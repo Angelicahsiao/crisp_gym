@@ -3811,3 +3811,82 @@ models need numpy only).
 **Result:** not run yet. Tested on small made-up datasets only: a Franka-like one
 from the tests (joint torques from a known push), and random frames for the
 speed.
+
+## Sheet 29 · One raw skin row per frame against the mean of its rows (original GPU PC; ROADMAP F8)
+
+**Why.** The tactile corrector was trained in simulation on the skins averaged
+over each 15 Hz frame. A robot frame holds one raw row of each pad, the newest,
+about 5 ms old (sheet 27). In simulation, the corrector given one sample per
+frame instead released 2.5 points less, 6 points less from starts below
+36.5 mm (Notion, back-off results log, fast tactile test, 2026-12-27). The
+skins send about 220 rows a second, about 14 a frame, so the robot could hand
+the corrector their mean. This sheet measures, on the recorded latch presses,
+how far the one row is from that mean (owner's yes, 2026-12-27).
+
+**What it does.** For every frame of `franka_electricbox`: the raw rows each pad
+sent in the 66.7 ms before the frame was gathered, and their mean. The frame's
+one row is the skins the dataset stores, checked against the latest raw row as
+in sheet 27. Each taxel's zero comes from the first second. Then, pooled over
+all episodes, with no line per episode:
+- untouched (the first second): |one row − mean| of each pad's summed counts,
+  in counts: the noise alone;
+- in contact (Both above 100 counts and 5 × its noise, as sheet 27): the same
+  over the mean's sum, per pad and for Both, and the same taxel by taxel;
+- split into steady frames (Both changing under 10 % a frame), where the
+  difference is noise and flicker, and changing frames, where the newest row
+  runs ahead of the mean, which lags by about half a frame.
+
+**What it cannot give.** What the corrector would push with the mean instead of
+the one row: that needs the corrector and its calibration to the real pads,
+which are not on that PC (ask first). Rows that never reached the recording PC.
+
+**The machine.** The original GPU PC, with the paths of sheets 12–15, 23, 27
+and 28. Read-only on the dataset: it writes the printout and a JSON file in
+`outputs`. numpy, pandas and pyarrow, as sheet 27. Under a minute: 0.4 s here on
+10 made-up episodes of 33 s each.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `a85e193` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/skin_frame_mean.py
+```
+
+2. All episodes. The printout also goes to a file, every number to a JSON file.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/skin_frame_mean.py /workspace/datasets/franka_electricbox/lerobot --json /workspace/team/anglica/outputs/skin_frame_mean.json | tee /workspace/team/anglica/outputs/skin_frame_mean.txt
+```
+
+**Works:** the first line says `100 episodes, … frames at 15 fps`, with no `no
+frame times or raw skins for`. Then the raw rows per frame, the frames' skins,
+untouched, in contact with four lines below it, and `wrote
+…/skin_frame_mean.json`.
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| `raw rows per frame` | the rows each pad sent in a frame's period: about 14 at 220 Hz | far fewer, or many frames with none: the stream stalls, and a mean would often hold one row or none. Say so |
+| `the latest raw row in X %` | the join: the dataset holds the newest row, as sheet 27 found | well under 100 %: paste it; the comparison is then against what the dataset holds |
+| `median N ms old`, then `the mean … ms old` | the one row's age and the mean's: the mean is about half a frame older (30–35 ms) | the mean's lag. The corrector was trained on a mean of that age in simulation |
+| `untouched` | the one row against the mean with nothing touching, in counts: the noise | |
+| `\|one row - mean\| / mean, the summed counts` | in contact, how far the corrector's input moves if the robot hands it the mean: 0.05 is 5 % of the press | a median under about 0.05 with few frames over 25 %: the mean changes little; keep the one row. A median over 0.1, or many frames over 25 %: the mean is worth building |
+| `the taxels` | the same taxel by taxel: single taxels flickering shows here more than in the sums | much larger than the sums: single taxels flicker |
+| `steady` | noise and flicker alone: what a mean removes | |
+| `changing` … `ahead of the mean on the rise` | where a press builds or ends, the newest row runs ahead and the difference is the mean's lag | many of the contact frames changing: the lag matters as much as the noise |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/skin_frame_mean.txt`. Keep the
+JSON there.
+
+**Then:** the numbers go into this sheet's Result and the Notion results log.
+If the one row is far from the mean, the next step is on the robot: hand the
+corrector the mean of each frame's raw rows (a change to the robot's
+observation code; plan it first, ask). If they are close, the robot keeps the
+one row and the simulated cost does not apply to it.
+
+**Result:** not run yet. Tested on a small made-up recording only: a clean pad
+and one that flickers ±60 counts from row to row, a press that rises, holds and
+drops, and a gap in the stream.

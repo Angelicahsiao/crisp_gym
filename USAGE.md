@@ -1784,6 +1784,17 @@ model = pm.load("press_encoder.json")
 p_press = model.prob(pm.features(left_72_counts, right_72_counts))  # one value per frame
 ```
 
+`skin_frame_mean.py` asks how far each frame's skins, the newest raw row of each
+pad, are from the mean of the rows the pad sent during the frame (the 1/fps
+before it was gathered), which is what the tactile corrector was trained on in
+simulation. Pooled over all episodes: the rows per frame, the ages of the row
+and of the mean, and |one row − mean| untouched, in contact, and split into
+steady and changing frames. Read-only, numpy and pandas. RUN_SHEETS sheet 29.
+
+```bash
+python crisp_gym/scripts/skin_frame_mean.py /path/to/datasets/franka_electricbox/lerobot --json skin_frame_mean.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:

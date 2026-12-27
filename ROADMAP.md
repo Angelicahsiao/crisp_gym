@@ -673,6 +673,15 @@ motion-only models; if the skins add to the motion, `relabel_command.py
 --log-readings` writes the labelled copy and `swap_action_offline.py` the two
 training copies (predicted and true command) for a robot pair.
 
+**The skins the corrector reads on the robot (2026-12-27, RUN_SHEETS sheet 29,
+not run yet).** The corrector was trained in simulation on the skins averaged
+over each frame; a robot frame holds the newest raw row of each pad. In
+simulation one sample per frame instead released 2.5 points less (6 from
+starts below 36.5 mm; Notion, back-off results log). `skin_frame_mean.py`
+measures on `franka_electricbox` how far the one row is from the mean of the
+frame's raw rows. If far, hand the corrector that mean on the robot (not built;
+ask first).
+
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
    `stiffness × (command − measured)` from tactile and velocity on
