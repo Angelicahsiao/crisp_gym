@@ -1460,7 +1460,8 @@ established so far — verify before contradicting them:
   robot needs. Open loop against the robot's demonstrations 0.59 (the timing
   again). Still a simulation: the "hand" is a stiff spring, the skins are
   ideal, one task, one robot stiffness. Next on the robot side: F8 step 2,
-  the same fit on robot teleoperation with tactile (on hold, F9).
+  the same fit on robot teleoperation with tactile (F9; the hold was lifted
+  2026-12-25).
 - **Fitted on robot data, the correction carries over to data held by a
   stiffer "hand", the linear model better than the encoder (2026-12-01, cloud
   session, `relabel_command.py --fit-on`).** 200 demonstrations at 2000 N/m
