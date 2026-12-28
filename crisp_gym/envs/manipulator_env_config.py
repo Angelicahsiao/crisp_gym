@@ -139,6 +139,15 @@ class ManipulatorEnvConfig(ABC):
     max_target_step_m: float | None = None
     max_target_step_deg: float | None = None
 
+    # How far a Cartesian TARGET may lead the MEASURED TCP along the fingertips
+    # (the measured TCP's z), in metres; None = no cap (the default). Under
+    # impedance control that lead is the push, so this caps the push a model
+    # may ask for: a longer lead is pulled back along the fingertips, sideways
+    # and backwards stay as asked, the first cut of an episode logs a warning.
+    # Deploy env YAMLs only, so recordings stay uncapped; RUN_SHEETS sheet 31
+    # converts a force into a lead (ROADMAP F3). Cartesian control only.
+    max_push_lead_m: float | None = None
+
     max_episode_steps: int | None = None  # FIXME: This is not used. Remove?
 
     # === Controller flexibility ===
@@ -267,6 +276,7 @@ class ManipulatorEnvConfig(ABC):
             "workspace_box": {k: v.tolist() for k, v in self.safety_box.items()},
             "max_target_step_m": self.max_target_step_m,
             "max_target_step_deg": self.max_target_step_deg,
+            "max_push_lead_m": self.max_push_lead_m,
         }
 
     @classmethod

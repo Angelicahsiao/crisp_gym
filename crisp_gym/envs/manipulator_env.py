@@ -53,7 +53,7 @@ from crisp_gym.util.gripper_mode import (
     max_action_for_gripper_mode,
     min_action_for_gripper_mode,
 )
-from crisp_gym.util.safety import limit_target_step
+from crisp_gym.util.safety import PushLeadCap, limit_target_step
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +117,7 @@ class ManipulatorBaseEnv(gym.Env):
         self.task = task
         self.timestep = 0
         self.target_step_cuts = 0  # env.steps whose target the step limit shortened
+        self.push_cap = PushLeadCap(self.config.max_push_lead_m)
         self.ctrl_type = ControlType.UNDEFINED
 
         logger.debug(f"ManipulatorBaseEnv initialized with config: {self.config}")
@@ -507,6 +508,7 @@ class ManipulatorBaseEnv(gym.Env):
 
         self.timestep = 0
         self.target_step_cuts = 0  # env.steps whose target the step limit shortened
+        self.push_cap.reset()
 
         self.initialize()
         logger.debug("[DEBUG reset] initialize() done")
@@ -889,10 +891,11 @@ class ManipulatorCartesianEnv(ManipulatorBaseEnv):
             target_position = np.asarray(action[:3], dtype=np.float64)
             target_orientation = self.action_to_rotation(action[3:-1])
 
-        # Step limit first, workspace box last, so the box always holds.
+        # Step limit, then the push cap, workspace box last, so the box always holds.
         target_position, target_orientation = self._limit_target_step(
             target_position, target_orientation
         )
+        target_position = self.push_cap(target_position, self.robot)
         target_position = self.clip_position_for_safety(target_position)
 
         target_pose = Pose(position=target_position, orientation=target_orientation)

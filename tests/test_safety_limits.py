@@ -1,16 +1,19 @@
-"""The workspace box and the per-step target limit (crisp_gym/util/safety.py).
+"""The workspace box, the per-step target limit and the push cap (crisp_gym/util/safety.py).
 
-Both run on every Cartesian command a policy or a teleop device sends, so the
+All run on every Cartesian command a policy or a teleop device sends, so the
 properties pinned here are the safety-relevant ones: a bound of 0.0 is a bound
 (it used to be dropped), a step inside the limit is untouched, a step outside
 it keeps its direction and is cut to exactly the limit, and translation and
-rotation are limited independently.
+rotation are limited independently. The push cap holds how far the target
+leads the measured fingertips, only along them and only forwards; it is off
+unless an env YAML sets it, and never reads the arm when off.
 """
 
 import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
 REPO = Path(__file__).resolve().parents[1]
@@ -197,9 +200,8 @@ def test_cartesian_step_limits_first_and_clips_into_the_box_last():
         for n in ast.walk(step)
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
     ]
-    order = [
-        c for c in calls if c in ("_limit_target_step", "clip_position_for_safety", "set_target")
-    ]
+    wanted = ("_limit_target_step", "push_cap", "clip_position_for_safety", "set_target")
+    order = [c for c in calls if c in wanted]
     lines = {
         n.func.attr: n.lineno
         for n in ast.walk(step)
@@ -207,7 +209,136 @@ def test_cartesian_step_limits_first_and_clips_into_the_box_last():
     }
     assert sorted(lines, key=lines.get) == [
         "_limit_target_step",
+        "push_cap",
         "clip_position_for_safety",
         "set_target",
     ]
     assert calls.count("clip_position_for_safety") == 1  # one place, both branches
+    assert calls.count("push_cap") == 1
+    assert "self.push_cap(target_position, self.robot)" in ast.unparse(step)
+
+
+# ── the push cap: how far the target may lead the measured TCP along the fingertips ──
+
+FINGERS_ALONG_X = Rotation.from_euler("y", 90, degrees=True)  # TCP z = base +x
+MEASURED = np.array([0.5, -0.1, 0.4])
+
+
+def _arm(position, orientation=FINGERS_ALONG_X):
+    pose = SimpleNamespace(position=np.asarray(position, float), orientation=orientation)
+    return SimpleNamespace(end_effector_pose=pose)
+
+
+def test_push_lead_inside_the_cap_is_untouched():
+    target = MEASURED + [0.02, 0.0, 0.0]
+    p, lead = safety.limit_push_lead(MEASURED, FINGERS_ALONG_X, target, 0.05)
+    assert np.allclose(p, target) and np.isclose(lead, 0.02)
+
+
+def test_push_lead_over_the_cap_is_pulled_back_along_the_fingertips_only():
+    target = MEASURED + [0.08, 0.01, -0.02]  # 80 mm ahead of the fingertips, 10 and 20 mm aside
+    p, lead = safety.limit_push_lead(MEASURED, FINGERS_ALONG_X, target, 0.05)
+    assert np.allclose(p, MEASURED + [0.05, 0.01, -0.02])
+    assert np.isclose(lead, 0.08)  # the lead asked for, before the cap
+
+
+def test_push_lead_follows_the_measured_fingertips_not_the_base_axes():
+    down = Rotation.from_euler("x", 180, degrees=True)  # TCP z = base -z: the fingertips point down
+    p, _ = safety.limit_push_lead(MEASURED, down, MEASURED + [0.0, 0.0, -0.09], 0.05)
+    assert np.allclose(p, MEASURED + [0.0, 0.0, -0.05])
+    up = MEASURED + [0.0, 0.0, 0.09]  # behind fingertips that point down
+    assert np.allclose(safety.limit_push_lead(MEASURED, down, up, 0.05)[0], up)
+
+
+def test_pulling_back_is_never_capped():
+    target = MEASURED + [-0.3, 0.2, 0.0]
+    p, lead = safety.limit_push_lead(MEASURED, FINGERS_ALONG_X, target, 0.05)
+    assert np.allclose(p, target) and np.isclose(lead, -0.3)
+
+
+def test_no_push_cap_means_no_change():
+    target = MEASURED + [1.0, 0.0, 0.0]
+    assert np.allclose(safety.limit_push_lead(MEASURED, FINGERS_ALONG_X, target, None)[0], target)
+
+
+def test_push_cap_rejects_a_lead_that_is_not_positive():
+    for bad in (0.0, -0.01, float("nan")):
+        with pytest.raises(ValueError, match="positive"):
+            safety.PushLeadCap(bad)
+
+
+def test_push_cap_counts_its_cuts_and_warns_once_per_episode(caplog):
+    cap = safety.PushLeadCap(0.05)
+    arm, far = _arm(MEASURED), MEASURED + [0.1, 0.0, 0.0]  # 100 mm ahead
+    with caplog.at_level(logging.WARNING):
+        p = cap(far, arm)
+        cap(far, arm)
+        near = MEASURED + [0.01, 0.0, 0.0]
+        assert np.allclose(cap(near, arm), near)
+    assert np.allclose(p, MEASURED + [0.05, 0.0, 0.0])
+    assert (cap.cuts, cap.steps) == (2, 3)
+    acted = [r.getMessage() for r in caplog.records if "Push cap acted" in r.getMessage()]
+    assert len(acted) == 1 and "100.0 mm" in acted[0] and "50 mm" in acted[0]
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        cap.reset()
+    assert (cap.cuts, cap.steps) == (0, 0)
+    assert any("2 of 3 steps" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        cap(far, arm)  # a new episode warns again
+        cap.reset()
+        cap.reset()  # an episode without a cut says nothing
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum("Push cap acted (first" in m for m in messages) == 1
+    assert sum("1 of 1 steps" in m for m in messages) == 1 and len(messages) == 2
+
+
+def test_push_cap_off_never_reads_the_arm():
+    class NoPose:
+        @property
+        def end_effector_pose(self):
+            raise AssertionError("the cap is off but read the arm")
+
+    cap = safety.PushLeadCap(None)
+    far = np.array([5.0, 5.0, 5.0])
+    assert np.allclose(cap(far, NoPose()), far) and (cap.cuts, cap.steps) == (0, 0)
+    cap.reset()
+
+
+def _env_method(cls_name, fn_name):
+    tree = ast.parse(ENV_SOURCE.read_text())
+    return next(
+        fn
+        for cls in tree.body
+        if isinstance(cls, ast.ClassDef) and cls.name == cls_name
+        for fn in cls.body
+        if isinstance(fn, ast.FunctionDef) and fn.name == fn_name
+    )
+
+
+def test_env_builds_the_push_cap_from_its_config_and_resets_it_each_episode():
+    init = ast.unparse(_env_method("ManipulatorBaseEnv", "__init__"))
+    assert "self.push_cap = PushLeadCap(self.config.max_push_lead_m)" in init
+    assert "self.push_cap.reset()" in ast.unparse(_env_method("ManipulatorBaseEnv", "reset"))
+
+
+CONFIG_SOURCE = REPO / "crisp_gym" / "envs" / "manipulator_env_config.py"
+
+
+def test_the_push_cap_is_off_unless_an_env_yaml_sets_it():
+    tree = ast.parse(CONFIG_SOURCE.read_text())
+    cls = next(
+        c for c in tree.body if isinstance(c, ast.ClassDef) and c.name == "ManipulatorEnvConfig"
+    )
+    fields = {n.target.id: n for n in cls.body if isinstance(n, ast.AnnAssign)}
+    assert ast.literal_eval(fields["max_push_lead_m"].value) is None
+    assert "'max_push_lead_m': self.max_push_lead_m" in ast.unparse(cls)  # get_metadata
+
+
+def test_no_recording_env_caps_the_push():
+    yaml = pytest.importorskip("yaml")
+    for path in sorted((REPO / "crisp_gym" / "config" / "envs").glob("*.yaml")):
+        if "deploy" not in path.stem:
+            env = yaml.safe_load(path.read_text()) or {}
+            assert env.get("max_push_lead_m") is None, f"{path.name} caps the push"
