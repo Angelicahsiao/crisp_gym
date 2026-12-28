@@ -45,6 +45,7 @@ ROS_FREE = [
     SCRIPTS / "rest_offset.py",
     SCRIPTS / "latch_presses.py",
     SCRIPTS / "latch_backoff.py",
+    SCRIPTS / "push_cap_check.py",
     SCRIPTS / "pad_layout.py",
     SCRIPTS / "press_encoder.py",
     SCRIPTS / "skin_frame_mean.py",
