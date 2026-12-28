@@ -1303,6 +1303,17 @@ established so far — verify before contradicting them:
   push only loosely (Spearman 0.30). In episode 72 the latch press read only
   right taxel 64, the one sheet 15 found reading often: the pads' front did
   not touch, as in several block-2 presses. Details: sheet 27's Results.
+- **How the operators backed off at the latch (2026-12-28, owner, RUN_SHEETS
+  sheet 30, `latch_backoff.py`).** Over the 97 tries that worked and the 19
+  that failed before them: after a miss the operators eased off as after a
+  success (0.46 against 0.41 s from the hardest push), pulled back about
+  30 mm (18 to 52) and came back about 4 s later. The arm does not flag a
+  miss early: the best rule, 14 N with under 0.5 mm moved, fires on 5 of the
+  19 and on 10 of the 97 (score +0.16, the same with each episode left out),
+  so a retry has to be triggered from the wrist camera. The operators broke
+  the simulation's 18 N bar in 17 of the 97 tries that worked (largest push
+  19.3 N median, 28.7 p90): a model trained on the recordings pushes like
+  that, and the robot has no cap on the push (ROADMAP F3).
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the

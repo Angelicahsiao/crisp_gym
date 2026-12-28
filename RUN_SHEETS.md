@@ -3990,5 +3990,45 @@ a guard beside the policy on the robot, or the arm's push and travel as inputs
 open-loop that a trained policy pulls back where the operators did. The force
 cap (F3) comes first either way.
 
-**Result:** not run yet. Tested on hand-made tries and on a small made-up
-recording only (`tests/test_latch_backoff.py`).
+**Result (2026-12-28, owner, original GPU PC).** The counts are sheet 27's:
+100 episodes, 20 labelled by the marks, 77 with one try, none in 22, 25 and
+89; 97 tries worked, 19 failed, 2 came after the one that worked (29, 64).
+Median (p10 to p90):
+
+| | worked (97) | failed (19) |
+|---|---|---|
+| largest push, N | 19.3 (13.6–28.7) | 14.7 (6.9–24.4) |
+| travel from the try's start to its hardest push, mm | 4.9 (0.7–8.2) | 0.2 (0.0–8.6) |
+| over 18 N for more than 0.5 s | 17 tries | 1 try |
+| longest stretch over 18 N, s | 0.13 (0.00–0.65) | 0.00 (0.00–0.11) |
+| from the hardest push to the try's end, s | 0.41 (0.27–0.67) | 0.46 (0.07–0.70) |
+| pulled back before the next try, mm | – | 29.8 (18.1–52.2) |
+| from the try's end to the next try, s | – | 4.14 (2.24–6.15) |
+
+- The arm does not flag a miss early. The best rule, 14 N with under 0.5 mm
+  moved, fires on 5 of the 19 failed tries (a median 0.07 s before the
+  operator's hardest push, theirs 17.4 N) and on 10 of the 97 that worked:
+  score +0.16, the same with each episode left out, the same F and D in all
+  97 folds. Half the failed tries stay under 14.7 N and touch farther from
+  the latch (sheet 27), so they look like the start of a press that works.
+  The trigger to retry has to come from the wrist camera.
+- After a miss the operators eased off as after a success (0.46 against
+  0.41 s), pulled back about 30 mm and came back about 4 s later: the
+  behaviour a policy can copy, 19 times in 16 episodes.
+- The recordings break the simulation's bar: 17 of the 97 tries that worked
+  stayed over 18 N for more than 0.5 s. A model trained on them pushes like
+  that, and nothing on the robot caps the push (ROADMAP F3). A cap has to
+  leave room for the release: the push at the click was 19.3 N or less in 9
+  of 10 presses (sheet 27).
+- Travel is no clean sign of the release either. In episode 28 the second try
+  (failed, by the marks) moved 5.7 mm at 18.2 N, and the third (worked) shows
+  none: its push was already 12 N on its first frame, so its travel probably
+  misses the start of the press. In 64 the marked try was a light press
+  (6.1 N, 0.1 mm) and the push 0.6 s after it moved 10.6 mm at 28.5 N; in 29
+  the push after the marked one moved about 7 mm. The marks follow the
+  camera, which is what the policy sees.
+
+So the robot gets no back-off rule from the arm: keep the misses and retries
+in the training episodes, check after training that the policy pulls back
+where the operators did (the marks say where), and cap the push first (F3,
+not built).

@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record | robot |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen | robot |
+| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; no cap on the push, which a model trained on the recordings needs (sheet 30) | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
@@ -310,6 +310,12 @@ starts; pressing the gripper by hand changes the state the log shows.
 **Exists.** `max_target_step_m` / `max_target_step_deg` (0.03 m and 5° in the
 three deploy envs; off elsewhere) and a workspace box `min_x … max_z` (none set
 anywhere). USAGE §9 "Safety limits on the commanded pose".
+
+**Not there yet: a cap on the push.** A model trained on `franka_electricbox`
+pushes as the operators did: over 18 N for more than 0.5 s in 17 of the 97
+presses that worked, 28.7 N at p90 (RUN_SHEETS sheet 30). A cap has to leave
+room for the release: the push at the click was 19.3 N or less in 9 of 10
+presses (sheet 27); sheet 25 measures the release with the scale.
 
 **To finish** [robot].
 1. Deploy any working checkpoint. Look for `Target step limit acted` in the
@@ -684,16 +690,17 @@ measures on `franka_electricbox` how far the one row is from the mean of the
 frame's raw rows. If far, hand the corrector that mean on the robot (not built;
 ask first).
 
-**How the operators backed off (2026-12-27, RUN_SHEETS sheet 30, not run
-yet).** The robot's model learns backing off from the recordings, not from
-the simulation's labels. Sheet 27's marks give 19 tries that failed before
-the one that worked; the arm tells them apart, the skins do not.
-`latch_backoff.py` measures per try the time over 18 N, the pull back and the
-time to the next try, and scores the rule "pull back once the push reaches F N
-with under D mm moved", each episode left out. The recordings cannot teach a
-back-off from a stuck latch or past 18 N (the operators pushed a median
-19.2 N in the marked tries that worked): that stays a force cap outside the
-model (F3).
+**How the operators backed off (RUN_SHEETS sheet 30, run 2026-12-28).** The
+robot's model learns backing off from the recordings, not from the
+simulation's labels. `latch_backoff.py` on sheet 27's marks: after each of
+the 19 misses the operators eased off, pulled back about 30 mm and came back
+about 4 s later, which a policy can copy if the misses stay in the training
+episodes. The arm does not flag a miss early (the best rule, 14 N with under
+0.5 mm moved, catches 5 of 19 and stops 10 of 97 presses that worked), nor do
+the skins (sheet 27): the trigger has to come from the wrist camera. The
+recordings cannot teach a back-off past 18 N: the operators stayed over it
+for more than 0.5 s in 17 of 97 presses that worked. That stays a cap on the
+push outside the model (F3, not built).
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit
