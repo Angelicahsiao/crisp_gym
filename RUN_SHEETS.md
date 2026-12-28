@@ -4030,5 +4030,94 @@ Median (p10 to p90):
 
 So the robot gets no back-off rule from the arm: keep the misses and retries
 in the training episodes, check after training that the policy pulls back
-where the operators did (the marks say where), and cap the push first (F3,
-not built).
+where the operators did (the marks say where), and cap the push first (F3;
+built since, its value from sheets 25 and 31).
+
+---
+
+## Sheet 31 · Which lead gives which push, and what a push cap would have touched (original GPU PC; ROADMAP F3)
+
+**Why.** A model trained on `franka_electricbox` pushes as the operators did:
+over 18 N for more than 0.5 s in 17 of the 97 presses that worked (sheet 30).
+The deploy env now has a push cap (`max_push_lead_m`, 2026-12-28, owner's
+yes). Under the impedance controller the push comes from how far the command
+runs ahead of the arm, so the cap holds that lead along the fingertips, and
+the push with it. It is off until its value is set. This sheet converts a
+force into a lead on this arm, from the recordings, and says what a cap at
+each lead would have touched in them.
+
+**What it does.** Per frame, the lead (command − measured along the
+fingertips, as the cap measures it) and the push along the fingertips from the
+joint torques; the tries of sheet 30, labelled from your marks.
+- On the tries' frames: a line through push against lead (N/m, and N at no
+  lead), how far the push sits from it, the lead the line gives for 15, 18,
+  20 and 25 N, and the push per 10 mm band of lead, which shows where the line
+  does not hold.
+- Per cap lead from 10 to 100 mm: the push the line gives there; the frames
+  with no contact whose lead went over it (there a cap would have slowed the
+  arm on its way); the frames with contact outside the tries (handling the
+  box, the door's pull); the tries that worked whose lead went over it before
+  their hardest push (a cap would have held their push lower), and the failed
+  ones.
+
+**What it cannot give.** The latch's release force (sheet 25 Part C, with the
+scale), so not the force to cap at; and the level the cap gives on the robot,
+which a scale against the arm checks after this sheet (a sheet still to
+write). The push from the joint torques is an estimate: the controller is set
+to 400 N/m, and on all contact frames the push rose about 260 N/m with the
+lead (sheet 27). And these are the operators' own commands: with a cap the arm
+moves differently, and what follows changes.
+
+**The machine.** The original GPU PC, with the paths of sheets 27–30 and your
+marks from sheet 27 (`outputs/latch_frames/attempts.csv`). Read-only on the
+dataset: it writes the printout and a JSON file in `outputs`. numpy, pandas
+and pyarrow, as sheet 30. Under a minute.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `3c60f9e` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/push_cap_check.py
+```
+
+2. All episodes with your marks. The printout also goes to a file, every
+number to a JSON file. If sheet 27 step 3 drew a second CSV of marks, add it
+after the first (`…/attempts.csv …/attempts_1.csv`).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/push_cap_check.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv --json /workspace/team/anglica/outputs/push_cap_check.json | tee /workspace/team/anglica/outputs/push_cap_check.txt
+```
+
+**Works:** the first lines say `push cap check: 100 episodes with frame
+times`, `tries at the latch: 118; labelled: worked 97, failed 19, after 2
+(episodes: 20 by your marks, 77 with one try)` and `not labelled: no try [22,
+25, 89]`, as sheet 30 found. Then the line, the leads for 15 to 25 N, the
+bands, one line per cap, and `wrote …/push_cap_check.json`.
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| `tries at the latch`, `not labelled` | which tries count | other counts than above: the tries or the marks differ from sheet 30's; paste it |
+| `a line through them: K N/m and B N at no lead` | how the push rose with the lead in the presses | K near 260 (sheet 27, all contact frames) and B a few newtons: as expected. K under 0, or a Spearman near 0: the lead does not set the push here, and the cap cannot hold it; paste it |
+| `the push sits … from it` | how far one frame's push strays from the line | ± 5 N or more: a lead gives a force only roughly; choose the cap from the bands' p90 rather than the line |
+| `the lead the line gives for F N` | the cap's lead for a force | the value for `max_push_lead_m`, in metres, once the force is chosen |
+| `the push per band of lead` | the push measured at each lead | a band where the push stops rising: something else holds the push there, perhaps the controller's own error clip |
+| `cap L mm … no contact …` | how often the operators' command ran that far ahead with nothing touched | more than about 1 % of the frames: a cap that low would slow the arm's moves; choose a higher one |
+| `… other contact …` | the same while handling the box or the door | |
+| `… worked: n of 97` | the presses that worked whose command went past L before their hardest push | a cap at L would have held their push lower; whether the latch still releases is sheet 25's |
+| `… failed: n of 19` | the same for the misses | |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/push_cap_check.txt`. Keep the
+JSON there.
+
+**Then:** with sheet 25 Part C's release forces, the force to cap at is chosen
+with the owner, and this sheet gives its lead. Then a robot check (the scale
+against the arm with the cap on, a sheet still to write), and the value goes
+into the two Franka deploy env YAMLs as `max_push_lead_m`, in metres (ROADMAP
+F3).
+
+**Result:** not run yet. Tested on hand-made frames and on a small made-up
+recording only (`tests/test_push_cap_check.py`).

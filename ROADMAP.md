@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record | robot |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; no cap on the push, which a model trained on the recordings needs (sheet 30) | robot |
+| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; the push cap (built 2026-12-28) has no value yet: sheets 25 and 31, then a scale check | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
@@ -308,14 +308,27 @@ starts; pressing the gripper by hand changes the state the log shows.
 **For.** A wrong frame, decode or scale must not reach the controller as a jump.
 
 **Exists.** `max_target_step_m` / `max_target_step_deg` (0.03 m and 5° in the
-three deploy envs; off elsewhere) and a workspace box `min_x … max_z` (none set
-anywhere). USAGE §9 "Safety limits on the commanded pose".
+three deploy envs; off elsewhere), a workspace box `min_x … max_z` (none set
+anywhere) and, since 2026-12-28, the push cap `max_push_lead_m` (set nowhere
+yet). USAGE §9 "Safety limits on the commanded pose".
 
-**Not there yet: a cap on the push.** A model trained on `franka_electricbox`
-pushes as the operators did: over 18 N for more than 0.5 s in 17 of the 97
-presses that worked, 28.7 N at p90 (RUN_SHEETS sheet 30). A cap has to leave
-room for the release: the push at the click was 19.3 N or less in 9 of 10
-presses (sheet 27); sheet 25 measures the release with the scale.
+**The push cap (built 2026-12-28, off until its value is set).** A model
+trained on `franka_electricbox` pushes as the operators did: over 18 N for
+more than 0.5 s in 17 of the 97 presses that worked, 28.7 N at p90 (RUN_SHEETS
+sheet 30). Under the impedance controller the push comes from how far the
+command runs ahead of the arm, so `max_push_lead_m` holds the target's lead
+over the MEASURED fingertips (`PushLeadCap`, `crisp_gym/util/safety.py`): a
+longer lead is pulled back along them, and the command of a blocked arm
+cannot run far ahead and lunge when the latch gives. Sheet 31 converts a force
+into a lead from the recordings. The cap has to leave room for the release:
+the push at the click was 19.3 N or less in 9 of 10 presses (sheet 27); sheet
+25 measures the release with the scale. It caps neither the impact at the
+touch (the step limit bounds the speed), nor twisting, nor the gripper's
+squeeze. The controller's own error clip (`limit_error`, `task.error_clip`)
+would cap the push at the controller's rate, but the FR3 bring-up sets
+neither, a value set for a deploy would stay set for the next teleop
+recording, and the Franka envs load no Cartesian parameter file (their YAMLs
+say why): it is left as it is.
 
 **To finish** [robot].
 1. Deploy any working checkpoint. Look for `Target step limit acted` in the
@@ -324,10 +337,24 @@ presses (sheet 27); sheet 25 measures the release with the scale.
    upstream, not with the limit.
 2. Choose box values for the rig with the owner (the arm may be on a mobile
    base and reach below its own base, so there is no default floor).
-3. Record what was seen in `HANDOFF.md`.
+3. The push cap's value: run RUN_SHEETS sheet 31 (offline: the lead for a
+   force, and what each lead would have touched) and sheet 25 Part C (the
+   latch's release force, with the scale); choose the force with the owner.
+4. Check the level on the robot: hold the arm through the env with the cap
+   on and pull the gripper back along the fingertips with the luggage scale;
+   the force should level off near the chosen one (a sheet and a small
+   script still to write).
+5. Set `max_push_lead_m` (metres) in the two Franka deploy env YAMLs, deploy,
+   and look for `Push cap acted` and `Push cap acted in N of M steps` in the
+   log.
+6. Record what was seen in `HANDOFF.md`.
 
 **Traps.** The step limit compares with the previous TARGET, never the measured
-pose; do not "fix" that. The box limits position only, not orientation.
+pose; do not "fix" that. The push cap compares with the MEASURED pose, on
+purpose: that lead is what pushes; do not move it to the previous target or
+merge the two. Set the push cap in deploy envs only: in a recording env it
+would cap the operators' pushes, which the model learns from. The box limits
+position only, not orientation.
 
 ---
 
@@ -700,7 +727,7 @@ episodes. The arm does not flag a miss early (the best rule, 14 N with under
 the skins (sheet 27): the trigger has to come from the wrist camera. The
 recordings cannot teach a back-off past 18 N: the operators stayed over it
 for more than 0.5 s in 17 of 97 presses that worked. That stays a cap on the
-push outside the model (F3, not built).
+push outside the model (F3: built 2026-12-28, its value not set yet).
 
 **Shape of the work.**
 1. In simulation (F7), where the true contact force is known: fit

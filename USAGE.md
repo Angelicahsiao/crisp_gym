@@ -1046,8 +1046,8 @@ trained on.
 
 ### Safety limits on the commanded pose
 
-Two settings in the env YAML guard every Cartesian command, from a policy or a
-teleop device (joint control has `max_joint_speed` instead):
+Three settings in the env YAML guard every Cartesian command, from a policy or
+a teleop device (joint control has `max_joint_speed` instead):
 
 ```yaml
 # workspace box for the commanded TCP position, metres, robot base frame;
@@ -1058,6 +1058,10 @@ min_z: -0.20
 # null = no limit. At 15 Hz: 0.45 m/s and 75 deg/s.
 max_target_step_m: 0.03
 max_target_step_deg: 5.0
+
+# how far a target may lead the MEASURED TCP along the fingertips, metres;
+# null = no cap; under impedance control that lead pushes. Deploy envs only.
+max_push_lead_m: null
 ```
 
 - **No floor by default.** A robot on a mobile base or at a table edge can
@@ -1070,8 +1074,18 @@ max_target_step_deg: 5.0
   Several cuts per episode mean the arm is being slowed on purpose — check the
   model before raising the limit. It is measured target-to-target, so it does
   not cap the target-minus-measured gap that carries the contact force.
-- Order inside `step`: step limit first, workspace box last, so the box always
-  holds.
+- **The push cap** (since 2026-12-28) is set nowhere yet: its value waits for
+  the latch's release force (RUN_SHEETS sheet 25 Part C) and sheet 31, which
+  gives the lead for a force on this arm (ROADMAP F3). Set it in deploy envs
+  only, so recordings stay uncapped. A target that leads the measured
+  fingertips by more than the cap is pulled back along them; sideways and
+  backwards stay as asked. The first cut of an episode logs `Push cap acted`,
+  the next `reset` logs `Push cap acted in N of M steps of the last episode`.
+  It compares with the measured pose on purpose (that lead is what pushes),
+  and caps neither the impact at the touch, nor twisting, nor the gripper's
+  squeeze.
+- Order inside `step`: step limit, push cap, workspace box last, so the box
+  always holds.
 
 ### Deploy an ABSOLUTE checkpoint (train_absolute_next_pose.py)
 
@@ -1759,6 +1773,19 @@ Read-only, numpy and pandas; it needs the joint torques. RUN_SHEETS sheet 30.
 
 ```bash
 python crisp_gym/scripts/latch_backoff.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv --show 64 --json latch_backoff.json
+```
+
+`push_cap_check.py` says which lead gives which push on the arm and what a
+push cap (`max_push_lead_m`) would have touched in the recording: the push
+against the command's lead along the fingertips on the tries' frames (a line,
+the lead it gives for 15 to 25 N, the push per 10 mm band of lead), and per
+cap lead from 10 to 100 mm the frames with no contact and with other contact
+whose lead went over it and the tries (worked, failed: sheet 30's labels)
+whose lead went over it before their hardest push. Read-only, numpy and
+pandas; it needs the joint torques and the command. RUN_SHEETS sheet 31.
+
+```bash
+python crisp_gym/scripts/push_cap_check.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv --json push_cap_check.json
 ```
 
 `pad_layout.py` checks how each pad's 72 values fold into rows and columns,
