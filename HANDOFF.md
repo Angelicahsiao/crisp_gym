@@ -1334,10 +1334,10 @@ established so far — verify before contradicting them:
   all frames (255 N/m and +10.4 N at no lead). A cap at 40 mm would have
   touched 0.1 % of the free-motion frames and 20 of the 97 presses that
   worked, and the latch gave with the command 33.8 mm ahead or less in 9 of
-  10 presses (sheet 27): 40 mm is the candidate for `max_push_lead_m`, set
-  after sheet 25 Part C and a scale check (sheet 32). Held still at the
-  deploy's 680 N/m, 40 mm pushes about 35 N (the bullet on 680 N/m below,
-  2026-12-29); at 400 N/m about 23.5 N.
+  10 presses (sheet 27): 40 mm was the candidate for `max_push_lead_m`.
+  Held still at the deploy's 680 N/m, 40 mm pushes about 35 N (the bullet
+  on 680 N/m below, 2026-12-29); at 400 N/m 23.5 N, ±6 N, so sheet 32 puts
+  the cap at 15 or 20 mm (the bullet on 400 N/m below).
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
@@ -1397,9 +1397,8 @@ established so far — verify before contradicting them:
   (`use_friction` off since sheet 25 step 5), so sheet 32's runs A and B
   ran at the deploy's stiffness, and so did sheets 24 and 25: their
   near-edge rest, 4.5 mm, is 680's (7.8 mm at 400, next bullet). The joint
-  torques of
-  sheet 32's 18 holds (no scale reading yet) fit 673 N/m and +6.8 N at no
-  lead along the fingertips, all within 2.6 N; 680 N/m with sheet 24's
+  torques of sheet 32's 18 holds (no scale read) fit 673 N/m and +6.8 N at
+  no lead along the fingertips, all within 2.6 N; 680 N/m with sheet 24's
   11.1 mm offset leaves them within −3.2 to +1.9 N. A candidate: the push
   from the joint torques is honest, the arm gives the controller's
   stiffness, sheet 24's steady force and friction are 7.5 N and ±4.5 N at
@@ -1411,14 +1410,20 @@ established so far — verify before contradicting them:
 - **The steady force at rest is a force, and the push cap acts on the real
   arm (2026-12-29, owner, RUN_SHEETS sheet 32 at 400 N/m).** With
   `task.k_pos_x` at 400, the arm rested 7.8 mm ahead of a fresh command at
-  home, against 4.5 mm at 680 N/m: 3.12 N and 3.06 N of spring. With the
-  7.5 N at no lead, the friction is about 4.4 N, and at 400 N/m the arm
-  should rest anywhere from about 8 to 30 mm ahead of its command. Held
-  still at 400 N/m a lead pushes about 7.5 N plus 0.4 N per mm (±4.4 N):
-  20 N at about 31 mm, 20 mm if the friction adds its most. With the arm
-  pulled 27.8 mm back under a 20 mm cap, the command sent stayed 20.0 mm
-  ahead of it (15 cuts in 1263 steps). The force past the cap was not read
-  with the arm still.
+  home, against 4.5 mm at 680 N/m: 3.12 N and 3.06 N of spring. Under a
+  20 mm cap, with the arm pulled 21 to 47.6 mm back, the command sent
+  stayed 20.0 mm ahead of it. The owner took the joint torques as the
+  force; no scale was read.
+- **At 400 N/m a lead pushes 7.5 N plus 0.4 N per mm, ±6 N, the side set
+  by how the arm got there (2026-12-29, sheet 32's last run).** The push
+  less the spring was 7.9–13.5 N held after a pull back, 1.6–5.7 N after
+  the arm came forward. The recordings' presses push hardest in the upper
+  band (19.2 N at 16.6 mm of lead, medians, sheet 27) and click in the
+  lower (8.0 N at 13.9 mm). So a press under a 15 mm cap reaches about
+  14–19.5 N, under 20 mm 16–21.5 N; the tries that worked pushed 19.3 N
+  at their hardest (13.6 N or more in 9 of 10, sheet 30). Sheet 32's last
+  two runs were at 400 N/m, the recordings' stiffness; the owner's deploy
+  env loads the 680 N/m file, so it needs a 400 N/m one to use these.
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
   The electrical-box recordings include presses made with the gripper closed.
   So the readings taken with the gripper closed (sheet 12: 89–100 % of contact

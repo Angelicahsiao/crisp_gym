@@ -4469,10 +4469,12 @@ release force (sheet 25 Part C). Its lead comes from this sheet's line,
 checked by a cap's level, and goes into the two Franka deploy env YAMLs as
 `max_push_lead_m`, in metres (ROADMAP F3 step 5).
 
-**Result:** runs A and B ran at the deploy's 680 N/m, then a run at 400 N/m
-with a 20 mm cap (below), none with a scale reading. One run with holds past
-the cap finishes the sheet, at the stiffness the deploy runs at ("Next, at
-400 N/m", or "Next, if the deploy stays at 680 N/m"). Tested on fakes
+**Result:** done (2026-12-29). Runs A and B ran at the deploy's 680 N/m,
+then two runs at 400 N/m with a 20 mm cap (below). The owner took the joint
+torques as the force (2026-12-29), so no scale was read. The cap held the
+command 20.0 mm ahead of the arm however far it was pulled; what a cap
+allows depends on how the arm got there, and its value is the owner's pick
+("Result, the last run"). Tested on fakes first
 (`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
 controller with a steady 2 N, the joint torques through its Jacobian).
 
@@ -4578,12 +4580,57 @@ values were not read).
   ±4.4 N: 15.5 N at 20 mm, 20 N at about 31 mm, 23.5 N at 40 mm. A 20 mm cap
   keeps the push under 20 N even when the friction adds its most. The
   recordings' latch gave at 13.9 mm of lead in the median (sheet 31), about
-  13 N.
+  13 N. (Corrected by the last run, below: the friction spans ±6 N, a 20 mm
+  cap held 21.5 N after a fast pull back, and the push at the click was
+  8.0 N, sheet 27.)
 
 **Next, at 400 N/m (2026-12-29): the same command, holds past the cap.**
 Pull back (the live line's `back` above 0) to about 10 mm, then 25 and
 35 mm, holding each still for 2 s until `hold N` prints. Past 20 mm the live
 line must say `the cap acting`; if it does not, stop pulling. Past the cap
 the push should stay near 15.5 N, the same at 25 and 35 mm. The joint
-torques' push in each hold line gives it; a scale number typed after each
-hold checks it.
+torques' push in each hold line gives it: the owner took the torques as the
+force, with no scale (2026-12-29). Run at 08:54 UTC (below).
+
+**Result, the last run, at 400 N/m with a 20 mm cap (2026-12-29 08:54
+UTC).** In `outputs/sheet32/cap20/20261229_085454`. Step 2 before: 400.0,
+`use_friction` False. At rest the arm sat 7.7 mm ahead of its command (7.8
+in the run before). No scale: the push is the joint torques'.
+
+- **The cap held, however far the arm was pulled.** At 21.0 mm and at
+  47.6 mm back, the command sent stayed 20.0 mm ahead of the arm; the cap
+  acted in 270 of 983 steps. Without it, 47.6 mm back would have pushed
+  about 26.5 N, ±6 N.
+- **Past the cap the push is the spring's 8 N, the steady force and the
+  friction.** Held still: 17.0 N at 21.0 mm back; 21.5 N at 47.6 mm back,
+  reached by a fast pull (24.1 N while moving), falling to 18.8 N there
+  within 7 s.
+- **The friction takes the side of how the arm got there.** The push less
+  the spring (0.4 N per mm of lead) was 7.9 to 13.5 N in the three holds
+  pulled back to, and 1.6 to 5.7 N in the five the arm came forward to (let
+  go, or eased off). Over both runs at 400 N/m it spans 1.4 to 13.5 N: the
+  steady 7.5 N, ±6 N.
+- **A press pushes hardest in the upper band.** In the recordings, at
+  400 N/m, the tries that worked pushed hardest at 19.2 N with the command
+  16.6 mm ahead (medians of the 20 marked, sheet 27): 12.6 N over the
+  spring. Through the tries, under 10 mm of lead, the median push was
+  13.3 N (sheet 31), the upper band too. At the click it was 8.0 N at
+  13.9 mm (sheet 27), the lower band: the latch had given.
+- **What a cap allows at 400 N/m, held still** (the spring plus each band):
+
+| cap | upper band: a press at its hardest | lower band: coming forward |
+|---|---|---|
+| 15 mm | 13.9–19.5 N | 7.6–11.7 N |
+| 20 mm | 15.9–21.5 N | 9.6–13.7 N |
+| 25 mm | 17.9–23.5 N | 11.6–15.7 N |
+
+- So a 15 mm cap keeps a press under the owner's 20 N in every hold read,
+  and lets it reach 14 to 19.5 N, about what the tries that worked pushed
+  (19.3 N at their hardest in the median, 13.6 N or more in 9 of 10, sheet
+  30). 20 mm gives 2 N more and reaches 21.5 N. The owner picks
+  `max_push_lead_m`, 0.015 or 0.020 (ROADMAP F3 step 5). Presses that stall
+  with the cap acting mean it is too low for the latch; sheet 25 step 11
+  would tell that beforehand.
+- The summary's "0 hold(s) read" and "no external joint torques" count
+  scale readings only; the torques were read in every hold (the message's
+  known bug).
