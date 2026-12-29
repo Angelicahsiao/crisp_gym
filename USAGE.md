@@ -1076,7 +1076,7 @@ max_push_lead_m: null
   not cap the target-minus-measured gap that carries the contact force.
 - **The push cap** (since 2026-12-28) is set nowhere yet: RUN_SHEETS sheet 31
   puts the candidate at 0.04 m, and the value waits for the latch's release
-  force (sheet 25 Part C) and a scale check on the robot (ROADMAP F3). Set it
+  force (sheet 25 Part C) and a scale check on the robot (sheet 32). Set it
   in deploy envs only, so recordings stay uncapped. A target that leads the
   measured fingertips by more than the cap is pulled back along them;
   sideways and backwards stay as asked. The first cut of an episode logs
@@ -1786,6 +1786,22 @@ pandas; it needs the joint torques and the command. RUN_SHEETS sheet 31.
 
 ```bash
 python crisp_gym/scripts/push_cap_check.py /path/to/datasets/franka_electricbox/lerobot --success latch_frames/attempts.csv --json push_cap_check.json
+```
+
+**The push cap on the robot.** `push_cap_live.py` homes the arm, sets the
+command where the arm is (an episode's start) and holds it through what the
+deploy env does to a target: the step limit, the push cap (`--cap-mm`, 0 for
+none) and the workspace box. Pull the gripper back along the fingertips with a
+scale and hold it still: each hold is read by itself (`push_cap_readings.py`
+beside it), and the number typed next (N, or with kg) is the scale's reading
+for it. The summary gives the line of scale against lead under the cap (N/m,
+N at no lead, and its force at 20, 30 and 40 mm), the level the scale held
+past the cap, and how far the push from the joint torques read from the
+scale. `--record DIR` as `rest_offset_live.py`. RUN_SHEETS sheet 32 is the
+protocol.
+
+```bash
+python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 20 --record outputs/sheet32/cap20
 ```
 
 `pad_layout.py` checks how each pad's 72 values fold into rows and columns,

@@ -4062,11 +4062,11 @@ joint torques; the tries of sheet 30, labelled from your marks.
 
 **What it cannot give.** The latch's release force (sheet 25 Part C, with the
 scale), so not the force to cap at; and the level the cap gives on the robot,
-which a scale against the arm checks after this sheet (a sheet still to
-write). The push from the joint torques is an estimate: the controller is set
-to 400 N/m, and on all contact frames the push rose about 260 N/m with the
-lead (sheet 27). And these are the operators' own commands: with a cap the arm
-moves differently, and what follows changes.
+which a scale against the arm checks after this sheet (sheet 32). The push
+from the joint torques is an estimate: the controller is set to 400 N/m, and
+on all contact frames the push rose about 260 N/m with the lead (sheet 27).
+And these are the operators' own commands: with a cap the arm moves
+differently, and what follows changes.
 
 **The machine.** The original GPU PC, with the paths of sheets 27–30 and your
 marks from sheet 27 (`outputs/latch_frames/attempts.csv`). Read-only on the
@@ -4115,9 +4115,8 @@ JSON there.
 
 **Then:** with sheet 25 Part C's release forces, the force to cap at is chosen
 with the owner, and this sheet gives its lead. Then a robot check (the scale
-against the arm with the cap on, a sheet still to write), and the value goes
-into the two Franka deploy env YAMLs as `max_push_lead_m`, in metres (ROADMAP
-F3).
+against the arm with the cap on, sheet 32), and the value goes into the two
+Franka deploy env YAMLs as `max_push_lead_m`, in metres (ROADMAP F3).
 
 **Result (2026-12-29, owner, original GPU PC).** The tries are sheet 30's: 118
 at the latch, 97 worked, 19 failed, 2 after, none in 22, 25 and 89.
@@ -4166,5 +4165,202 @@ frames, and the push at 40 mm of lead was about 18 N in the median (the
 simulation's bar), about 25 N at p90. It would have reached 20 of the 97
 presses that worked, about as many as stayed over 18 N for more than 0.5 s
 (17, sheet 30). Not set yet: the latch's release force (sheet 25 Part C) and
-the force the cap gives on the robot (a scale against the arm; that sheet is
-still to write) come first.
+the force the cap gives on the robot (a scale against the arm, sheet 32) come
+first.
+
+---
+
+## Sheet 32 · The force the push cap gives, against a scale (robot PC; ROADMAP F3, F11)
+
+**Why (2026-12-29).** Sheet 31 put the push cap's candidate at 40 mm, from the
+recordings: the push at 40 mm of lead was about 18 N in the median, give or
+take 6 N. It left two questions only the robot answers:
+
+- **the force a cap gives.** The recordings' push comes from the joint
+  torques, an estimate, and the arm moved. Here the arm holds still against a
+  luggage scale, so the scale gives the force for each lead. That converts the
+  force chosen into the cap's lead (`max_push_lead_m`). Past the cap the scale
+  should level off, and that level is the most the cap lets the arm push with;
+- **the floor at small leads.** Below 40 mm of lead the recordings' push
+  stayed at 13–16 N, 13 N even at 0–10 mm, where 400 N/m gives under 4 N of
+  spring. Either something besides the spring pushes there, or the push from
+  the joint torques reads high (the first audit asked for this test, HANDOFF
+  §7, 2026-11-16). Each hold prints that push beside your scale reading.
+
+The pulls also give sheet 24's missing newtons along the fingertips: the
+stiffness, and the steady force with friction. This sheet needs no chosen
+cap. It does not need sheet 25 Part C, and can run in the same session,
+before or after it.
+
+**What it does.** `push_cap_live.py` homes the arm to `open_pose` and calls
+`env.reset()`, as the recorder starts every episode. Then it holds that
+command 15 times a second through what the deploy env does to a target, in
+its order: the step limit (30 mm, 5° per step), the push cap (`--cap-mm`, 0
+for none), the workspace box, then `set_target`. It calls those functions,
+not `env.step`, so the env files on this PC need nothing new. You pull the
+gripper straight back with the scale and hold it. The script reads each hold
+by itself and pairs it with the number you type next.
+
+**The machine.** The robot PC, in the pixi environment
+`crisp_gym:humble-lerobot`, the robot running as for recording.
+
+- Never `git pull`, commit or push there. Step 1 fetches seven files and
+  leaves the rest as it is.
+- Ask the owner before each step that moves the arm. The owner keeps the stop
+  button in reach and runs the script in their own terminal.
+- This sheet changes no controller setting.
+
+**What moves.**
+
+- Each run homes the arm to `open_pose`: clear the workspace first. Stop the
+  teleop, so nothing else commands the arm.
+- After the homing, only your hand moves the arm. The command stays where
+  `reset` set it. With the cap acting, the command only moves back toward the
+  arm.
+- When you let go, the arm springs back to its command. Let it come back
+  slowly under the scale.
+- **Never more than 20 N on the scale**, and never more than 80 mm back.
+- If the arm gives way (it moves on while the scale reads the same), or the
+  robot stops (a reflex), let go slowly and note it.
+
+**What to expect.** Take 400 N/m (the bring-up's `k_pos`) with sheet 24's
+steady force and friction at home (4.4 N and 2.6 N; mm times 400 N/m, never
+measured in newtons). Then a hold reached by pulling back reads about 7 N,
+plus 0.4 N per mm of lead: 11 N at 10 mm, 15 N at 20 mm, 19 N at 30 mm. The
+recordings suggest 13–16 N below 40 mm instead. So a cap at 40 mm may hold
+more than 20 N, and one at 30 mm close to it: each cap run is only done if
+run A's line allows it.
+
+**You need** the luggage scale and the string loop of sheet 24, around the
+gripper body, not over the fingertip skins.
+
+**How a hold goes:**
+
+- **Pull** slowly, straight back toward the robot's base (the opposite of
+  where the fingertips point; the start prints that direction). Watch the
+  live line until it shows the place, e.g. `20.0 mm back`.
+- **Hold** still while you read the scale. After 1.5 s still, the script
+  prints `hold N: … mm back, the command … mm ahead, the joint torques …
+  N`.
+- **Let go, then type.** Let the arm come back slowly, then type the scale's
+  reading and Enter: `16.5`, `16.5 N` or `1.68kg`. Typed again, a reading
+  replaces the one before for that hold; `-` means you could not read it; any
+  other text is a note.
+
+Nothing is typed while you hold. With two people, one pulls and reads the
+scale aloud, the other types and keeps the stop button.
+
+1. Get the files. If the first command lists any of the seven as changed,
+show the owner `git diff` of it before the second, which overwrites them.
+
+```bash
+cd /workspace/crisp_gym && git status --short crisp_gym/scripts crisp_gym/util
+```
+
+```bash
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/scripts/push_cap_live.py crisp_gym/scripts/push_cap_readings.py crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py crisp_gym/scripts/rest_offset_summary.py crisp_gym/scripts/audit_command_residual.py crisp_gym/util/safety.py && git show FETCH_HEAD:RUN_SHEETS.md > /tmp/RUN_SHEETS.md
+```
+
+`crisp_gym/util/safety.py` adds the push cap. It keeps `limit_target_step`
+as it was, which is all an older env imports from it.
+
+2. The controller as it is now (nothing moves):
+
+```bash
+ros2 param get /cartesian_impedance_controller task.k_pos_x; ros2 param get /cartesian_impedance_controller use_friction
+```
+
+**Works:** `400.0` and `False`. Write down what it prints. If sheet 25 step 4
+left the friction compensation on, put it back first (sheet 25 step 5).
+
+3. **Run A: no cap.** After the owner's yes (it homes the arm):
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 0 --record outputs/sheet32/no_cap
+```
+
+**Works:** these lines, and no line `no external joint torques`:
+
+- `recording into outputs/sheet32/no_cap/<date>_<time>: …`;
+- the homing;
+- `watching 3 s: do not touch the arm`;
+- `the fingertips point along base (+1.00, +0.00, +0.00)`, or near it. If not,
+  `q` and say so: the pulls must go along the fingertips;
+- `at rest, hands off: the arm sits … mm ahead of the command`. Sheet 24 saw
+  4 to 18 mm at home;
+- `ready: the command is held, no cap, …`.
+
+Then three holds: about `0 mm back` (where the command is), `10` and `20`. Add
+a hold at `30` only if the 20 mm hold read 15 N or less. Then `q` and Enter.
+If no `hold` prints at 0, the arm rests within 3 mm of its command: hold at
+`5` instead.
+
+The summary ends with:
+
+```text
+with no cap: a line through the scale's readings: K N/m and B N at no lead (… holds)
+the line gives … N at 20 mm, … N at 30 mm, … N at 40 mm
+the joint torques read D N from the scale (median; … to …, … holds)
+```
+
+4. **Run B: the cap at 20 mm**, only if run A's line gives 18 N or less at
+20 mm. A hold at `10 mm back` (under the cap). Then holds at `30` and `50`
+(past it): there the live line says `the command 20.0 mm ahead, …, the cap
+acting`. Then `q`.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 20 --record outputs/sheet32/cap20
+```
+
+5. **Run C: the cap at 30 mm**, only if run A's line gives 18 N or less at
+30 mm. Holds at `15`, then `40` and `60 mm back`. Then `q`.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 30 --record outputs/sheet32/cap30
+```
+
+6. **Run D: the cap at 40 mm**, the candidate, only if run A's line gives
+18 N or less at 40 mm. Holds at `20`, then `50` and `70 mm back`. Then `q`.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 40 --record outputs/sheet32/cap40
+```
+
+7. All logs without the live lines, for pasting back:
+
+```bash
+cd /workspace/crisp_gym && for d in outputs/sheet32/*/*/; do echo "== $d"; grep -v "^   live" "$d/log.txt"; done
+```
+
+**Keep** `outputs/sheet32`: copy it to the original GPU PC with the other
+real-robot data. Every sample is in `samples.csv` (time, TCP, the command sent
+and held, back, lead, cap cuts, push, joint angles, torques), so any hold can
+be read again later.
+
+**If a hold is never read** while you hold still: the hand holding the scale
+moves the arm more than 0.6 mm. Rest that hand on something. Otherwise end
+with `q` and add `--still-mm 1.0` to the command.
+
+### How to read it
+
+| line | reads as | then |
+|---|---|---|
+| `at rest, hands off: the arm sits X mm ahead of the command` | the steady force's offset, as sheet 24 measures it | 4 to 18 mm: as sheet 24 found at home |
+| `with no cap` or `under the cap: a line … K N/m and B N at no lead` | the stiffness the arm gives, and the steady force plus friction (every hold is reached pulling back) | K near 400: the controller gives what `k_pos` says. K near 260: as soft as the recordings (sheet 27), and a lead gives less force. B near 7 N: sheet 24's steady force and friction |
+| `the line gives … N at 20 mm, … at 30, … at 40` | the force a cap at that lead would hold | read the cap's lead for the chosen force off this line, not off sheet 31 |
+| `past the cap: the scale held S N (… to …) with the command L mm ahead; the line … gives T N there` | the level the cap holds | S flat across the holds past the cap (within about ±3 N) and near T: the cap holds the push where the line says. S rising with how far back the arm was pulled: the cap does not hold the push; paste it |
+| `the joint torques read D N from the scale` | how far the push from the joint torques reads from the scale | D within about ±2 N at every hold: the estimate is honest, so sheet 31's floor at small leads is force, carried by something besides the spring. D several newtons high at the small leads: the floor is the estimate, and sheet 31's bands overstate the push below 40 mm |
+| `the cap acted in n of m steps` | how often the cap trimmed the command | n above 0 only in runs with a cap, while the arm was held past it |
+
+### Paste back
+
+What step 7 prints, and what step 2 printed.
+
+**Then:** the force to cap at is chosen with the owner, from the latch's
+release force (sheet 25 Part C). Its lead comes from this sheet's line,
+checked by a cap's level, and goes into the two Franka deploy env YAMLs as
+`max_push_lead_m`, in metres (ROADMAP F3 step 5).
+
+**Result:** not run yet. Tested on fakes only (`tests/test_push_cap_live.py`:
+an FR3 at `open_pose` under a 400 N/m controller with a steady 2 N, the joint
+torques through its Jacobian). Not run on the robot.

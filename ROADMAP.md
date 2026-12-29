@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record | robot |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; the push cap (built 2026-12-28) has no value yet: 40 mm is the candidate (sheet 31); sheet 25 and a scale check first | robot |
+| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; the push cap (built 2026-12-28) has no value yet: 40 mm is the candidate (sheet 31); sheet 25 Part C and the scale check (sheet 32) first | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
@@ -343,14 +343,16 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    base and reach below its own base, so there is no default floor).
 3. The push cap's value: sheet 31 is done (2026-12-29, 40 mm the candidate).
    Run sheet 25 Part C (the latch's release force, with the scale) and
-   choose with the owner.
-4. Check the level on the robot: hold the arm through the env with the cap
-   on and pull the gripper back along the fingertips with the luggage scale;
-   the force should level off near the chosen one. Read the push from the
-   joint torques beside the scale: it tells whether the 13–16 N floor at
-   small leads (sheet 31) is force or the estimate. Do it with the
-   fingertips along base +x, as at the latch (a sheet and a small script
-   still to write).
+   choose the force with the owner.
+4. The force a cap gives on the robot: RUN_SHEETS sheet 32
+   (`push_cap_live.py`, built 2026-12-29, tested on fakes only). It holds
+   the arm's command through the deploy env's step limit and push cap while
+   the luggage scale pulls the gripper back along the fingertips (base +x at
+   home, as at the latch). Its line converts the chosen force into the cap's
+   lead, a cap's level checks it, and the push from the joint torques beside
+   the scale tells whether the 13–16 N floor at small leads (sheet 31) is
+   force or the estimate. It needs no chosen value, so it can run before
+   step 3.
 5. Set `max_push_lead_m` (metres) in the two Franka deploy env YAMLs, deploy,
    and look for `Push cap acted` and `Push cap acted in N of M steps` in the
    log.
