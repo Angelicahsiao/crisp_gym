@@ -150,7 +150,9 @@ Repos involved (same owner, branch conventions apply to all):
   press on `franka_electricbox` was a pull that fell as the command led
   further (2026-12-22). `latch_presses.py` prints the check: the push against
   the command lead along TCP z must rise (Spearman > 0, a slope near the
-  stiffness). On all 100 episodes: Spearman +0.89, 260 N/m (sheet 27).
+  stiffness). On all 100 episodes: Spearman +0.89, 260 N/m (sheet 27). The
+  slope converts no force into a lead: the push is not one line (§7, sheet
+  31).
 
 ---
 
@@ -1315,6 +1317,19 @@ established so far — verify before contradicting them:
   the simulation's 18 N bar in 17 of the 97 tries that worked (largest push
   19.3 N median, 28.7 p90): a model trained on the recordings pushes like
   that, so the push needs a cap on the robot (ROADMAP F3).
+- **The lead that gives a push, and what a push cap would touch (2026-12-29,
+  owner, RUN_SHEETS sheet 31, `push_cap_check.py`).** On the 118 latch tries
+  the push does not follow one line: up to 40 mm of lead the median stays at
+  13–16 N, above that it rises about 460 N/m (19.6 N at 40–50 mm, 34.1 N at
+  70–80 mm), and nothing clipped it below 100 mm. The first audit saw the
+  same floor (2026-11-16, above); a scale against the arm tells whether the
+  floor is force or the estimate. Read a force's lead off the bands (18 N
+  about 40 mm, 20 N about 46 mm, give or take 6 N), not off the line through
+  all frames (255 N/m and +10.4 N at no lead). A cap at 40 mm would have
+  touched 0.1 % of the free-motion frames and 20 of the 97 presses that
+  worked, and the latch gave with the command 33.8 mm ahead or less in 9 of
+  10 presses (sheet 27): 40 mm is the candidate for `max_push_lead_m`, set
+  after sheet 25 Part C and a scale check (ROADMAP F3).
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the

@@ -1074,16 +1074,16 @@ max_push_lead_m: null
   Several cuts per episode mean the arm is being slowed on purpose — check the
   model before raising the limit. It is measured target-to-target, so it does
   not cap the target-minus-measured gap that carries the contact force.
-- **The push cap** (since 2026-12-28) is set nowhere yet: its value waits for
-  the latch's release force (RUN_SHEETS sheet 25 Part C) and sheet 31, which
-  gives the lead for a force on this arm (ROADMAP F3). Set it in deploy envs
-  only, so recordings stay uncapped. A target that leads the measured
-  fingertips by more than the cap is pulled back along them; sideways and
-  backwards stay as asked. The first cut of an episode logs `Push cap acted`,
-  the next `reset` logs `Push cap acted in N of M steps of the last episode`.
-  It compares with the measured pose on purpose (that lead is what pushes),
-  and caps neither the impact at the touch, nor twisting, nor the gripper's
-  squeeze.
+- **The push cap** (since 2026-12-28) is set nowhere yet: RUN_SHEETS sheet 31
+  puts the candidate at 0.04 m, and the value waits for the latch's release
+  force (sheet 25 Part C) and a scale check on the robot (ROADMAP F3). Set it
+  in deploy envs only, so recordings stay uncapped. A target that leads the
+  measured fingertips by more than the cap is pulled back along them;
+  sideways and backwards stay as asked. The first cut of an episode logs
+  `Push cap acted`; the next `reset` logs
+  `Push cap acted in N of M steps of the last episode`. It compares with the
+  measured pose on purpose (that lead is what pushes), and caps neither the
+  impact at the touch, nor twisting, nor the gripper's squeeze.
 - Order inside `step`: step limit, push cap, workspace box last, so the box
   always holds.
 

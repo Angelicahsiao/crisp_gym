@@ -4119,5 +4119,52 @@ against the arm with the cap on, a sheet still to write), and the value goes
 into the two Franka deploy env YAMLs as `max_push_lead_m`, in metres (ROADMAP
 F3).
 
-**Result:** not run yet. Tested on hand-made frames and on a small made-up
-recording only (`tests/test_push_cap_check.py`).
+**Result (2026-12-29, owner, original GPU PC).** The tries are sheet 30's: 118
+at the latch, 97 worked, 19 failed, 2 after, none in 22, 25 and 89.
+
+- The push does not follow one line. Through the tries' 1,864 frames the line
+  is 255 N/m with +10.4 N at no lead (Spearman +0.73), the frames −6.7 to
+  +6.1 N from it (p10 to p90). The bands show why: from 0 to 40 mm of lead the
+  median push rises only from 13.3 to 16.3 N; from the 40–50 mm band (19.6 N)
+  to the 70–80 mm band (34.1 N) it rises about 460 N/m, near the 400 N/m set,
+  a rise that extrapolates to about 0 N at no lead. Another 432 frames (23 %)
+  had the command behind the fingertips: in the line, in no band.
+- The first audit of this dataset found the same shape on slow frames (a floor
+  of about 7 N below 20 mm, then a rise per band; HANDOFF §7, 2026-11-16): at
+  small leads something besides the spring carries the push, or the push from
+  the joint torques reads high there. A scale against the arm tells which.
+- Nothing clipped the push below 100 mm of lead (42.4 N median at 90–100 mm,
+  45.7 N beyond): only the env's cap will hold it.
+- The lead for a force, read off the bands' medians: 15 N about 28 mm, 18 N
+  about 40 mm, 20 N about 46 mm, 25 N about 55 mm, each give or take 6 N
+  between frames. The line's leads (18, 30, 38 and 57 mm) are 8 to 10 mm short
+  at 15 to 20 N: do not use them.
+
+What a cap would have touched:
+
+| cap | no contact: frames over it, of 44,098 | other contact: frames over it, of 4,163 | tries that worked, over it before their hardest push, of 97 | tries that failed, of 19 |
+|---|---|---|---|---|
+| 10 mm | 4,592 (10.4 %) | 320 (7.7 %) | 90 | 13 |
+| 20 mm | 1,488 (3.4 %) | 255 (6.1 %) | 75 | 9 |
+| 30 mm | 196 (0.4 %) | 200 (4.8 %) | 41 | 4 |
+| 40 mm | 35 (0.1 %) | 144 (3.5 %) | 20 | 1 |
+| 50 mm | 22 | 109 (2.6 %) | 13 | 1 |
+| 60 mm | 15 | 75 (1.8 %) | 8 | 1 |
+| 70 mm | 10 | 49 (1.2 %) | 3 | 1 |
+| 80 mm | 7 | 35 (0.8 %) | 1 | 1 |
+| 100 mm | 0 | 12 (0.3 %) | 1 | 1 |
+
+- Under 30 mm a cap slows the free moves (3.4 % of their frames at 20 mm).
+- The misses had smaller leads than the presses that worked (over 30 mm: 4 of
+  19 against 41 of 97), so a low cap cuts mostly into presses that worked.
+- The latch gave with the command 13.9 mm ahead (median), 33.8 mm or less in
+  9 of 10 presses (sheet 27).
+
+So 40 mm is the candidate for `max_push_lead_m`: above the lead at the release
+in 9 of 10 presses, above the free moves' lead in all but 0.1 % of their
+frames, and the push at 40 mm of lead was about 18 N in the median (the
+simulation's bar), about 25 N at p90. It would have reached 20 of the 97
+presses that worked, about as many as stayed over 18 N for more than 0.5 s
+(17, sheet 30). Not set yet: the latch's release force (sheet 25 Part C) and
+the force the cap gives on the robot (a scale against the arm; that sheet is
+still to write) come first.
