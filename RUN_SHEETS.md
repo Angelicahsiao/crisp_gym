@@ -4330,9 +4330,13 @@ about 23 N, near the limit: each cap run is only done if run A's line gives
 22 N or less at its cap, which leaves room for the friction's ±3 N.
 
 **Corrected (2026-12-29): the controller reads 680 N/m, not 400** (step 2,
-after run B). With sheet 24's offset that is 7.5 N at no lead plus 0.68 N
-per mm: 11 N at 5 mm, 14 N at 10, 18 N at 15, 21 N at 20, each up to 4.5 N
-more with the friction. The holds and caps of steps 3 to 6 are for 400 N/m:
+after run B). It is the deploy's own stiffness (owner): the owner's deploy
+env loads `control/fr3_cartesian_impedance.yaml` (robot PC only), and the
+controller keeps it after the deploy. The recordings were made at 400. So
+680 is what the cap has to hold at. With sheet 24's offset that is 7.5 N at
+no lead plus 0.68 N per mm: 11 N at 5 mm, 14 N at 10, 18 N at 15, 21 N at
+20, each up to 4.5 N more with the friction. The holds and caps of steps 3
+to 6 are for 400 N/m:
 follow "Next, at 680 N/m" in the results instead.
 
 **You need** the luggage scale and the string loop of sheet 24, around the
@@ -4501,8 +4505,11 @@ grep.
 - **Step 2: `task.k_pos_x` 680.0, `use_friction` False.** The bring-up on
   the branch sets 400. The robot PC's `dric_oakcam_franka_umi.yaml` has
   `cartesian_control_param_config: null` (its line 75), so the env sets
-  nothing: 680 is the robot PC's own setting. Whether `franka_electricbox`
-  was recorded at 680 is not known.
+  nothing. 680 is the deploy's file (owner, 2026-12-29): k_pos 680, k_rot
+  35, d_pos 68, d_rot 11, nullspace 5.5 / 1.2, error clip 0.1 m and 0.5 rad,
+  `use_friction: true`, left on the controller by the last deploy. Runs A
+  and B ran at it, `use_friction` off since sheet 25 step 5;
+  `franka_electricbox` was recorded at 400 (teleop, owner).
 - Hold 1 pulled the gripper 34 mm forward, the way the fingertips point
   (38.5 mm ahead of the command): −18.7 N on the joint torques, −24.4 N
   while pulling. The cap cannot act on that; it trims only a command ahead
@@ -4518,8 +4525,10 @@ grep.
   the push from the joint torques is honest along the fingertips, and
   sheet 31's floor at small leads is force, the steady 7.5 N plus 0.68 N
   per mm (the check: the scale at a few holds).
-- So held still, a 10 mm lead pushes about 14 N, 20 mm 21 N and 40 mm
-  35 N, each ±4.5 N with the friction. Sheet 31's 40 mm is far over the
+- So held still at the deploy's 680 N/m, a 10 mm lead pushes about 14 N,
+  20 mm 21 N and 40 mm 35 N, each ±4.5 N with the friction. The leads the
+  recordings pressed the latch with at 400 N/m (33.8 mm or less, sheet 27)
+  push about 30 N there. Sheet 31's 40 mm is far over the
   fingertips' 20 N, which comes at about 18 mm, or 12 mm if the friction
   adds its most. Caps at 30 and 40 mm would hold 28 and 35 N, over this
   sheet's 25 N, so runs C and D are not run.
@@ -4532,7 +4541,9 @@ pulls. Pull back only (the live line's `back` above 0): holds at about 5 and
 friction). If it does not say `the cap acting` past 15 mm, stop pulling:
 without the cap, 25 mm back is about 25 N. Hold and read the scale; when
 `hold N` prints, let the arm come back slowly in one movement, then type the
-number. Type `-` for a hold you did not make.
+number. Type `-` for a hold you did not make. The controller is the
+deploy's but for `use_friction` (off now, on in the deploy), which sheet 25
+step 4 found leaves the rests at home as they are.
 
 ```bash
 cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 15 --record outputs/sheet32/cap15

@@ -1336,8 +1336,8 @@ established so far — verify before contradicting them:
   worked, and the latch gave with the command 33.8 mm ahead or less in 9 of
   10 presses (sheet 27): 40 mm is the candidate for `max_push_lead_m`, set
   after sheet 25 Part C and a scale check (sheet 32). Held still at the
-  680 N/m the robot's controller is set to, 40 mm pushes about 35 N (the
-  bullet on 680 N/m below, 2026-12-29).
+  deploy's 680 N/m, 40 mm pushes about 35 N (the bullet on 680 N/m below,
+  2026-12-29).
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
@@ -1372,7 +1372,7 @@ established so far — verify before contradicting them:
   axes' rests too (the friction is in the joints). The external joint torques
   at rest move with where the arm rests (up to 1.1 Nm, mostly joint 2), a hand
   holding it still 3.0–14.2 Nm. The stiffness is not measured with a scale
-  yet; the controller is set to 680 N/m (the next bullet). Either way the
+  yet; it was likely the deploy's 680 N/m (the next bullet). Either way the
   arm's own error at rest is several N, against the
   0.4 N the simulation needs. The simulated FR3 leaves joint friction out
   because the robot is taken to compensate its own (`fr3_arm.py`; left in,
@@ -1385,19 +1385,28 @@ established so far — verify before contradicting them:
   Cartesian parameter file (`cartesian_control_param_config: null` on the
   robot PC, 2026-12-29), so with it on the arm rests at home as with it off
   (one run each).
-- **The robot PC's controller is set to 680 N/m along x, not 400
-  (2026-12-29, owner, RUN_SHEETS sheet 32 step 2).** `task.k_pos_x` read
-  680.0 after sheet 32's run B; the bring-up on the branch sets 400, and the
-  env loads no Cartesian file, so 680 is the robot PC's own setting. Whether
-  `franka_electricbox` was recorded at 680 is not known. The joint torques of
+- **The deploy runs at 680 N/m, the recordings at 400 (2026-12-29, owner;
+  RUN_SHEETS sheet 32 step 2).** Teleop recorded `franka_electricbox` at
+  400 N/m. The owner's deploy env (robot PC only) loads
+  `control/fr3_cartesian_impedance.yaml` (robot PC only too): k_pos 680,
+  k_rot 35, d_pos 68, d_rot 11, nullspace 5.5 / 1.2, error clip 0.1 m and
+  0.5 rad, max_delta_tau 0.5, limit_error and limit_torques,
+  `use_friction: true`, no gravity compensation. The repo's two Franka
+  deploy envs load no Cartesian file. The controller keeps the deploy's
+  file afterwards: `task.k_pos_x` read 680.0 after sheet 32's run B
+  (`use_friction` off since sheet 25 step 5), so sheet 32 ran at the
+  deploy's stiffness, and sheets 24 and 25 too if the bring-up was not
+  restarted after a deploy. The joint torques of
   sheet 32's 18 holds (no scale reading yet) fit 673 N/m and +6.8 N at no
   lead along the fingertips, all within 2.6 N; 680 N/m with sheet 24's
   11.1 mm offset leaves them within −3.2 to +1.9 N. A candidate: the push
   from the joint torques is honest, the arm gives the controller's
-  stiffness, sheet 24's steady force and friction are 7.5 N and ±4.5 N, and
-  sheet 31's floor at small leads is force. The check: the scale at a few
-  holds. Held still, a lead pushes 7.5 N plus 0.68 N per mm: 35 N at 40 mm,
-  and 20 N at about 18 mm, 12 mm if the friction adds its most.
+  stiffness, sheet 24's steady force and friction are 7.5 N and ±4.5 N at
+  680 N/m, and sheet 31's floor at small leads is force. The check: the
+  scale at a few holds. Held still at the deploy's 680 N/m, a lead pushes
+  7.5 N plus 0.68 N per mm: 35 N at 40 mm, and 20 N at about 18 mm, 12 mm
+  if the friction adds its most. The leads the recordings pressed the latch
+  with at 400 N/m (33.8 mm or less, sheet 27) push about 30 N there.
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
   The electrical-box recordings include presses made with the gripper closed.
   So the readings taken with the gripper closed (sheet 12: 89–100 % of contact
