@@ -3315,7 +3315,7 @@ the original GPU PC with the other real-robot data.
 **Then:** nothing more on the robot for the press: sheet 27 measures the
 recorded latch presses offline, in place of sheet 26's robot parts.
 
-**Result:** step 4 was run on 2026-12-29 (below), the other steps not yet.
+**Result:** steps 4 and 7 were run on 2026-12-29 (below), the others not yet.
 The sheet was rewritten for the latch on 2026-12-22, its reading table
 updated on 2026-12-23 with the latch's simulation results (stiffness,
 position, a miss) and on 2026-12-24 with round 37 and the skins' faults (dead
@@ -3378,6 +3378,26 @@ cd /workspace/crisp_gym && grep -n cartesian_control_param_config crisp_gym/conf
 **Next: step 5**, back to what step 2 printed (`false` in the bring-up's
 `config/fr3/controllers.yaml` on the branch), so that sheet 32 and the first
 deploy run with the setting as found.
+
+**Result, step 7 (2026-12-29 05:58 UTC, owner, robot PC,
+`outputs/sheet25/skins_zero_start`).** The skins' topics are
+`/left/hit/tactile_data` and `/right/hit/tactile_data` (step 2's listing was
+not pasted; their message types are in the run's `summary.json`).
+
+- **The stream matches the recordings':** 13,577 and 13,574 messages in
+  60 s, 226.3 and 226.2 Hz (the recordings' raw skins: about 223 Hz), 72
+  taxels in each, none of another shape. The longest gaps, 8 and 9 ms, are
+  about two periods: at most one message missed at a time. The two pads
+  stayed within 3 messages of each other.
+- **At rest every taxel read 0:** the 72 taxels of the last message of each
+  second summed to 0.0 on both pads, all 60 seconds; the other messages are
+  in the CSVs, not checked here. So there is no offset to take off and no
+  noise at rest, as in the recordings, where an untouched taxel reads 0 (the
+  26 never lit read 0 in every frame).
+- **For F9:** the live reader can subscribe to these two topics. It still
+  needs the message type and its fields: `summary.json` and the first line of
+  either CSV, which also shows whether the message carries its own stamp (the
+  recordings' `source_stamp_ns`).
 
 ---
 

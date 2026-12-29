@@ -1138,7 +1138,9 @@ established so far — verify before contradicting them:
   `latch_presses.py` checks it by value (each frame's skins a raw row received
   before the frame was gathered, `tactile_raw.match_by_value`): 100.0 % (left)
   and 99.9 % (right) of the 50,125 frames, age median 5 ms (2026-12-22,
-  RUN_SHEETS sheet 27).
+  RUN_SHEETS sheet 27). Live on the robot PC the skins publish on
+  `/left/hit/tactile_data` and `/right/hit/tactile_data`: 226 Hz, 72 taxels,
+  every taxel 0 at rest (RUN_SHEETS sheet 25 step 7, 2026-12-29).
 - **Measured-pose vs command action comparison (owner asked for it, 2026-11).**
   The tooling existed already: `swap_action_offline.py` (command -> `action`
   copy) + `lerobot_relative_pose.py` on both = two RELATIVE policies that differ
