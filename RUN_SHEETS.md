@@ -69,6 +69,10 @@ not a problem: do not try to fix anything.
 
 ## Sheet 2 · The test suite on the robot PC (ROADMAP F10)
 
+**Optional (owner, 2026-12-29).** As written it runs `git pull`, which the
+robot PC must not do (it holds files on no branch; sheets 24, 25): rewrite it
+before it runs there.
+
 **Why.** Same reason, with real ROS and crisp_py present.
 
 Run these in the shell you record in (the pixi environment, inside the
@@ -2910,6 +2914,11 @@ cables).**
   assume 400 or 250 N/m), the weights, the cables. `ready_text` still says
   "about 1 cm"; this sheet says 3 cm.
 
+**Optional for the current plan (owner, 2026-12-29).** The third run measures
+what the simulated models assume; the robot's model learns from the
+recordings, at the controller setting they were made at. Sheet 32 gives the
+stiffness at home.
+
 **Third run (prepared 2026-12-21): x at home and where a press starts, every
 sample recorded.** Notion's simulation now rests on numbers this sheet has
 not measured: 400 N/m (assumed), 2.63 N of friction along the press (the band
@@ -3012,6 +3021,15 @@ How to read it:
 
 ## Sheet 25 · Before the first real press of the latch: the arm, the skins, the latch (robot PC; ROADMAP F8, F11)
 
+**Mostly optional for the current plan (owner, 2026-12-29).** The robot's
+model is trained on the recordings, so after step 1's files three steps are
+needed: steps 2 and 7, the skins' topics and a minute of them at rest, to
+read them live (ROADMAP F9; for step 7 close the gripper as in step 6, whose
+arm script is not needed), and step 11, the latch's release force (no
+robot), for the push cap's value (ROADMAP F3). The rest (Part A, Part B's
+other steps, step 12) measures what the simulated models assume: run it if
+a model trained in simulation is to run on the robot.
+
 **Why (2026-12-21).** A corrector for the button press, `arm_r36_s2`, passes in
 simulation with the friction sheet 24 found (Notion, back-off results log,
 round 36). It adds the push under a measured-pose planner and backs off above
@@ -3092,7 +3110,7 @@ the taxels, look in the owner's recording tool, which stores
 say so. Copy the text of `dric_oakcam_franka_umi` into the results: it exists
 only here.
 
-### Part A · The arm
+### Part A · The arm (optional)
 
 3. **As it is now:** sheet 24's third run, as written there (x only, at home
 and in front of the latch, where a press starts).
@@ -3124,7 +3142,7 @@ ros2 param set /cartesian_impedance_controller use_friction false && ros2 param 
 depends on the joints' speed, as its parameters suggest (not checked), it does
 little for an arm standing still. That is a result too.
 
-### Part B · The skins against a known force
+### Part B · The skins against a known force (optional, except step 7)
 
 6. **Hold the arm.** Stop the teleop, so that nothing else commands the arm.
 Home it, close the gripper (homing opens it), then in the owner's terminal:
@@ -3222,7 +3240,7 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
   `ext_torque` sensor those columns are blank: use `gap_x_mm`, which the
   friction makes late.
 
-### Part C · The latch
+### Part C · The latch (step 11 needed, step 12 optional)
 
 11. **Release force and travel, no robot.** The box as in the recordings, the
 handle in. A latch fixed on the door cannot go on the scale, so the scale goes

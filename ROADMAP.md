@@ -147,22 +147,41 @@ feature's section in the same commit.
 
 | # | feature | level | what is missing | needs |
 |---|---|---|---|---|
-| F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record | robot |
+| F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record (optional) | owner |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen; the push cap (built 2026-12-28) has no value yet: 40 mm is the candidate (sheet 31); sheet 25 Part C and the scale check (sheet 32) first | robot |
-| F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot | robot |
-| F5 | Policy server and asynchronous inference | REAL on one machine | the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
-| F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it; the swap does not yet refuse a constant column | robot, then code |
+| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen (optional); the push cap (built 2026-12-28) has no value yet: 40 mm is the candidate (sheet 31); sheet 25 Part C and the scale check (sheet 32) first | robot |
+| F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot; for the current plan only the deploy env, if the first deploy uses it (the recording envs optional) | robot |
+| F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
+| F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
 | F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25) | cloud, then GPU PC, then research |
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the model through F2, Franka first, then UMI | code, GPU PC, robot |
-| F10 | The test suite in the real environments | never run there | one pytest run each on robot PC and GPU PC | owner |
-| F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs | robot |
-| F12 | GR00T (SE3 mode) | in use by the owner; level on the one-camera rig unknown here | ask which steps have run there | owner |
+| F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
+| F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, the rest is optional | robot |
+| F12 | GR00T (SE3 mode) | in use by the owner; level on the one-camera rig unknown here | ask which steps have run there (optional) | owner |
 
-Order: **F10 → F4 → F3 → F1**, because F1's rollouts need the configs, the
-limits and trustworthy tests. F2 in parallel on the GPU PC. F6 with the next
-data collection. F7 whenever no robot time is available.
+**On the robot, for the current plan** (owner, 2026-12-29: a tactile model
+trained on `franka_electricbox`, deployed with the push cap), three things
+are needed:
+
+1. the skins on the robot PC: their topics and a minute of them at rest
+   (RUN_SHEETS sheet 25 steps 2 and 7), to read them live (F9);
+2. the push cap's value: sheet 32, and the latch's release force (sheet 25
+   step 11, no robot) (F3);
+3. the first deploy, with the push cap code on the robot PC. Its log
+   answers F2 step 5 (the state-width check, with the skins' entry), F3
+   steps 1 and 5 (the step limit and the push cap acting) and, if the deploy
+   uses it, F4's deploy env.
+
+Everything else on the robot is optional: the rest of sheet 25 and sheet 24's
+third run (they measure what the simulated models assume), F4's recording
+envs (the robot PC records with its own `dric_oakcam_franka_umi`), F5, F6
+(the latch press keeps the gripper closed; with the next data collection if
+wanted), F10, the workspace box, and F11's other rows. So are the questions
+for the owner (F1's trial counts, F12), which are for the record. The earlier
+order, F10 → F4 → F3 → F1, was for F1's rollouts, which the owner has
+answered on the robot (F1). F2 in parallel on the GPU PC. F7 whenever no
+robot time is available.
 
 ---
 
@@ -187,7 +206,8 @@ performed better than the measured-pose (position) policy, and the position
 policy needs a stiffer controller to work. The simulation shows why (F7,
 HANDOFF §7): a measured-pose label pushes only K × how far the surface gave, so
 only a high K makes it push. The steps below are how it was planned; the trial
-counts and settings of the owner's run are not in this repository yet.
+counts and settings of the owner's run are not in this repository yet
+(optional, for the record: 2026-12-29).
 
 **To finish.**
 1. [GPU PC] Make the command copy. Confirm `meta/action_repr.json` exists in it.
@@ -339,8 +359,9 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    log. In the recorded Franka data the command exceeds the limit in 0.21 % of
    steps, so expect it rarely; if it fires constantly, something is wrong
    upstream, not with the limit.
-2. Choose box values for the rig with the owner (the arm may be on a mobile
-   base and reach below its own base, so there is no default floor).
+2. Optional (2026-12-29). Choose box values for the rig with the owner (the
+   arm may be on a mobile base and reach below its own base, so there is no
+   default floor).
 3. The push cap's value: sheet 31 is done (2026-12-29, 40 mm the candidate).
    Run sheet 25 Part C (the latch's release force, with the scale) and
    choose the force with the owner.
@@ -378,12 +399,15 @@ which the model learns from. The box limits position only, not orientation.
 the owner's description of the camera; checked only as YAML
 (`tests/test_franka_oakw_configs.py`).
 
-**To finish** [robot]. Start one recording with each recording env and one
-deployment with each deploy env. The first failure is usually a topic name, a
-camera that publishes nothing, or a sensor the record config expects and the
-env lacks; the error message names it. Record one short episode and run
-`inspect_dataset.py` on it: the columns and sizes must match the existing
-`franka_electricbox` data, plus the new `extra.gripper_target`.
+**To finish** [robot]. For the current plan (2026-12-29) only the deploy env
+is needed, if the first deploy uses it; the recording envs are optional,
+since the robot PC records with its own `dric_oakcam_franka_umi`. Start one
+recording with each recording env and one deployment with each deploy env.
+The first failure is usually a topic name, a camera that publishes nothing,
+or a sensor the record config expects and the env lacks; the error message
+names it. Record one short episode and run `inspect_dataset.py` on it: the
+columns and sizes must match the existing `franka_electricbox` data, plus
+the new `extra.gripper_target`.
 
 **It works when.** A dataset recorded with the new configs merges with, or
 trains like, the old one.
@@ -400,7 +424,8 @@ chunks.
 with a real checkpoint over loopback on one machine.
 `GUIDE_REMOTE_SERVER_AND_TACTILE.md` part 1.
 
-**To finish** [robot + GPU PC].
+**To finish** [robot + GPU PC]. Optional (2026-12-29): only if the model has
+to run on the GPU PC, or the pause between chunks hurts.
 1. Serve a checkpoint; deploy with `server:` set. Read the round-trip time both
    sides log.
 2. Turn `async_inference` on. The arm should no longer pause at each chunk; if
@@ -429,8 +454,9 @@ trained on the measured opening closes to the box's width and never lifts it,
 one trained on the command lifts and places every box (RUN_SHEETS sheet 18).
 
 **To finish.**
-1. [robot] Record new data with `umi_robot_full_record.yaml`; confirm the
-   column exists and moves (`inspect_dataset.py`, audit step E).
+1. [robot] Optional for the latch press, which keeps the gripper closed
+   (2026-12-29). Record new data with `umi_robot_full_record.yaml`; confirm
+   the column exists and moves (`inspect_dataset.py`, audit step E).
 2. **Partly done 2026-12-12 (the assistant; sheet 18).** [cloud] Add an
    option to the swap tool that also swaps the gripper dimension, refusing
    when the column is missing or constant. Test it like the arm swap.
@@ -802,7 +828,9 @@ test file its own fake modules; with the real ROS and lerobot installed that
 isolation has never been exercised. Tests marked `lerobot` have not run under
 pytest anywhere.
 
-**To finish** [owner]. One run on each machine, pasted back:
+**To finish** [owner]. Optional (2026-12-29). RUN_SHEETS sheet 2 runs
+`git pull`, which the robot PC must not do (it holds files on no branch):
+rewrite it before it runs there. One run on each machine, pasted back:
 
 ```bash
 python -m pytest -rs -q
@@ -816,6 +844,10 @@ find.
 ---
 
 ### F11 · Open measurements
+
+For the current plan (2026-12-29) only sheet 25 steps 2, 7 and 11 and sheet
+32 are needed; the rest is optional (the simulation's assumptions and the
+record).
 
 | question | how to settle it | why it matters |
 |---|---|---|
@@ -865,7 +897,8 @@ modes' configs is silent: the arm composes an absolute pose twice, or receives
 a relative one as absolute.
 
 **Level.** In use by the owner. Whether an SE3 checkpoint has been trained on
-the current dataset and deployed with the one-camera env is not known here.
+the current dataset and deployed with the one-camera env is not known here;
+asking is optional, for the record (2026-12-29).
 
 **SmolVLA** was tried and underperformed a from-scratch diffusion policy on
 this rig; HANDOFF §4c says why. Do not restart that without reading it.
