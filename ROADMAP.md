@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record (optional) | owner |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen (optional); the push cap (built 2026-12-28) has no value yet: 40 mm is the candidate (sheet 31); sheet 25 Part C and the scale check (sheet 32) first | robot |
+| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen (optional); the push cap (built 2026-12-28) has no value yet: held still at the robot's 680 N/m, sheet 31's 40 mm candidate pushes about 35 N, and 20 N comes at 12–18 mm (sheet 32, 2026-12-29); sheet 25 step 11 and sheet 32's scale first | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot; for the current plan only the deploy env, if the first deploy uses it (the recording envs optional) | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
@@ -157,7 +157,7 @@ feature's section in the same commit.
 | F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25) | cloud, then GPU PC, then research |
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the model through F2, Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
-| F11 | Open measurements | — | delivered stiffness, duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, the rest is optional | robot |
+| F11 | Open measurements | — | delivered stiffness (the controller reads 680 N/m and the joint torques agree, sheet 32; the scale not read yet), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, the rest is optional | robot |
 | F12 | GR00T (SE3 mode) | in use by the owner; level on the one-camera rig unknown here | ask which steps have run there (optional) | owner |
 
 **On the robot, for the current plan** (owner, 2026-12-29: a tactile model
@@ -363,7 +363,8 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
 2. Optional (2026-12-29). Choose box values for the rig with the owner (the
    arm may be on a mobile base and reach below its own base, so there is no
    default floor).
-3. The push cap's value: sheet 31 is done (2026-12-29, 40 mm the candidate).
+3. The push cap's value: sheet 31 is done (2026-12-29, 40 mm the candidate,
+   too much at the robot's 680 N/m: step 4).
    Run sheet 25 Part C (the latch's release force, with the scale) and
    choose the force with the owner.
 4. The force a cap gives on the robot: RUN_SHEETS sheet 32
@@ -374,9 +375,12 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    lead, a cap's level checks it, and the push from the joint torques beside
    the scale tells whether the 13–16 N floor at small leads (sheet 31) is
    force or the estimate. It needs no chosen value, so it can run before
-   step 3. Run A ran once (2026-12-29): one pull, 13.2 N on the joint
-   torques at 5.6 mm of lead, no scale reading; it runs again (the sheet's
-   result).
+   step 3. Runs A and B ran once each (2026-12-29), with no scale
+   reading. The controller reads 680 N/m (not 400), and the joint torques
+   of their 18 holds give 673 N/m and 6.8 N at no lead: held still, 40 mm
+   pushes about 35 N, and 20 N comes at about 18 mm (12 mm with the
+   friction's most). One run at a 15 mm cap comes next, with the scale;
+   caps of 30 and 40 mm are not run (the sheet's results).
 5. Set `max_push_lead_m` (metres) in the two Franka deploy env YAMLs, deploy,
    and look for `Push cap acted` and `Push cap acted in N of M steps` in the
    log.

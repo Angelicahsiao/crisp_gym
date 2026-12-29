@@ -3375,9 +3375,14 @@ result. This line settles it (null: it stayed on):
 cd /workspace/crisp_gym && grep -n cartesian_control_param_config crisp_gym/config/envs/dric_oakcam_franka_umi.yaml
 ```
 
+**Settled (2026-12-29):** it printed `cartesian_control_param_config: null`,
+so the compensation stayed on through step 4: on, the arm rests at home as
+with it off (one run each).
+
 **Next: step 5**, back to what step 2 printed (`false` in the bring-up's
 `config/fr3/controllers.yaml` on the branch), so that sheet 32 and the first
-deploy run with the setting as found.
+deploy run with the setting as found. `use_friction` read `False` again on
+2026-12-29 (sheet 32 step 2).
 
 **Result, step 7 (2026-12-29 05:58 UTC, owner, robot PC,
 `outputs/sheet25/skins_zero_start`).** The skins' topics are
@@ -4324,6 +4329,12 @@ recordings suggest 13–16 N below 40 mm instead. So a cap at 40 mm may hold
 about 23 N, near the limit: each cap run is only done if run A's line gives
 22 N or less at its cap, which leaves room for the friction's ±3 N.
 
+**Corrected (2026-12-29): the controller reads 680 N/m, not 400** (step 2,
+after run B). With sheet 24's offset that is 7.5 N at no lead plus 0.68 N
+per mm: 11 N at 5 mm, 14 N at 10, 18 N at 15, 21 N at 20, each up to 4.5 N
+more with the friction. The holds and caps of steps 3 to 6 are for 400 N/m:
+follow "Next, at 680 N/m" in the results instead.
+
 **You need** the luggage scale and the string loop of sheet 24, around the
 gripper body, not over the fingertip skins.
 
@@ -4454,8 +4465,9 @@ release force (sheet 25 Part C). Its lead comes from this sheet's line,
 checked by a cap's level, and goes into the two Franka deploy env YAMLs as
 `max_push_lead_m`, in metres (ROADMAP F3 step 5).
 
-**Result:** run A ran once (below), with no scale reading, so it runs
-again; runs B to D wait for its line. Tested on fakes
+**Result:** runs A and B ran once each (below), with no scale reading. The
+controller reads 680 N/m, so one run at a 15 mm cap replaces run A again and
+runs B to D ("Next, at 680 N/m"). Tested on fakes
 (`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
 controller with a steady 2 N, the joint torques through its Jacobian).
 
@@ -4481,6 +4493,50 @@ output was not pasted.
   down: a candidate, the scale hanging on its loop between pulls (the check:
   `measured_*_m` in `samples.csv` at the holds' `t_s`).
 
-**Run A again:** step 2 first, then step 3 as written, with the scale's
-weight off the gripper between pulls and a number typed after each hold.
-Type `-` for a hold that was no pull, before the next pull.
+**Result, run B (2026-12-29 07:42 UTC): run before run A's line, no hold
+past the cap, no scale reading typed.** In
+`outputs/sheet32/cap20/20261229_074207`. After it, step 2 and sheet 25's
+grep.
+
+- **Step 2: `task.k_pos_x` 680.0, `use_friction` False.** The bring-up on
+  the branch sets 400. The robot PC's `dric_oakcam_franka_umi.yaml` has
+  `cartesian_control_param_config: null` (its line 75), so the env sets
+  nothing: 680 is the robot PC's own setting. Whether `franka_electricbox`
+  was recorded at 680 is not known.
+- Hold 1 pulled the gripper 34 mm forward, the way the fingertips point
+  (38.5 mm ahead of the command): −18.7 N on the joint torques, −24.4 N
+  while pulling. The cap cannot act on that; it trims only a command ahead
+  of the arm. Holds 2 to 6 were its slow return, 3 to 7 N held. Hold 7
+  pulled 13.5 mm back, 16.8 N, under the cap, which acted in 0 of 1825
+  steps. Holds 8 to 11: the arm wandering forward again, under 3.2 N.
+- **The joint torques give the controller's stiffness.** A line through the
+  18 holds of runs A and B, push against how far back: 673 N/m and +6.8 N
+  at no lead, every hold within 2.6 N of it. Through the three hard pulls
+  (run A's hold 1, run B's 1 and 7): 696 N/m and +8.3 N, within 1 N.
+  680 N/m with sheet 24's 11.1 mm offset (7.5 N) leaves every hold within
+  −3.2 to +1.9 N, inside sheet 24's band at 680 N/m (±4.5 N). A candidate:
+  the push from the joint torques is honest along the fingertips, and
+  sheet 31's floor at small leads is force, the steady 7.5 N plus 0.68 N
+  per mm (the check: the scale at a few holds).
+- So held still, a 10 mm lead pushes about 14 N, 20 mm 21 N and 40 mm
+  35 N, each ±4.5 N with the friction. Sheet 31's 40 mm is far over the
+  fingertips' 20 N, which comes at about 18 mm, or 12 mm if the friction
+  adds its most. Caps at 30 and 40 mm would hold 28 and 35 N, over this
+  sheet's 25 N, so runs C and D are not run.
+
+**Next, at 680 N/m (2026-12-29): one run at a 15 mm cap,** in place of run A
+again and runs B to D. Keep the scale's weight off the gripper between
+pulls. Pull back only (the live line's `back` above 0): holds at about 5 and
+10 mm back, under the cap, then 20 and 25 past it, where the live line says
+`the cap acting` and the scale should stay near 18 N (up to 22 N with the
+friction). If it does not say `the cap acting` past 15 mm, stop pulling:
+without the cap, 25 mm back is about 25 N. Hold and read the scale; when
+`hold N` prints, let the arm come back slowly in one movement, then type the
+number. Type `-` for a hold you did not make.
+
+```bash
+cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 15 --record outputs/sheet32/cap15
+```
+
+It gives the joint torques against the scale at four holds and the level
+past the cap; with the torques' line above, that gives the cap's value.
