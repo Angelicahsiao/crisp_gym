@@ -3315,8 +3315,9 @@ the original GPU PC with the other real-robot data.
 **Then:** nothing more on the robot for the press: sheet 27 measures the
 recorded latch presses offline, in place of sheet 26's robot parts.
 
-**Result:** not run yet; rewritten for the latch on 2026-12-22, its reading
-table updated on 2026-12-23 with the latch's simulation results (stiffness,
+**Result:** step 4 was run on 2026-12-29 (below), the other steps not yet.
+The sheet was rewritten for the latch on 2026-12-22, its reading table
+updated on 2026-12-23 with the latch's simulation results (stiffness,
 position, a miss) and on 2026-12-24 with round 37 and the skins' faults (dead
 taxels, noise, latency). On 2026-12-25 step 9 gained light holds for the
 skins' threshold and taps for their delay, and the 26 taxels sheet 27 never
@@ -3327,6 +3328,56 @@ run against ROS 2 Humble with made-up skins (two topics of different types at
 say that the robot's model, trained on the recordings, keeps the controller
 setting they were made at; the higher setting is for models trained in
 simulation.
+
+**Result, step 4 (2026-12-29 05:44 UTC, owner, robot PC,
+`dric_oakcam_franka_umi`, `outputs/sheet25/friction_on/20261229_054400`).**
+Compensation on: `use_friction` read `True` just before the run; the read
+during the run was not pasted.
+
+- **The first seconds as with it off (sheet 24):** x −4.51 mm at 0.25 s and
+  −4.65 at 3 s (off: −4.23 to −4.43, then −4.52), y −0.32 (off −0.32,
+  −0.33), z −0.84 (off −0.75, +0.21), the command still. Hands-off torques
+  −0.34 −1.16 +0.23 −1.10 −0.13 +0.57 +0.03 Nm, within 0.45 Nm of sheet 24's
+  second run.
+- **Six nudges, one each way along each axis** (the sheet asked for three
+  along +x and three along −x), all read from the motion at 0.3–1.0 Nm; a
+  hand holding the arm still at x +22 mm (6.4 Nm) was rightly not read. The
+  pushes took the arm 22–46 mm off its command, and it came back within
+  about a second, not slowly.
+- **x: the band is where it was.** Rests from −16.54 (back from +x) to −4.65
+  (the start, sliding along +x): steady −10.59 mm, band at least ±5.95 mm,
+  about 4.2 N and 2.4 N at 400 N/m (2.6 N and 1.5 N at 250). Off: −17.7 to
+  −4.5, steady −11.1, band at least ±6.6; there the returns from +x stopped
+  anywhere from −14.5 to −17.7, and this run's one return lies inside that.
+- **y and z within what sheet 24 saw:** y from −2.44 (back from +y) to +1.26
+  (back from −y), steady −0.6, band ±1.85 mm (off: about 0, ±2; the summary
+  says not both edges were seen only because its lowest, −2.46, came after
+  the +z push); z from −1.98 (after the +y push) to +6.34 (back from −z),
+  steady +2.2, band at least ±4.2 mm (off: about +3, ±2.9).
+- **Also:** the three "exists in 2 config paths" warnings name the same file
+  twice: the robot PC's `CRISP_CONFIG_PATH` includes the repo's own config
+  folder, which crisp_gym also searches by default. They are harmless.
+  Which copy of the four duplicated configs wins (ROADMAP F11) still needs
+  the `echo`: the variable may list crisp_py's folder first. The closing
+  "exception was never retrieved: Failed to publish: publisher's context is
+  invalid" came after the report was written, from a publish after ROS shut
+  down: harmless too.
+
+**Candidate: the compensation does nothing for an arm at rest,** as this
+sheet expected if it acts on the joints' speed. It holds only if it stayed on
+during the run. The env applies a Cartesian parameter file at start only if
+its config names one (`cartesian_control_param_config`, null in all the
+repo's Franka envs); a file found only in crisp_py's config folder would load
+without a warning, and one with `use_friction: false` would give exactly this
+result. This line settles it (null: it stayed on):
+
+```bash
+cd /workspace/crisp_gym && grep -n cartesian_control_param_config crisp_gym/config/envs/dric_oakcam_franka_umi.yaml
+```
+
+**Next: step 5**, back to what step 2 printed (`false` in the bring-up's
+`config/fr3/controllers.yaml` on the branch), so that sheet 32 and the first
+deploy run with the setting as found.
 
 ---
 

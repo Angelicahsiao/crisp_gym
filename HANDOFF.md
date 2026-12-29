@@ -1372,7 +1372,11 @@ established so far — verify before contradicting them:
   Menagerie's holds the TCP up to ~25 mm behind at 400 N/m): the real arm
   compensates only part of it, and the bring-up's Cartesian impedance
   controller adds none (`use_friction: false`, crisp_controllers_demos
-  `config/fr3/controllers.yaml`).
+  `config/fr3/controllers.yaml`). Turned on (RUN_SHEETS sheet 25 step 4,
+  2026-12-29), it left the rests at home as they were: x −16.5 to −4.65 mm,
+  steady −10.6, band at least ±5.95. A candidate that it does nothing for an
+  arm at rest, if it stayed on through the run (the check is in that sheet's
+  result).
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**
   The electrical-box recordings include presses made with the gripper closed.
   So the readings taken with the gripper closed (sheet 12: 89–100 % of contact
