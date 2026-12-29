@@ -4219,7 +4219,9 @@ by itself and pairs it with the number you type next.
   arm.
 - When you let go, the arm springs back to its command. Let it come back
   slowly under the scale.
-- **Never more than 20 N on the scale**, and never more than 80 mm back.
+- **Never more than 25 N on the scale**, and never more than 80 mm back.
+  25 N is the owner's limit for this pull on the gripper body (2026-12-29);
+  sheet 25's 20 N stays for pushes through the fingertips.
 - If the arm gives way (it moves on while the scale reads the same), or the
   robot stops (a reflex), let go slowly and note it.
 
@@ -4228,8 +4230,8 @@ steady force and friction at home (4.4 N and 2.6 N; mm times 400 N/m, never
 measured in newtons). Then a hold reached by pulling back reads about 7 N,
 plus 0.4 N per mm of lead: 11 N at 10 mm, 15 N at 20 mm, 19 N at 30 mm. The
 recordings suggest 13–16 N below 40 mm instead. So a cap at 40 mm may hold
-more than 20 N, and one at 30 mm close to it: each cap run is only done if
-run A's line allows it.
+about 23 N, near the limit: each cap run is only done if run A's line gives
+22 N or less at its cap, which leaves room for the friction's ±3 N.
 
 **You need** the luggage scale and the string loop of sheet 24, around the
 gripper body, not over the fingertip skins.
@@ -4290,10 +4292,10 @@ cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follow
   4 to 18 mm at home;
 - `ready: the command is held, no cap, …`.
 
-Then three holds: about `0 mm back` (where the command is), `10` and `20`. Add
-a hold at `30` only if the 20 mm hold read 15 N or less. Then `q` and Enter.
-If no `hold` prints at 0, the arm rests within 3 mm of its command: hold at
-`5` instead.
+Then four holds: about `0 mm back` (where the command is), `10`, `20` and
+`30`. Skip `30` if the 20 mm hold read over 20 N: 10 mm more adds about 4 N.
+Then `q` and Enter. If no `hold` prints at 0, the arm rests within 3 mm of its
+command: hold at `5` instead.
 
 The summary ends with:
 
@@ -4303,7 +4305,7 @@ the line gives … N at 20 mm, … N at 30 mm, … N at 40 mm
 the joint torques read D N from the scale (median; … to …, … holds)
 ```
 
-4. **Run B: the cap at 20 mm**, only if run A's line gives 18 N or less at
+4. **Run B: the cap at 20 mm**, only if run A's line gives 22 N or less at
 20 mm. A hold at `10 mm back` (under the cap). Then holds at `30` and `50`
 (past it): there the live line says `the command 20.0 mm ahead, …, the cap
 acting`. Then `q`.
@@ -4312,7 +4314,7 @@ acting`. Then `q`.
 cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 20 --record outputs/sheet32/cap20
 ```
 
-5. **Run C: the cap at 30 mm**, only if run A's line gives 18 N or less at
+5. **Run C: the cap at 30 mm**, only if run A's line gives 22 N or less at
 30 mm. Holds at `15`, then `40` and `60 mm back`. Then `q`.
 
 ```bash
@@ -4320,7 +4322,7 @@ cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follow
 ```
 
 6. **Run D: the cap at 40 mm**, the candidate, only if run A's line gives
-18 N or less at 40 mm. Holds at `20`, then `50` and `70 mm back`. Then `q`.
+22 N or less at 40 mm. Holds at `20`, then `50` and `70 mm back`. Then `q`.
 
 ```bash
 cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follower-config dric_oakcam_franka_umi --cap-mm 40 --record outputs/sheet32/cap40
