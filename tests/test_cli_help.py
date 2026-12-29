@@ -55,6 +55,8 @@ ROS_FREE = [
     SCRIPTS / "rest_offset_live.py",
     # imports rclpy only after parsing, too
     SCRIPTS / "log_skins.py",
+    # imports ROS (crisp_gym.envs, rclpy) only after parsing, too
+    SCRIPTS / "push_cap_live.py",
     REPO / "scripts" / "code_metrics.py",
     REPO / "scripts" / "policy_server.py",
     # import mujoco only when they simulate (and lerobot only when writing),
@@ -114,6 +116,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "compare_tactile_page.py",
         "rest_offset_readings.py",
         "rest_offset_summary.py",
+        "push_cap_readings.py",
         "latch_summary.py",
         "latch_attempts.py",
     }
