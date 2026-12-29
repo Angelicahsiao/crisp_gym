@@ -1336,8 +1336,8 @@ established so far — verify before contradicting them:
   worked, and the latch gave with the command 33.8 mm ahead or less in 9 of
   10 presses (sheet 27): 40 mm was the candidate for `max_push_lead_m`.
   Held still at the deploy's 680 N/m, 40 mm pushes about 35 N (the bullet
-  on 680 N/m below, 2026-12-29); at 400 N/m 23.5 N, ±6 N, so sheet 32 puts
-  the cap at 15 or 20 mm (the bullet on 400 N/m below).
+  on 680 N/m below, 2026-12-29); at 400 N/m 23.5 N, ±6 N, so the owner
+  picked 15 mm instead (sheet 32, the bullet on 400 N/m below).
 - **At home the Franka rests 5.7 mm in +x beyond its command (2026-12-18,
   owner, RUN_SHEETS sheet 23 Part C, `rest_offset.py`).** On
   `franka_electricbox`, frames still for 0.5 s out of contact before the
@@ -1421,7 +1421,9 @@ established so far — verify before contradicting them:
   band (19.2 N at 16.6 mm of lead, medians, sheet 27) and click in the
   lower (8.0 N at 13.9 mm). So a press under a 15 mm cap reaches about
   14–19.5 N, under 20 mm 16–21.5 N; the tries that worked pushed 19.3 N
-  at their hardest (13.6 N or more in 9 of 10, sheet 30). Sheet 32's last
+  at their hardest (13.6 N or more in 9 of 10, sheet 30). The owner picked
+  15 mm (2026-12-29), with 20 mm the step up if presses stall with the cap
+  acting; it is set in the repo's two Franka deploy envs. Sheet 32's last
   two runs were at 400 N/m, the recordings' stiffness; the owner's deploy
   env loads the 680 N/m file, so it needs a 400 N/m one to use these.
 - **Closed, the gripper's skins do not touch each other (2026-12-10, owner).**

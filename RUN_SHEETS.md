@@ -4473,8 +4473,8 @@ checked by a cap's level, and goes into the two Franka deploy env YAMLs as
 then two runs at 400 N/m with a 20 mm cap (below). The owner took the joint
 torques as the force (2026-12-29), so no scale was read. The cap held the
 command 20.0 mm ahead of the arm however far it was pulled; what a cap
-allows depends on how the arm got there, and its value is the owner's pick
-("Result, the last run"). Tested on fakes first
+allows depends on how the arm got there, and the owner picked 15 mm
+(2026-12-29, "Result, the last run"). Tested on fakes first
 (`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
 controller with a steady 2 N, the joint torques through its Jacobian).
 
@@ -4627,10 +4627,10 @@ in the run before). No scale: the push is the joint torques'.
 - So a 15 mm cap keeps a press under the owner's 20 N in every hold read,
   and lets it reach 14 to 19.5 N, about what the tries that worked pushed
   (19.3 N at their hardest in the median, 13.6 N or more in 9 of 10, sheet
-  30). 20 mm gives 2 N more and reaches 21.5 N. The owner picks
-  `max_push_lead_m`, 0.015 or 0.020 (ROADMAP F3 step 5). Presses that stall
-  with the cap acting mean it is too low for the latch; sheet 25 step 11
-  would tell that beforehand.
+  30). 20 mm gives 2 N more and reaches 21.5 N. The owner picked 15 mm,
+  `max_push_lead_m: 0.015` (2026-12-29; ROADMAP F3 step 5), with 20 mm the
+  step up if presses stall with the cap acting; sheet 25 step 11 would tell
+  beforehand whether 15 mm is enough for the latch.
 - The summary's "0 hold(s) read" and "no external joint torques" count
   scale readings only; the torques were read in every hold (the message's
   known bug).

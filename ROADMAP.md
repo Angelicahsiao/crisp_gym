@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record (optional) | owner |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | not in a deploy yet; the push cap acted on the real arm in sheet 32 (2026-12-29: the command held 20.0 mm ahead of the arm pulled up to 47.6 mm back); no workspace box chosen (optional); the push cap's value is the owner's pick: at 400 N/m a press reaches about 14–19.5 N under a 15 mm cap and 16–21.5 N under 20 mm (sheet 32, done); sheet 25 step 11 would tell which the latch needs | robot |
+| F3 | Safety limits on the commanded pose | FAKES | not in a deploy yet; the push cap acted on the real arm in sheet 32 (2026-12-29: the command held 20.0 mm ahead of the arm pulled up to 47.6 mm back); no workspace box chosen (optional); the push cap is 15 mm (owner, 2026-12-29): at 400 N/m a press reaches about 14–19.5 N (16–21.5 N at 20 mm, the step up if presses stall; sheet 32, done); set in the repo's two Franka deploy envs, not yet in the owner's deploy env, which needs a 400 N/m control file too; sheet 25 step 11 would tell whether 15 mm is enough for the latch | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot; for the current plan only the deploy env, if the first deploy uses it (the recording envs optional) | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
@@ -168,8 +168,8 @@ are needed:
    (RUN_SHEETS sheet 25 steps 2 and 7), to read them live (F9); done
    2026-12-29 (`dric_msgs/msg/TactileStamp`);
 2. the push cap's value: sheet 32, done 2026-12-29 (the joint torques as
-   the force); the owner picks 15 or 20 mm at 400 N/m. And the latch's
-   release force (sheet 25 step 11, no robot) (F3);
+   the force); the owner picked 15 mm at 400 N/m. And the latch's release
+   force (sheet 25 step 11, no robot) (F3);
 3. the first deploy, with the push cap code on the robot PC. Its log
    answers F2 step 5 (the state-width check, with the skins' entry), F3
    steps 1 and 5 (the step limit and the push cap acting) and, if the deploy
@@ -388,13 +388,13 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    joint torques as the force, with no scale): past the cap the push was
    17.0–21.5 N held after a pull back, and a press under a 15 mm cap reaches
    about 14–19.5 N, under 20 mm 16–21.5 N (the sheet's results).
-5. Set `max_push_lead_m` (metres: 0.015 or 0.020, the owner's pick, both for
-   400 N/m) in the deploy env the owner runs (robot PC only; it loads
-   `control/fr3_cartesian_impedance.yaml`, 680 N/m, so it needs a 400 N/m
-   file, as in teleop) and in the repo's two Franka deploy env YAMLs, deploy,
-   and look for `Push cap acted` and `Push cap acted in N of M steps` in the
-   log. Presses that stall with the cap acting mean it is too low for the
-   latch.
+5. Set `max_push_lead_m: 0.015` (the owner's pick, 2026-12-29, for 400 N/m;
+   0.020 if presses stall with the cap acting) in the deploy env the owner
+   runs (robot PC only; it loads `control/fr3_cartesian_impedance.yaml`,
+   680 N/m, so it needs a 400 N/m file, as in teleop); the repo's two Franka
+   deploy env YAMLs have it (2026-12-29). Deploy, and look for `Push cap
+   acted` and `Push cap acted in N of M steps` in the log. Presses that
+   stall with the cap acting mean it is too low for the latch.
 6. Record what was seen in `HANDOFF.md`.
 
 **Traps.** The step limit compares with the previous TARGET, never the measured

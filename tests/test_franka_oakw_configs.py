@@ -5,7 +5,7 @@ silently degrades the policy. These YAML-only checks pin what the files'
 comments promise: the record config's camera exists in both recording envs at
 the stored size (so no per-frame resize), the torque sensor the record config
 reads exists in both recording envs, and the deploy envs see the same camera,
-pin the 10-D state, and carry the per-step target limit.
+pin the 10-D state, and carry the per-step target limit and the push cap.
 """
 
 from pathlib import Path
@@ -59,6 +59,8 @@ def test_deploy_env_matches_the_recorded_data(name):
     assert env["use_relative_actions"] is False
     assert env["robot_config"]["has_effort_feedback"] is False  # would add 7 state dims
     assert env["max_target_step_m"] == 0.03 and env["max_target_step_deg"] == 5.0
+    # the owner's push cap, 15 mm at 400 N/m (2026-12-29, RUN_SHEETS sheet 32)
+    assert env.get("max_push_lead_m") == 0.015
 
 
 def test_one_camera_topic_for_the_whole_family():
