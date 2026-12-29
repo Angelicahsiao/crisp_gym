@@ -4454,6 +4454,33 @@ release force (sheet 25 Part C). Its lead comes from this sheet's line,
 checked by a cap's level, and goes into the two Franka deploy env YAMLs as
 `max_push_lead_m`, in metres (ROADMAP F3 step 5).
 
-**Result:** not run yet. Tested on fakes only (`tests/test_push_cap_live.py`:
-an FR3 at `open_pose` under a 400 N/m controller with a steady 2 N, the joint
-torques through its Jacobian). Not run on the robot.
+**Result:** run A ran once (below), with no scale reading, so it runs
+again; runs B to D wait for its line. Tested on fakes
+(`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
+controller with a steady 2 N, the joint torques through its Jacobian).
+
+**Result, run A (2026-12-29 07:28 UTC): the start worked, one pull, no
+scale reading typed.** In `outputs/sheet32/no_cap/20261229_072801`. Step 2's
+output was not pasted.
+
+- The start as the sheet says: the fingertips along base (+1.00, −0.03,
+  −0.00); at rest the arm 4.5 mm ahead of its command (sheet 24's near edge);
+  the command stayed where it was set.
+- The live lines read the joint torques (0.0 to 0.1 N at rest). So the
+  summary's `nothing to compare (no external joint torques)` gives the wrong
+  reason: no hold had a scale reading to compare with (`describe` in
+  `push_cap_readings.py` says the same for both).
+- Hold 1, the one pull: 5.6 mm back (10.1 mm from the rest), the joint
+  torques 13.2 N. This sheet expects about 9 N there at 400 N/m; 13 N is the
+  recordings' floor at small leads (sheet 31). Without the scale's number it
+  cannot tell which is right.
+- Holds 2 to 7 were no pulls: the arm 5.3 to 11.5 mm ahead of its command, up
+  to 7 mm forward of its rest, pushes −2.2 to +0.7 N. A hold is any still
+  place 3 mm from the rest in any direction (`HoldDetector`). Hold 2 was
+  0.8 mm forward of the rest, so most of its 3 mm was sideways or up and
+  down: a candidate, the scale hanging on its loop between pulls (the check:
+  `measured_*_m` in `samples.csv` at the holds' `t_s`).
+
+**Run A again:** step 2 first, then step 3 as written, with the scale's
+weight off the gripper between pulls and a number typed after each hold.
+Type `-` for a hold that was no pull, before the next pull.

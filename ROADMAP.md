@@ -374,7 +374,9 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    lead, a cap's level checks it, and the push from the joint torques beside
    the scale tells whether the 13–16 N floor at small leads (sheet 31) is
    force or the estimate. It needs no chosen value, so it can run before
-   step 3.
+   step 3. Run A ran once (2026-12-29): one pull, 13.2 N on the joint
+   torques at 5.6 mm of lead, no scale reading; it runs again (the sheet's
+   result).
 5. Set `max_push_lead_m` (metres) in the two Franka deploy env YAMLs, deploy,
    and look for `Push cap acted` and `Push cap acted in N of M steps` in the
    log.
@@ -818,7 +820,15 @@ frame in 100.0 / 99.9 % of frames, median 5 ms old) and the pads read as
    it imports `dric_msgs` only when a sensor is made), the env
    `dric_oakcam_franka_umi_tactile.yaml` (its skin entries) and
    `crisp_gym/record/raw_tactile_recorder.py`. A deploy should read the
-   skins through the same sensor type and entries.
+   skins through the same sensor type and entries. The owner's paste
+   (2026-12-29): the type is `hit_tactile_raw`, `data` as 72 float32 in
+   message order, any other shape refused; the same file registers
+   `tactile_tensor` (216 values of a `Float32MultiArray` as 72 × 3), and
+   crisp_py's `sensors/__init__.py` imports it, so both are registered when
+   crisp_py starts. The env reads `ext_torque` (7), then `tactile_left` on
+   `/left/hit/tactile_data`, then `tactile_right` on
+   `/right/hit/tactile_data` (72 each, `max_data_delay: 0.1`). A deploy env
+   with those entries puts them in the state in that order (F2's traps).
 2. `audit_command_residual.py --tactile-only` on handheld and robot data;
    compare noise, dead taxels and contact share.
 3. Fix the probe of audit step D before reading it: fit on contact frames, a
