@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record (optional) | owner |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built | `--promote` must rebuild `observation.state`; then training and one robot start | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | never acted on a real arm; no workspace box chosen (optional); the push cap (built 2026-12-28) has no value yet: held still at the deploy's 680 N/m (the recordings were at 400), sheet 31's 40 mm candidate pushes about 35 N, and 20 N comes at 12–18 mm (sheet 32, 2026-12-29); sheet 25 step 11 and sheet 32's scale first | robot |
+| F3 | Safety limits on the commanded pose | FAKES | not in a deploy yet; the push cap acted on the real arm in sheet 32's check (2026-12-29: the command held 20.0 mm ahead of the arm); no workspace box chosen (optional); the push cap has no value yet: held still, sheet 31's 40 mm candidate pushes about 35 N at the deploy's 680 N/m and 23.5 N at the recordings' 400, and 20 N comes at 12–18 mm and 20–31 mm (sheet 32); sheet 25 step 11 and sheet 32's last run first | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot; for the current plan only the deploy env, if the first deploy uses it (the recording envs optional) | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
@@ -380,8 +380,11 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    file; the recordings were at 400), and the joint torques
    of their 18 holds give 673 N/m and 6.8 N at no lead: held still, 40 mm
    pushes about 35 N, and 20 N comes at about 18 mm (12 mm with the
-   friction's most). One run at a 15 mm cap comes next, with the scale;
-   caps of 30 and 40 mm are not run (the sheet's results).
+   friction's most). A third run, at 400 N/m with a 20 mm cap: the cap held
+   the command 20.0 mm ahead of the arm pulled 27.8 mm back, and the rest
+   at 7.8 mm (4.5 at 680) shows the steady force is a force. One run with
+   holds past the cap finishes the sheet, at the deploy's stiffness: 400
+   with a 20 mm cap, or 680 with 15 mm (the sheet's results).
 5. Set `max_push_lead_m` (metres) in the deploy env the owner runs (robot PC
    only; it loads `control/fr3_cartesian_impedance.yaml`, 680 N/m) and in
    the repo's two Franka deploy env YAMLs, deploy, and look for `Push cap

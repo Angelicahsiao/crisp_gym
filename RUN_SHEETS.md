@@ -4336,8 +4336,8 @@ controller keeps it after the deploy. The recordings were made at 400. So
 680 is what the cap has to hold at. With sheet 24's offset that is 7.5 N at
 no lead plus 0.68 N per mm: 11 N at 5 mm, 14 N at 10, 18 N at 15, 21 N at
 20, each up to 4.5 N more with the friction. The holds and caps of steps 3
-to 6 are for 400 N/m:
-follow "Next, at 680 N/m" in the results instead.
+to 6 are for 400 N/m: follow the "Next" in the results for the stiffness
+the deploy runs at instead.
 
 **You need** the luggage scale and the string loop of sheet 24, around the
 gripper body, not over the fingertip skins.
@@ -4469,9 +4469,10 @@ release force (sheet 25 Part C). Its lead comes from this sheet's line,
 checked by a cap's level, and goes into the two Franka deploy env YAMLs as
 `max_push_lead_m`, in metres (ROADMAP F3 step 5).
 
-**Result:** runs A and B ran once each (below), with no scale reading. The
-controller reads 680 N/m, so one run at a 15 mm cap replaces run A again and
-runs B to D ("Next, at 680 N/m"). Tested on fakes
+**Result:** runs A and B ran at the deploy's 680 N/m, then a run at 400 N/m
+with a 20 mm cap (below), none with a scale reading. One run with holds past
+the cap finishes the sheet, at the stiffness the deploy runs at ("Next, at
+400 N/m", or "Next, if the deploy stays at 680 N/m"). Tested on fakes
 (`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
 controller with a steady 2 N, the joint torques through its Jacobian).
 
@@ -4533,7 +4534,8 @@ grep.
   adds its most. Caps at 30 and 40 mm would hold 28 and 35 N, over this
   sheet's 25 N, so runs C and D are not run.
 
-**Next, at 680 N/m (2026-12-29): one run at a 15 mm cap,** in place of run A
+**Next, if the deploy stays at 680 N/m (2026-12-29): one run at a 15 mm
+cap,** in place of run A
 again and runs B to D. Keep the scale's weight off the gripper between
 pulls. Pull back only (the live line's `back` above 0): holds at about 5 and
 10 mm back, under the cap, then 20 and 25 past it, where the live line says
@@ -4551,3 +4553,37 @@ cd /workspace/crisp_gym && python -u crisp_gym/scripts/push_cap_live.py --follow
 
 It gives the joint torques against the scale at four holds and the level
 past the cap; with the torques' line above, that gives the cap's value.
+
+**Result, the run at 400 N/m with a 20 mm cap (2026-12-29 08:13 UTC).** In
+`outputs/sheet32/cap20/20261229_081301`. The owner set `task.k_pos_x` to
+400 first (step 2 before and after: 400.0, `use_friction` False; the other
+values were not read).
+
+- **The cap acted on the real arm as built.** With the arm pulled 27.8 mm
+  back, the command sent stayed 20.0 mm ahead of it; the cap's warning
+  printed once, and it acted in 15 of 1263 steps. The pull was not held
+  still, so no hold read the force past the cap (21.0 N at 19.7 mm back
+  while pulling, 8.8 N past the cap while letting go).
+- **The steady force at rest is a force, not an offset.** At rest the arm
+  sat 7.8 mm ahead of its command, against 4.5 mm at 680 N/m: 3.12 N and
+  3.06 N of spring. So sheets 24 and 25, which saw 4.5 mm, ran at 680 N/m.
+  With the 7.5 N at no lead, the friction is about 4.4 N, and at 400 N/m the
+  arm should rest anywhere from about 8 to 30 mm ahead of its command.
+- No hold was a pull back held still: holds 1 to 4, the arm wandering up to
+  4 mm forward of its rest; hold 5, a pull forward to 64.2 mm ahead,
+  −21.3 N; holds 6 to 8, its return. Their torques fit 348 N/m and +3.9 N at
+  no lead (+5.0 N with the slope held at 400), within 5.2 N: looser than at
+  680 N/m, with no pull back among them.
+- So held still at 400 N/m, a lead pushes about 7.5 N plus 0.4 N per mm,
+  ±4.4 N: 15.5 N at 20 mm, 20 N at about 31 mm, 23.5 N at 40 mm. A 20 mm cap
+  keeps the push under 20 N even when the friction adds its most. The
+  recordings' latch gave at 13.9 mm of lead in the median (sheet 31), about
+  13 N.
+
+**Next, at 400 N/m (2026-12-29): the same command, holds past the cap.**
+Pull back (the live line's `back` above 0) to about 10 mm, then 25 and
+35 mm, holding each still for 2 s until `hold N` prints. Past 20 mm the live
+line must say `the cap acting`; if it does not, stop pulling. Past the cap
+the push should stay near 15.5 N, the same at 25 and 35 mm. The joint
+torques' push in each hold line gives it; a scale number typed after each
+hold checks it.
