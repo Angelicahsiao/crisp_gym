@@ -812,8 +812,13 @@ frame in 100.0 / 99.9 % of frames, median 5 ms old) and the pads read as
    `/left/hit/tactile_data` and `/right/hit/tactile_data`, 226 Hz, 72
    taxels, every taxel 0 at rest (sheet 25 step 7, 2026-12-29). The type is
    `dric_msgs/msg/TactileStamp` (a header stamp, `force_x/y/z`, `data[72]`),
-   the owner's package, on the robot PC only. The code that recorded
-   `extra.tactile.left/right` and the raw CSVs is there too, not here.
+   the owner's package, on the robot PC only. So is the code that read and
+   recorded them (the owner's grep, 2026-12-29), on no GitHub branch: the
+   sensor type `crisp_py/sensors/tactile_sensor.py` (`hit_tactile_to_array`;
+   it imports `dric_msgs` only when a sensor is made), the env
+   `dric_oakcam_franka_umi_tactile.yaml` (its skin entries) and
+   `crisp_gym/record/raw_tactile_recorder.py`. A deploy should read the
+   skins through the same sensor type and entries.
 2. `audit_command_residual.py --tactile-only` on handheld and robot data;
    compare noise, dead taxels and contact share.
 3. Fix the probe of audit step D before reading it: fit on contact frames, a
