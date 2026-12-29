@@ -3382,22 +3382,24 @@ deploy run with the setting as found.
 **Result, step 7 (2026-12-29 05:58 UTC, owner, robot PC,
 `outputs/sheet25/skins_zero_start`).** The skins' topics are
 `/left/hit/tactile_data` and `/right/hit/tactile_data` (step 2's listing was
-not pasted; their message types are in the run's `summary.json`).
+not pasted), both `dric_msgs/msg/TactileStamp` (the run's `summary.json`): a
+header with a stamp, `force_x`, `force_y`, `force_z`, then `data[0]` …
+`data[71]`, the taxels (the CSV's first line).
 
 - **The stream matches the recordings':** 13,577 and 13,574 messages in
   60 s, 226.3 and 226.2 Hz (the recordings' raw skins: about 223 Hz), 72
-  taxels in each, none of another shape. The longest gaps, 8 and 9 ms, are
-  about two periods: at most one message missed at a time. The two pads
+  taxels in each, none of another shape. The longest gaps, 7.8 and 8.7 ms,
+  are about two periods: at most one message missed at a time. The two pads
   stayed within 3 messages of each other.
 - **At rest every taxel read 0:** the 72 taxels of the last message of each
   second summed to 0.0 on both pads, all 60 seconds; the other messages are
   in the CSVs, not checked here. So there is no offset to take off and no
   noise at rest, as in the recordings, where an untouched taxel reads 0 (the
   26 never lit read 0 in every frame).
-- **For F9:** the live reader can subscribe to these two topics. It still
-  needs the message type and its fields: `summary.json` and the first line of
-  either CSV, which also shows whether the message carries its own stamp (the
-  recordings' `source_stamp_ns`).
+- **For F9:** the live reader can subscribe to these two topics. The message
+  carries its own stamp, which the recordings keep as `source_stamp_ns`, and
+  three forces they do not keep. `dric_msgs` is the owner's package, on the
+  robot PC only, so a reader must import it only where it runs.
 
 ---
 

@@ -166,7 +166,7 @@ are needed:
 
 1. the skins on the robot PC: their topics and a minute of them at rest
    (RUN_SHEETS sheet 25 steps 2 and 7), to read them live (F9); done
-   2026-12-29 but for the message type, in that run's `summary.json`;
+   2026-12-29 (`dric_msgs/msg/TactileStamp`);
 2. the push cap's value: sheet 32, and the latch's release force (sheet 25
    step 11, no robot) (F3);
 3. the first deploy, with the push cap code on the robot PC. Its log
@@ -810,8 +810,10 @@ frame in 100.0 / 99.9 % of frames, median 5 ms old) and the pads read as
    records them; the dataset has no stamp, and the offline join uses the
    CSVs' receive times (HANDOFF §7). The skins' topics:
    `/left/hit/tactile_data` and `/right/hit/tactile_data`, 226 Hz, 72
-   taxels, every taxel 0 at rest (sheet 25 step 7, 2026-12-29); the message
-   type is in that run's `summary.json`, not pasted yet.
+   taxels, every taxel 0 at rest (sheet 25 step 7, 2026-12-29). The type is
+   `dric_msgs/msg/TactileStamp` (a header stamp, `force_x/y/z`, `data[72]`),
+   the owner's package, on the robot PC only. The code that recorded
+   `extra.tactile.left/right` and the raw CSVs is there too, not here.
 2. `audit_command_residual.py --tactile-only` on handheld and robot data;
    compare noise, dead taxels and contact share.
 3. Fix the probe of audit step D before reading it: fit on contact frames, a
