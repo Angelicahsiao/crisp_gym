@@ -1315,6 +1315,16 @@ established so far — verify before contradicting them:
   push only loosely (Spearman 0.30). In episode 72 the latch press read only
   right taxel 64, the one sheet 15 found reading often: the pads' front did
   not touch, as in several block-2 presses. Details: sheet 27's Results.
+- **The latch from the wrist camera (2026-12-30, owner, RUN_SHEETS sheet 34,
+  `latch_camera_check.py`).** A small image model, read on episodes it never
+  saw, misses the operators' touch by 5.1 mm sideways (median; p90 11.4), and
+  by 8.7 (18.2) where the box stood elsewhere. The usual spot misses it by
+  9.0, and straight ahead of the fingertips by 13.7 from 30 mm out, so the
+  model does see the latch, but not to the 2.4 (4.3) that cost nothing in
+  simulation. Its own error is 2.7 mm or more; how much of the rest is the
+  scatter of the touches is not known. The dataset's pictures are 480 × 640
+  and lag the poses stored with them by about 160 ms (a weak peak:
+  correlation 0.79, 0.76 without a lag).
 - **How the operators backed off at the latch (2026-12-28, owner, RUN_SHEETS
   sheet 30, `latch_backoff.py`).** Over the 97 tries that worked and the 19
   that failed before them: after a miss the operators eased off as after a

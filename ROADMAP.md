@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it, with the latch position from a small model on the wrist camera; not built | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it, with the latch position from a small model on the wrist camera (not accurate enough yet: sheet 34, 2026-12-30); not built | cloud, then GPU PC, then research |
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the tactile model on top of GR00T (F8, owner 2026-12-30), Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
 | F11 | Open measurements | — | delivered stiffness (680 and 400 N/m: the joint torques agree, sheet 32; the owner took them as the force, so no scale is read), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, all but step 11 done, the rest is optional | robot |
@@ -435,6 +435,16 @@ The owner deploys with an env of their own on the robot PC (2026-12-29). It
 loads `control/fr3_cartesian_impedance.yaml` (680 N/m, `use_friction: true`;
 HANDOFF §7), which the repo's two Franka deploy envs do not. Copy both into
 the repo before a deploy depends on the repo's envs.
+
+**The picture size does not match yet (2026-12-30).** `franka_electricbox`
+holds 480 × 640 pictures, as the robot PC's `dric_oakcam_franka_umi_tactile`
+asks for (`resolution: [480, 640]`). Both repo deploy envs ask for 800 × 1280,
+the size of the 2026-11 recordings. A checkpoint trained on the current ones
+would get differently cut pictures from them, by a sixth of the width or
+height, and nothing would raise: `deploy_preflight.py` compares the cameras'
+names only. Whichever env deploys it needs `[480, 640]`. Changing the repo's
+`dric_franka_oakw_deploy_groot`, which names this dataset, waits for the
+owner's yes.
 
 **It works when.** A dataset recorded with the new configs merges with, or
 trains like, the old one.
@@ -803,7 +813,8 @@ separate tactile model sits on top of it.** Not built yet.
   leads the arm, and the latch position, 3 numbers in the TCP frame.
 - In simulation both models are handed the latch position. On the robot it has
   to come from the wrist camera: a small image model, the "latch finder",
-  gives the tactile model its 3 numbers.
+  gives the tactile model its 3 numbers. It is not accurate enough yet (step
+  1 below); another source is proposed after the steps.
 - Why it keeps the position (sheet 21, the same data with and without it, the
   push ceiling on, 50 setups): 74 against 50 % clicked with the position
   right, 64 and 62 against 24 and 16 % with it read 2 and 5 mm too high. Read
@@ -813,7 +824,9 @@ separate tactile model sits on top of it.** Not built yet.
 - How right it must be, in simulation (Notion, the same log): one error per
   run of 2 mm (sigma) on each axis, with noisy skins, cost about nothing (95.0
   against 96.0 % released). Off sideways by 2, 4 and 6 mm, with an older
-  planner and no retry: 54.8, 49.5 and 38.4 % against 57.0 %.
+  planner and no retry: 54.8, 49.5 and 38.4 % against 57.0 %. In all of these
+  the planner read the wrong position too, which GR00T will not; an error to
+  the tactile model alone was never run.
 - A sideways miss of GR00T's own stays: with the planner 4 mm off, handing
   only the tactile model the true position gained nothing (30.8 against
   31.5 %; 46.5 % with no error).
@@ -821,12 +834,13 @@ separate tactile model sits on top of it.** Not built yet.
   simulated: only the robot can show that part.
 
 In this order, each step after the owner's go-ahead:
-1. Can the wrist camera tell where the latch is, on real frames? Offline on
-   the recordings: built (`latch_camera_check.py`, RUN_SHEETS sheet 34), not
-   run yet. On made-up pictures the reading leaned toward where the arm was
-   heading: 0.4 of the way held from 8 mm (the simulation's distance), 0.2
-   from 30 mm. The operators aimed well, so near the latch the arm gives the
-   answer away; the sheet's `lean` says how much on the recordings.
+1. Can the wrist camera tell where the latch is, on real frames? Run offline
+   on the recordings (2026-12-30, `latch_camera_check.py`, RUN_SHEETS sheet
+   34): it sees the latch, but misses the touch by 5.1 mm sideways (median;
+   p90 11.4), and by 8.7 (18.2) where the box stood elsewhere. An error of 2.4
+   (4.3) cost nothing in simulation. The camera's own part is 2.7 mm or more;
+   the rest may be the scatter of the operators' touches. More recordings
+   like these gain little (76 episodes against 32: 0.2 mm).
 2. Do the real skins add to what the motion says about the push? Offline:
    sheet 23 Part A.
 3. Refit the tactile model on `franka_electricbox`. `tactile_corrector.py`
@@ -836,6 +850,26 @@ In this order, each step after the owner's go-ahead:
    GR00T alone with GR00T plus the tactile model. Sheet 33 (on Notion,
    2026-12-29) compares GR00T with and without the skins in its state, which
    this decision rules out; it needs rewriting.
+
+**Proposed, not decided (2026-12-30): the position from the first touch, no
+camera.** The tactile model adds nothing before it feels contact (said of
+`arm_r36_s2`; Notion, the same log, 2026-12-22), so it needs the position
+only from the touch on. There the arm has it: the latch is where the TCP
+stood as the touch began. The recordings hold the same answer, so the refit
+(step 3) would learn from exactly what the robot gives. What it leaves out is
+how far beside the latch's middle the touch was, and with the aim 4 mm off
+the true position was worth nothing (above).
+- First in simulation: `arm_r38_s1` reading the TCP at the first frame both
+  skins sum to 0.5 N, no push of its own before that, the planner reading the
+  true position. It holds if it releases as often as with the true position
+  (96.0 % with the best planner) and again none of the 800 stress runs stays
+  over 18 N for more than 0.5 s (Notion, the same log, 2026-12-27). The same
+  run with the position 4 and 8 mm off for the tactile model alone would say
+  how accurate a camera has to be.
+- On the recordings the skins show the touch in 95 of 97 presses, about 0.5 s
+  before the arm's push passes 2 N; the arm alone shows all 97 (sheet 27).
+  Each new try needs its own first touch, and a touch away from the latch
+  must not count.
 
 Trap: the env puts every sensor it reads into the policy's state
 (`_get_obs`, then `build_obs_frame`). With the skins in a deploy env's

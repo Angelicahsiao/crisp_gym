@@ -4717,7 +4717,9 @@ pass is too few. Look at two lines: `left out: …` should name 22, 25 and 89
 (no try at the latch) and 60 and 76 (the skins missed it), and `the pictures
 lag the poses by N ms` should give a lag. If either says something else, stop
 and paste the report. Step 5 takes up to 20 times the nine lines' seconds. `out
-of memory` on the GPU: add `--batch 32` here and in step 5.
+of memory` on the GPU: the run needs roughly 3 to 4 GB free (estimated), with
+`--batch 32` about 2. `nvidia-smi` shows whether other programs hold it; then
+wait for them.
 
 5. The full run. The printout also goes to a file, every number to a JSON
 file.
@@ -4748,7 +4750,7 @@ number, nine in ten under the second. `sideways` is across the fingertips,
 | `the camera`, first table | what the tactile model would be given, held from 8 mm. The scatter of your touches is in it | compare it with `harmless in sim`, in both the 5 groups and episodes 70–99 |
 | `harmless in sim` | the bar: a latch position off by 2 mm (sigma) on each axis for a whole run cost about nothing in simulation (95.0 against 96.0 % released; Notion, the same log, 2026-12-27) | |
 | the camera against `the usual spot` and `straight ahead`, held from 30 and 60 mm | whether it sees the latch at all. From 8 mm straight ahead is a good guess too | not clearly better than both there: it does not see the latch, whatever the first table says |
-| `lean` | in the episodes whose first try came down 3 mm or more beside the latch: how much of the way there the camera's reading went. 0 sees the latch, 1 says where the arm is heading | extra error when GR00T comes in beside the latch: a lean of 0.4 at 5 mm is 2 mm. If it falls from 8 to 30 mm, the robot should hold the reading from 30. From fewer than about 5 episodes: too few to say |
+| `lean` | in the episodes whose first try came down 3 mm or more beside the latch: how much of the way there the camera's reading went. 0 says where you touched last, 1 where the arm was heading. *Corrected 2026-12-30:* about 0.5 says nothing, for a camera that sees the middle of the latch exactly gives that too when both your touches scatter around it | extra error when GR00T comes in beside the latch: a lean of 0.4 at 5 mm is 2 mm. If it falls from 8 to 30 mm, the robot should hold the reading from 30. From fewer than about 5 episodes: too few to say |
 | `single pictures the model was fitted on` | the same model where it was told the answer | large here too: the answers or the pictures are at fault (the lag, a mark). Small here but large on unseen episodes: too few different approaches, so more recordings would help |
 | `the camera is off by at least`, last block | the part of the miss that cannot be your touches. Each of the two models learned from a third of the episodes | over the bar: not good enough, however your touches scatter. Under it: says little |
 | the 5 groups against episodes 70–99 | the box stood elsewhere from 70 on | much worse on 70–99: the model leans on where the box used to stand, and new recordings should move the box more |
@@ -4775,10 +4777,59 @@ file there.
   give the position. The worst episodes' pictures come next, before any new
   recording.
 
-**Result:** not run yet. Tried on made-up pictures only (2026-12-30: a box with
-a latch drawn in perspective, 180 × 112 pixels, on a CPU; the drawing script
-is not in the repository), with the default settings, 66 episodes to learn
-from and touches scattered by 2 mm on each axis:
+**Result (2026-12-30, owner, original GPU PC): by the rules above, not
+accurate enough, but it does see the latch.** 95 episodes, 4,403 pictures
+(426 × 320, from 640 × 480); 22, 25 and 89 have no try, the skins missed 60
+and 76. The pictures lag the poses by 160 ms, by a weak peak (correlation
+0.79, 0.76 without a lag). Step 5's first start stopped on a GPU that other
+programs had filled.
+
+| sideways error, mm: median (p90) | 5 groups (95 episodes) | 70–99, fitted on 0–69 (28) |
+|---|---|---|
+| the camera, held from 8 mm | 5.1 (11.4) | 8.7 (18.2) |
+| the camera, held from 30 mm | 5.8 (12.7) | 12.4 (26.1) |
+| the usual spot | 9.0 (21.2) | 16.0 (33.4) |
+| straight ahead, from 8 mm | 7.9 (13.1) | 9.2 (16.0) |
+| straight ahead, from 30 mm | 13.7 (29.4) | 22.6 (37.8) |
+| the bar, harmless in sim | 2.4 (4.3) | 2.4 (4.3) |
+| the camera within 2 mm, within 4 mm | 12 %, 34 % | 0 %, 29 % |
+| `lean` from 8 mm, from 30 mm | 0.49, 0.37 (19 episodes) | 0.43, 0.01 (8) |
+| single pictures the model was fitted on | 1.0 (6.0) | 1.6 (7.2) |
+
+Along the fingertips the camera does no better than the usual spot: 2.3 (7.3)
+against 1.9 (6.1) mm. Two models with 32 episodes each missed by 5.3 (11.0)
+mm; the camera is off by at least 2.7 (5.8). Worst: episodes 82, 59, 74, 84
+and 73, by 13.7 to 18.5 mm.
+
+- *Which case.* Over the bar in both splits, `at least` over it too, p90 over
+  8 mm: the last one. Held from 30 mm it is closer than both guesses, so it
+  does see the latch.
+- *How far off the camera itself is, this does not say:* 2.7 mm or more, up
+  to the 5.1. Touches scattered by 3.9 mm (sigma) on each axis and a camera
+  2.7 mm off would give 5.4 (9.3) together. A candidate; pictures of the
+  touches would settle it.
+- *More recordings like these gain little:* 32 episodes to learn from gave
+  5.3 mm, 76 gave 5.1. From the small error on the pictures fitted on, the
+  table above would have expected more.
+- *`lean` says nothing here* (corrected in the table above). For a camera with
+  no error at all, and a first and a last touch that scatter alike around the
+  latch's middle, it gives 0.50 too (19 episodes: 0.40 to 0.60, p10 to p90).
+- *The bar may be stricter than this design needs.* In its runs the planner
+  read the wrong position as well. GR00T does not read it, only the tactile
+  model does, and an error to that model alone was never run (ROADMAP F8).
+- *Touch, locate, back off, press again* lost nothing at 8 mm with the chosen
+  tactile model: `arm_r38_s1` released 73.8 % there and 74.0 % with no error
+  (Notion, the same log, 2026-12-25). The 57 against 67 % above are an older
+  model's.
+
+**Next, the owner's choice (ROADMAP F8):** take the position from the first
+touch instead of the camera, after a test in simulation; or improve the
+camera's reading, starting with step 6 for episodes 82, 59, 74, 84 and 73.
+
+**Tried before on made-up pictures** (2026-12-30: a box with a latch drawn in
+perspective, 180 × 112 pixels, on a CPU; the drawing script is not in the
+repository), with the default settings, 66 episodes to learn from and touches
+scattered by 2 mm on each axis:
 - the reading was 1.7 (2.6) mm off the latch, 2.2 (4.3) mm off the touch;
 - with the arm coming in 5 mm beside the latch it was 1.7 (5.3) mm off the
   latch held from 8 mm (lean 0.43), 1.7 (3.8) mm held from 30 mm (lean 0.20);
