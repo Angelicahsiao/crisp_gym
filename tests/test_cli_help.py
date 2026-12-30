@@ -51,6 +51,8 @@ ROS_FREE = [
     SCRIPTS / "skin_frame_mean.py",
     # imports av and PIL only when it draws
     SCRIPTS / "latch_frames.py",
+    # imports torch and av only once it reads videos and trains
+    SCRIPTS / "latch_camera_check.py",
     # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
     SCRIPTS / "rest_offset_live.py",
     # imports rclpy only after parsing, too
@@ -119,6 +121,8 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "push_cap_readings.py",
         "latch_summary.py",
         "latch_attempts.py",
+        "latch_approaches.py",
+        "latch_finder.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}
