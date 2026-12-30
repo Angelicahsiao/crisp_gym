@@ -822,7 +822,11 @@ separate tactile model sits on top of it.** Not built yet.
 
 In this order, each step after the owner's go-ahead:
 1. Can the wrist camera tell where the latch is, on real frames? Offline on
-   the recordings (approved, being built: sheet 34).
+   the recordings: built (`latch_camera_check.py`, RUN_SHEETS sheet 34), not
+   run yet. On made-up pictures the reading leaned toward where the arm was
+   heading: 0.4 of the way held from 8 mm (the simulation's distance), 0.2
+   from 30 mm. The operators aimed well, so near the latch the arm gives the
+   answer away; the sheet's `lean` says how much on the recordings.
 2. Do the real skins add to what the motion says about the push? Offline:
    sheet 23 Part A.
 3. Refit the tactile model on `franka_electricbox`. `tactile_corrector.py`

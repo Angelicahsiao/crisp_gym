@@ -4634,3 +4634,153 @@ in the run before). No scale: the push is the joint torques'.
 - The summary's "0 hold(s) read" and "no external joint torques" count
   scale readings only; the torques were read in every hold (the message's
   known bug).
+
+---
+
+## Sheet 34 · Can the wrist camera tell where the latch is (original GPU PC; ROADMAP F8)
+
+**Why (2026-12-30).** GR00T gets no touch, and a separate tactile model on top
+of it adds the push (owner). In simulation that tactile model is handed the
+latch position: 3 numbers, seen from the gripper. On the robot they have to
+come from the wrist camera. In simulation a small image model found them in
+simulated pictures, 0.4 mm off sideways in the median, and lost nothing by it
+(Notion, back-off results log, 2026-12-25). No real picture has been tried.
+This sheet trains such a model on your recordings and says by how many mm it
+misses. Nothing moves.
+
+**What it does.** Where the latch was is known afterwards: where the
+fingertips stood when the skins first touched it, in the try that worked
+(sheet 27 step 5, with your marks). So each picture before an episode's first
+try, within 150 mm of the latch, has its answer. The pictures are older than
+the arm pose stored beside them; the script measures by how much and corrects
+the answers. Then it trains the model and scores it only on episodes that
+model never saw, three ways:
+- in 5 groups of episodes, each read by a model trained on the other four;
+- trained on episodes 0–69, read on 70–99, where the box stood elsewhere;
+- each episode read by two models that share no training episode.
+
+Scored is one reading per episode, what the tactile model would be given: the
+median of the last 5 estimates before 8 mm from the latch, held from there, as
+in simulation. Beside it stand two guesses that need no camera: the usual spot
+(where the latch mostly was) and straight ahead of the fingertips.
+
+**Two traps, and what the report does about them.**
+- *You aimed well.* Near the latch the arm was already lined up with it, so a
+  model can learn to say where the arm is heading and still score well. It
+  would then be wrong whenever GR00T comes in beside the latch. The episodes
+  whose first try came down beside the latch show it: the report says how much
+  of the way there the reading went (`lean`), and gives the reading held from
+  15, 30 and 60 mm too.
+- *You did not always touch the same point of the latch.* The score counts
+  that as the camera's miss. It cannot make two models disagree that share no
+  episode, so what those two differ by is the least the camera can be off.
+  Only the least: what both get wrong alike does not show.
+
+**What it cannot give.** Whether GR00T itself finds the latch, and how the
+camera does on views the recordings lack.
+
+**The machine.** The original GPU PC, with its GPU. Read-only on the dataset:
+it writes a printout and a JSON file in `outputs`. It needs torch, torchvision
+and PyAV, which lerobot already uses, and sheet 27's marked JSON. The first
+run downloads a public ImageNet model (45 MB) to start from. In memory a
+picture takes about 0.5 MB, so a few thousand take a few GB.
+
+1. Get the newest code. The last line names the commit that last changed the
+scripts: `274d16a` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/latch_camera_check.py crisp_gym/scripts/latch_approaches.py crisp_gym/scripts/latch_finder.py
+```
+
+2. Is everything there? It should print three versions, then `GPU: True`.
+
+```bash
+python -c "import torch, torchvision, av; print(torch.__version__, torchvision.__version__, av.__version__, 'GPU:', torch.cuda.is_available())"
+```
+
+3. Sheet 27's marked JSON should be there too. If not, run sheet 27 step 5.
+
+```bash
+ls -la /workspace/team/anglica/outputs/latch_presses_marked.json
+```
+
+4. A trial with one pass of training, to see that the pictures are read and
+how long a pass takes.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_camera_check.py /workspace/team/anglica/outputs/latch_presses_marked.json --test-from 70 --epochs 1
+```
+
+**Works:** `reading the pictures: …` lines, then nine lines `fitted on N
+pictures and read M in S s`, then the report. Its errors mean nothing yet: one
+pass is too few. Look at two lines: `left out: …` should name 22, 25 and 89
+(no try at the latch) and 60 and 76 (the skins missed it), and `the pictures
+lag the poses by N ms` should give a lag. If either says something else, stop
+and paste the report. Step 5 takes up to 20 times the nine lines' seconds. `out
+of memory` on the GPU: add `--batch 32` here and in step 5.
+
+5. The full run. The printout also goes to a file, every number to a JSON
+file.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_camera_check.py /workspace/team/anglica/outputs/latch_presses_marked.json --test-from 70 --json /workspace/team/anglica/outputs/latch_camera.json | tee /workspace/team/anglica/outputs/latch_camera.txt
+```
+
+**Works:** the same lines, and `wrote …/latch_camera.json` at the end.
+
+6. *Only if* some readings are far off: the wrist camera at the tries of those
+episodes, one picture each. Put the numbers from `worst readings` after
+`--episodes`.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_frames.py /workspace/team/anglica/outputs/latch_presses_marked.json --out /workspace/team/anglica/outputs/latch_worst --episodes 12 40 77
+```
+
+### How to read it
+
+Every error is `median (p90)` in mm: half the episodes are under the first
+number, nine in ten under the second. `sideways` is across the fingertips,
+`along` is along them.
+
+| line | reads as | then |
+|---|---|---|
+| `the pictures lag the poses by N ms` | how old a picture is when it is stored; already taken out of the answers | the tactile model needs the same correction live: the arm's pose of N ms ago |
+| `the camera`, first table | what the tactile model would be given, held from 8 mm. The scatter of your touches is in it | compare it with `harmless in sim`, in both the 5 groups and episodes 70–99 |
+| `harmless in sim` | the bar: a latch position off by 2 mm (sigma) on each axis for a whole run cost about nothing in simulation (95.0 against 96.0 % released; Notion, the same log, 2026-12-27) | |
+| the camera against `the usual spot` and `straight ahead`, held from 30 and 60 mm | whether it sees the latch at all. From 8 mm straight ahead is a good guess too | not clearly better than both there: it does not see the latch, whatever the first table says |
+| `lean` | in the episodes whose first try came down 3 mm or more beside the latch: how much of the way there the camera's reading went. 0 sees the latch, 1 says where the arm is heading | extra error when GR00T comes in beside the latch: a lean of 0.4 at 5 mm is 2 mm. If it falls from 8 to 30 mm, the robot should hold the reading from 30. From fewer than about 5 episodes: too few to say |
+| `single pictures the model was fitted on` | the same model where it was told the answer | large here too: the answers or the pictures are at fault (the lag, a mark). Small here but large on unseen episodes: too few different approaches, so more recordings would help |
+| `the camera is off by at least`, last block | the part of the miss that cannot be your touches. Each of the two models learned from a third of the episodes | over the bar: not good enough, however your touches scatter. Under it: says little |
+| the 5 groups against episodes 70–99 | the box stood elsewhere from 70 on | much worse on 70–99: the model leans on where the box used to stand, and new recordings should move the box more |
+| `worst readings` | the episodes to look at first | their pictures: step 6 |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/latch_camera.txt`. Keep the JSON
+file there.
+
+**Then:** the numbers go into this sheet's Result and ROADMAP F8.
+- At or under the bar in both, with a small lean from 8 or from 30 mm: the
+  latch position can come from the camera. Next is refitting the tactile model
+  on these recordings (F8; ask first).
+- Over the bar while `at least` is under it: the scatter of your touches, or a
+  mistake all the models share. A slow touch on the robot with the camera's
+  reading beside it would settle which (no sheet yet).
+- Over the bar, but p90 under 8 mm: near enough to land the pads on the latch.
+  In simulation, touching it, locating it from the skins, backing off and
+  pressing again released 57 % with the position 8 mm off, against 67 % with
+  no error (Notion, the same log, 2026-12-24). That routine is not built for
+  the robot.
+- Worse, or no better than the guesses: this model on these recordings cannot
+  give the position. The worst episodes' pictures come next, before any new
+  recording.
+
+**Result:** not run yet. Tried on made-up pictures only (2026-12-30: a box with
+a latch drawn in perspective, 180 × 112 pixels, on a CPU; the drawing script
+is not in the repository), with the default settings, 66 episodes to learn
+from and touches scattered by 2 mm on each axis:
+- the reading was 1.7 (2.6) mm off the latch, 2.2 (4.3) mm off the touch;
+- with the arm coming in 5 mm beside the latch it was 1.7 (5.3) mm off the
+  latch held from 8 mm (lean 0.43), 1.7 (3.8) mm held from 30 mm (lean 0.20);
+- two models with 32 episodes each said "at least 0.6 mm" where the readings
+  were 1.7 mm off the latch.

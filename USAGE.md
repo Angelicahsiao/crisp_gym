@@ -1851,6 +1851,19 @@ steady and changing frames. Read-only, numpy and pandas. RUN_SHEETS sheet 29.
 python crisp_gym/scripts/skin_frame_mean.py /path/to/datasets/franka_electricbox/lerobot --json skin_frame_mean.json
 ```
 
+`latch_camera_check.py` asks whether the wrist camera can tell where the latch
+is. It trains a small image model (`latch_finder.py`) on every picture before
+an episode's first try, whose answer is known afterwards from the skins' touch
+(`latch_approaches.py`; it needs `latch_presses.py --json`, best with
+`--success`). It then says by how many mm one reading per unseen episode
+misses the touch, beside two guesses that need no camera, and how far it leans
+toward where the arm was heading. Read-only; torch, torchvision, PyAV and a
+GPU. RUN_SHEETS sheet 34.
+
+```bash
+python crisp_gym/scripts/latch_camera_check.py latch_presses_marked.json --test-from 70 --json latch_camera.json
+```
+
 ### Measured-pose action vs command action: running the comparison
 
 Two policies, identical in everything except what the arm action is:
