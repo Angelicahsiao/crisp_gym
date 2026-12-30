@@ -137,6 +137,25 @@ def test_a_sensor_dead_in_every_episode_is_not_taken_as_usual():
     assert all("hardly moves" in r["reason"] for r in rows)
 
 
+def test_the_lag_of_a_slow_grip_is_not_tracker_noise():
+    rng = np.random.default_rng(0)
+    t = np.arange(400)
+    episodes = []
+    for i in range(20):
+        w = 1 - 0.6 * np.exp(-(((t - 150 - 5 * i) / 60.0) ** 2))
+        late = np.r_[w[0], w[:-1]]
+        episodes.append(cg.Episode(i, 60 + 200 * w + rng.normal(0, 1.5, 400),
+                                   late + rng.normal(0, 0.008, 400)))
+    _, rows = cg.compare(episodes)
+    assert [r["verdict"] for r in rows] == ["ok"] * 20, rows
+
+
+def test_an_episode_whose_finger_was_never_found_gives_only_that_reason():
+    _, rows = cg.compare(make(hidden=slice(None)))
+    assert rows[FAULTY]["reason"] == "the fingers are tracked in only 0% of the frames"
+    assert [rows[0]["verdict"], rows[2]["verdict"]] == ["ok", "ok"]
+
+
 def test_a_quick_grip_one_frame_off_is_timing_not_a_fault():
     _, rows = cg.compare(make(lambda s: np.roll(s, 1)))
     assert rows[FAULTY]["differing_frames"] == 0

@@ -790,10 +790,10 @@ comes from a sensor, such as the distance sensor of a handheld UMI: it shows whe
 sensor froze, spiked, jumped or reported late. No calibration, no millimetres, only the
 trend; the dataset is only read.
 
-Track one point on each finger first, with the tools of the next section. Click the same
-spot in every episode, one that stays in view with the gripper open and closed (a screw
-hole is good). About ten episodes are enough for a first look; the page can be closed
-after them.
+Track one point on each finger first, with the tools of the next section. Click **one**
+episode, on its first frame, on a spot that stays in view with the gripper open and closed
+(a screw hole is good); `prefill_track_points.py` finds the same two spots in every other
+episode, and `track_points.py` takes its output as it is.
 
 ```bash
 python crisp_gym/scripts/click_track_points.py \
@@ -801,9 +801,16 @@ python crisp_gym/scripts/click_track_points.py \
     --camera observation.images.oakw_cam --points left_hole right_hole \
     --out /workspace/datasets/umi_electricbox/finger_queries.json
 
+python crisp_gym/scripts/prefill_track_points.py \
+    --root /workspace/datasets/umi_electricbox/lerobot \
+    --reference-root /workspace/datasets/umi_electricbox/lerobot \
+    --reference-queries /workspace/datasets/umi_electricbox/finger_queries.json \
+    --robotrack-repo /workspace/team/anglica/robotrack \
+    --out /workspace/datasets/umi_electricbox/finger_suggestions.json
+
 python crisp_gym/scripts/track_points.py \
     --root /workspace/datasets/umi_electricbox/lerobot \
-    --queries /workspace/datasets/umi_electricbox/finger_queries.json \
+    --queries /workspace/datasets/umi_electricbox/finger_suggestions.json \
     --robotrack-repo /workspace/team/anglica/robotrack \
     --out /workspace/datasets/umi_electricbox/finger_tracks --preview 0 1 2
 
@@ -816,12 +823,15 @@ python crisp_gym/scripts/check_gripper_width.py \
 - `episode_NNNNNN.png`: the sensor and the finger distance on one scale; frames where they
   differ are shaded red.
 - `all_episodes.png`: sensor against finger distance, every frame. A healthy sensor gives
-  one thin rising line. Look at it too: a fault that is the same in every episode is taken
+  one rising band. Look at it too: a fault that is the same in every episode is taken
   as normal and is only visible here.
 - `summary.csv` and the terminal: per episode the correlation `r`, the `lag` in frames
   (+ = the sensor is late), the frames that differ, and `ok` or `CHECK` with the reason.
 - `CHECK` means the two disagree, not that the sensor is the wrong one: look at those
-  frames in the tracking preview first.
+  frames in the tracking preview first (`track_points.py ... --episodes 7 50 --preview 7 50`
+  draws them). Where a point sits on the wrong spot, or was not found ("tracked in only
+  0%"), click that episode yourself into `finger_queries.json` and track it again from
+  there: `--queries .../finger_queries.json --episodes 7 --overwrite`.
 - `--gripper COLUMN` when the width is not in `observation.state.gripper` or named in
   `observation.state`; `--points A B` when the tracks hold more than two points;
   `--tolerance` (default 0.1 of the sensor's range) and `--slack` (default 2 frames) set

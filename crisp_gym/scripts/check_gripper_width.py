@@ -36,8 +36,8 @@ HOW THEY ARE COMPARED
     timing. Frames where a finger point is hidden are left out.
 
     A fault that is the same in every episode becomes "usual" and is not
-    marked: look at all_episodes.png, where a healthy sensor gives one thin
-    rising line. The more episodes, the better the usual value; with one or two
+    marked: look at all_episodes.png, where a healthy sensor gives one
+    rising band. The more episodes, the better the usual value; with one or two
     a long fault can pull it.
 
 WRITTEN (--out)
@@ -78,7 +78,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_dataset_timing import estimate_lag, runs  # noqa: E402
+from check_dataset_timing import runs  # noqa: E402
 
 logger = logging.getLogger("check_gripper_width")
 
@@ -179,6 +179,22 @@ def fill_gaps(values: np.ndarray) -> np.ndarray:
     return np.interp(np.arange(len(values)), np.flatnonzero(ok), values[ok]) if ok.any() else values
 
 
+def sensor_lag(e: Episode, most: int = 10) -> float:
+    """Frames the sensor is behind the fingers (+): the shift with the least mean difference.
+
+    It compares the values, not their speeds: in a slow grip the speeds are
+    mostly tracker noise.
+    """
+    t = np.arange(len(e.sensor))
+    expected = fill_gaps(e.expected)
+    ok = np.isfinite(e.sensor) & (t >= most) & (t < len(t) - most)
+    if not ok.any() or not np.isfinite(expected).all():
+        return float("nan")
+    shifts = np.arange(-4 * most, 4 * most + 1) / 4
+    miss = [np.abs(e.sensor[ok] - np.interp(t[ok] - k, t, expected)).mean() for k in shifts]
+    return float(shifts[int(np.argmin(miss))])
+
+
 def judge(e: Episode, sensor_span: float, finger_span: float) -> dict:
     """One episode's numbers and verdict."""
     both = np.isfinite(e.fingers) & np.isfinite(e.sensor)
@@ -189,15 +205,15 @@ def judge(e: Episode, sensor_span: float, finger_span: float) -> dict:
     reasons = []
     if seen < 0.5:
         reasons.append(f"the fingers are tracked in only {seen:.0%} of the frames")
-    if fingers_moved and not sensor_moved:
+    if not both.any():
+        pass  # nothing to compare
+    elif fingers_moved and not sensor_moved:
         reasons.append("the sensor hardly moves while the fingers do")
     elif sensor_moved and not fingers_moved:
         reasons.append("the sensor moves while the fingers hardly do")
     elif fingers_moved and both.sum() > 10:
         r = float(np.corrcoef(e.fingers[both], e.sensor[both])[0, 1])
-        lag, _, _ = estimate_lag(
-            np.diff(fill_gaps(e.fingers)), np.diff(fill_gaps(e.sensor)), scan=(-10, 10)
-        )
+        lag = sensor_lag(e)
         if r < 0:
             reasons.append("the sensor moves the opposite way")
         elif r < MIN_R:
@@ -214,7 +230,7 @@ def judge(e: Episode, sensor_span: float, finger_span: float) -> dict:
         "frames": len(e.sensor),
         "tracked_share": round(seen, 3),
         "r": round(r, 3),
-        "lag_frames": round(lag, 1),
+        "lag_frames": round(lag, 2),
         "differing_frames": int(e.differs.sum()),
         "verdict": "CHECK" if reasons else "ok",
         "reason": "; ".join(reasons),
