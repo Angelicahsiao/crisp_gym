@@ -7,9 +7,10 @@ One module, three users, so training and the robot compute the SAME numbers:
     build_object_dataset.py    turns the detections into a training copy:
                                (x, y, visible) per target appended to
                                observation.state, plus a crop camera
-    relative_lerobot_policy    the deploy worker runs SAM3 on the frames the
-                               policy is about to see and builds the same
-                               state values and crop
+    relative_crop_lerobot_policy
+                               the deploy worker (deploy_policy_crops.py) runs
+                               SAM3 on the frames the policy is about to see
+                               and builds the same state values and crop
 
 Object-centric conditioning in the sense of SlotFlow (arXiv 2609.24155): the
 policy is GIVEN where the target is ("where": its image position) and a

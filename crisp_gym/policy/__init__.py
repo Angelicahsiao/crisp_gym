@@ -7,7 +7,9 @@ Two machines import this package, and neither has everything installed:
 * a robot machine that only talks to that server needs neither torch nor
   lerobot.
 
-`RelativeLerobotPolicy` and `RemotePolicy` keep their module tops free of all
+`RelativeLerobotPolicy`, `RelativeCropLerobotPolicy` (relative_lerobot_policy
+plus crop cameras / SAM3 object inputs made by its worker) and `RemotePolicy`
+keep their module tops free of all
 three (torch and lerobot are imported inside the inference worker only), so
 they always import. `LerobotPolicy` and `AsyncLerobotPolicy` import torch,
 lerobot and the ROS-bound env at module load; when one of those is missing
@@ -19,10 +21,12 @@ import logging
 
 from crisp_gym.policy.policy import Policy, make_policy, register_policy
 from crisp_gym.policy.relative_lerobot_policy import RelativeLerobotPolicy
+from crisp_gym.policy.relative_crop_lerobot_policy import RelativeCropLerobotPolicy
 from crisp_gym.policy.remote_policy import RemotePolicy
 
 __all__ = [
     "RelativeLerobotPolicy",
+    "RelativeCropLerobotPolicy",
     "RemotePolicy",
     "Policy",
     "register_policy",

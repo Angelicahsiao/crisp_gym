@@ -1,0 +1,39 @@
+# Deployment of a relative-pose checkpoint whose inputs include cameras or
+# state values the robot does not produce:
+#   - fixed close-up crops (build_fixed_crop_dataset.py, e.g. --crops tips=...)
+#   - SAM3 object targets and their crop (build_object_dataset.py)
+# The worker rebuilds them from every observation window, using the record
+# lerobot_relative_pose.py stored in the checkpoint's pose_repr.json. Keep that
+# file with the checkpoint: it sits at the training run's root, next to
+# checkpoints/, and is found from pretrained_model up to four folders up.
+#
+#   python -m crisp_gym.scripts.deploy_policy_crops \
+#       --env-config <your deploy env> --path <.../pretrained_model>
+#
+# Every setting below means exactly what it means in relative_lerobot_policy.yaml
+# (read that file for each one); set them to the same values you use there.
+# Checkpoints without crops or object targets deploy with relative_lerobot_policy.
+name: "relative_crop_lerobot_policy"
+
+# null -> the model runs in a subprocess on this machine. A policy server must
+# be started with --crop-inputs:
+#   python scripts/policy_server.py --path .../pretrained_model --crop-inputs
+# then here:  server: "ws://<server address>:8765"
+server: null
+
+device_max_width: 0.05         # end-effector stroke (meters at gripper value 1.0)
+reference_width: 0.05          # == device_max_width -> conversion is identity
+num_inference_steps: null
+scheduler: null
+n_action_steps: null
+state_input: "auto"
+target_to_euler: false
+compose_mode: "coupled"
+invert_gripper: false
+log_actions: 0
+async_inference: false
+# prefetch_lead: null
+# overrides: {}
+# The crop cameras are made by the worker and are never zero-filled, whatever
+# this says; it only concerns other declared cameras the robot lacks.
+pad_missing_images: false

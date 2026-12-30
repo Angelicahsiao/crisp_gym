@@ -31,9 +31,10 @@ camera resolution (all cameras of a policy share one shape; a box whose aspect
 ratio differs from the camera's is stretched), encoded like the source camera.
 Statistics (stats.json and per episode) and video metadata are updated, and
 meta/fixed_crops.json records the boxes. The training wrapper copies that
-record next to the checkpoint, and the deploy worker cuts the same crops from
-each frame it feeds the policy (object_targets.py, shared by all three), so
-the robot needs nothing new.
+record next to the checkpoint. Deploy the trained checkpoint with
+deploy_policy_crops.py (relative_crop_lerobot_policy): its worker cuts the
+same crops from each frame it feeds the policy (object_targets.py, shared by
+all three), so the robot needs no new camera.
 
 Boxes are fractions of the image: NAME=x0,y0,x1,y1 with 0 <= x0 < x1 <= 1 and
 0 <= y0 < y1 <= 1, (0, 0) the top-left corner. Folders outside data/, meta/

@@ -1048,11 +1048,11 @@ Train on the copy as on any dataset (e.g. `train_multi_task_dit_server.sh` with
 cameras and the objects block inside `observation.state`. The training wrapper
 copies `object_targets.json` into the checkpoint's `pose_repr.json`.
 
-At deploy nothing needs configuring: the inference worker (`relative_lerobot_policy`,
-also behind `policy_server.py`) reads that record, loads the same SAM3 weights,
-and for every window it sends to the policy runs SAM3 on each frame, appends the
-objects block to `observation.state` before wrt-start (as in training) and adds
-the crop camera. The first inference logs the values and the SAM3 time. SAM3
+Deploy with `deploy_policy_crops.py` (see "Deploying a checkpoint with crop or
+object inputs" below). Its worker reads that record, loads the same SAM3
+weights, and for every window it sends to the policy runs SAM3 on each frame,
+appends the objects block to `observation.state` before wrt-start (as in
+training) and adds the crop camera. The first inference logs the values. SAM3
 must be installed where the worker runs. A checkpoint path from the GPU PC that
 does not exist on the robot PC: copy the weights and set
 `CRISP_SAM3_CHECKPOINT=/path/to/them`. With `n_obs_steps = 2` each inference runs
@@ -1106,17 +1106,63 @@ outside `data/`, `meta/`, `videos/` (e.g. `tactile_raw`) are not copied.
 
 ### Deploy
 
-Nothing to configure and no new model: the inference worker reads the record
-and cuts the same pixel regions from each frame it feeds the policy (the first
-inference logs `CHECK first fixed crops`). The robot provides only the original
-camera; the client does not expect the crop cameras, and `policy_server.py`
-leaves them (and SAM3's object values) out of the contract a client must meet.
-The boxes are fractions, so they also fit a camera of another resolution, but
-the fingertips must be where they were in training: same camera mount and
-gripper.
+With `deploy_policy_crops.py` (next section): its worker cuts the same pixel
+regions from each frame it feeds the policy. The robot provides only the
+original camera. The boxes are fractions, so they also fit a camera of another
+resolution, but the fingertips must be where they were in training: same
+camera mount and gripper.
 
 The SAM3 copy and this one compose: build the fingertip copy, then run
 `build_object_dataset.py --root` on it to get both.
+
+## Deploying a checkpoint with crop or object inputs
+
+A checkpoint trained on a `build_fixed_crop_dataset.py` or
+`build_object_dataset.py` copy takes inputs the robot does not produce: crop
+cameras and SAM3 object values. It deploys with its own policy,
+`relative_crop_lerobot_policy`, and its own script. `deploy_policy.py` and
+`relative_lerobot_policy` are not changed by any of this; they deploy every
+other checkpoint as before.
+
+```bash
+python -m crisp_gym.scripts.deploy_policy_crops \
+    --env-config franka_deploy \
+    --path outputs/train/mtdit_tips/checkpoints/last/pretrained_model
+```
+
+`deploy_policy_crops.py` takes the arguments of `deploy_policy.py` and
+defaults `--policy-config` to `relative_crop_lerobot_policy`
+(`config/policy/relative_crop_lerobot_policy.yaml`: the same settings as
+`relative_lerobot_policy.yaml`, so copy your values, e.g. `device_max_width`,
+across). Before starting it logs what each checkpoint's worker will make.
+`deploy_policy_align.py --policy-config relative_crop_lerobot_policy` also
+works.
+
+- The policy is `relative_lerobot_policy` plus a worker wrapper
+  (`crisp_gym/policy/relative_crop_lerobot_policy.py`): each observation window
+  is completed with the crop cameras and object values, using
+  `object_targets.py` (the code that built the training copy), before the
+  unchanged `relative_lerobot_policy` worker reads it.
+- Keep `pose_repr.json` with the checkpoint. It sits at the training run's
+  root, next to `checkpoints/`, and is found from `pretrained_model` up to four
+  folders up. Copying only `pretrained_model` to the robot PC loses it.
+- OpenCV (and, for SAM3 inputs, SAM3) must be installed where the worker runs.
+- The first inference logs `[CropInputs] CHECK first window` with each made
+  camera's shape, and the fixed crops' pixel boxes.
+- Deployed with plain `relative_lerobot_policy`, such a checkpoint stops before
+  the first inference with `camera key mismatch ... Missing:
+  ['observation.images.<camera>_tips']`: that error means "use the crop policy",
+  not a wrong camera name.
+
+On a policy server (GPU machine), start it with `--crop-inputs`, and set
+`server:` in `relative_crop_lerobot_policy.yaml` on the robot PC:
+
+```bash
+python scripts/policy_server.py --path .../pretrained_model --crop-inputs
+```
+
+Without the flag the server refuses such a checkpoint at start, naming the
+flag; a crop policy client that reaches a server without it refuses too.
 
 ## Start poses: does a failing start lie outside the demonstrations?
 

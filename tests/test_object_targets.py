@@ -876,45 +876,4 @@ def test_the_training_wrapper_records_the_object_targets(tmp_path):
     assert stamped["fixed_crops"] == crops and "object_targets" not in stamped
 
 
-# ── deploy client: dims and cameras the worker adds ──────────────────────────
-
-
-def _load_policy_module():
-    pkg = types.ModuleType("crisp_gym")
-    pol = types.ModuleType("crisp_gym.policy")
-    polpol = types.ModuleType("crisp_gym.policy.policy")
-    polpol.Policy, polpol.Action, polpol.Observation = object, object, dict
-    polpol.register_policy = lambda name: (lambda cls: cls)
-    saved = {k: sys.modules.get(k) for k in ("crisp_gym", "crisp_gym.policy", "crisp_gym.policy.policy")}
-    sys.modules.update({"crisp_gym": pkg, "crisp_gym.policy": pol, "crisp_gym.policy.policy": polpol})
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "rlp_objects_test", REPO / "crisp_gym" / "policy" / "relative_lerobot_policy.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-    finally:
-        for k, v in saved.items():
-            if v is not None:
-                sys.modules[k] = v
-            else:
-                sys.modules.pop(k, None)
-
-
-def test_the_client_counts_the_workers_object_dims_and_crop_camera():
-    pytest.importorskip("scipy")
-    rlp = _load_policy_module()
-    cls = rlp.RelativeLerobotPolicy
-    meta = {"state_dim": 22, "state_input": "relative_wrt_start", "object_dims": 6,
-            "image_keys": ["observation.images.cam", "observation.images.cam_crop"],
-            "object_image_keys": ["observation.images.cam_crop"]}
-    fake = SimpleNamespace(meta=meta, _state_dim_checked=False, _image_keys_checked=False)
-    frame = {"observation.state": np.zeros(10, np.float32), "observation.images.cam": scene(0)}
-    cls._verify_state_dim(fake, frame)                        # 10 + 6 wrt + 6 objects = 22
-    cls._verify_image_keys(fake, frame)                       # the crop comes from the worker
-    fake = SimpleNamespace(meta={**meta, "object_dims": 0}, _state_dim_checked=False, _image_keys_checked=False)
-    with pytest.raises(ValueError, match="dim mismatch"):
-        cls._verify_state_dim(fake, frame)
-    fake = SimpleNamespace(meta={**meta, "object_image_keys": []}, _state_dim_checked=False, _image_keys_checked=False)
-    with pytest.raises(ValueError, match="camera key mismatch"):
-        cls._verify_image_keys(fake, frame)
+# The deploy client's handling of these inputs: tests/test_crop_deploy.py

@@ -22,6 +22,14 @@ uint8 -> [0, 1] image scaling, the queue handling per policy family); it only
 puts the wire protocol in front of the pipe. A checkpoint that deploys
 in-process deploys through this server with the same numbers.
 
+A checkpoint with crop cameras or SAM3 object inputs (build_fixed_crop_dataset.py,
+build_object_dataset.py) is served with --crop-inputs: the worker is then
+relative_crop_lerobot_policy.inference_worker, the one that policy runs
+locally, which makes those inputs from every window before the same
+relative_lerobot_policy worker sees it. Deploy with relative_crop_lerobot_policy
+(server: set in its config) on the robot machine. Such a checkpoint served
+without the flag is refused at start, naming the flag.
+
 Any lerobot policy with `predict_action_chunk` is served (diffusion,
 multi_task_dit, act, vqbet, groot, ...). Serve with the lerobot version the
 checkpoint was trained with.
@@ -59,6 +67,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from crisp_gym.policy import relative_crop_lerobot_policy as rcp  # noqa: E402
 from crisp_gym.policy import relative_lerobot_policy as rlp  # noqa: E402
 from crisp_gym.policy import remote_protocol as proto  # noqa: E402
 
@@ -543,6 +552,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="sampler (diffusion policies only)")
     p.add_argument("--set", dest="overrides", action="append", type=_parse_override, default=[],
                    metavar="KEY=VALUE", help="policy config override, repeatable")
+    p.add_argument("--crop-inputs", action="store_true",
+                   help="serve a checkpoint with crop cameras / SAM3 object inputs: the worker makes them "
+                        "from each window (deploy with relative_crop_lerobot_policy on the robot)")
     p.add_argument("--no-warmup", action="store_true",
                    help="skip the neutral first inference done before listening")
     p.add_argument("--log-level", default="INFO")
@@ -566,8 +578,18 @@ def main(argv: list[str] | None = None) -> int:
                      ", ".join(missing), " ".join(missing))
         return 2
 
-    logger.info("loading %s (this starts the inference worker) ...", path)
-    worker = Worker(rlp.inference_worker, {
+    fixed, objects = rcp.input_records(path)
+    if (fixed or objects) and not args.crop_inputs:
+        made = rcp.synthesized_image_keys(fixed, objects, rlp.find_rename_map(path))
+        logger.error("%s takes inputs the robot does not produce (%s%s); start the server with "
+                     "--crop-inputs and deploy with relative_crop_lerobot_policy", path,
+                     ", ".join(made) or "no cameras",
+                     " and SAM3 object-target state values" if objects else "")
+        return 2
+    target = rcp.inference_worker if args.crop_inputs else rlp.inference_worker
+    logger.info("loading %s (this starts the inference worker%s) ...", path,
+                ", with crop / object inputs" if args.crop_inputs else "")
+    worker = Worker(target, {
         "pretrained_path": path,
         "overrides": dict(args.overrides),
         "state_input": args.state_input,
