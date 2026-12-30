@@ -783,6 +783,52 @@ python crisp_gym/scripts/check_dataset_timing.py /workspace/datasets/umi_electri
   (diffusion's `drop_n_last_frames`).
 - Exit status 1 when `stamps` or `ends` find a problem; the lag is information only.
 
+### `check_gripper_width.py` (wherever the dataset and the tracks are; no GPU)
+
+Does the recorded gripper width follow the fingers seen by the camera? For a width that
+comes from a sensor, such as the distance sensor of a handheld UMI: it shows where the
+sensor froze, spiked, jumped or reported late. No calibration, no millimetres, only the
+trend; the dataset is only read.
+
+Track one point on each finger first, with the tools of the next section. Click the same
+spot in every episode, one that stays in view with the gripper open and closed (a screw
+hole is good). About ten episodes are enough for a first look; the page can be closed
+after them.
+
+```bash
+python crisp_gym/scripts/click_track_points.py \
+    --root /workspace/datasets/umi_electricbox/lerobot \
+    --camera observation.images.oakw_cam --points left_hole right_hole \
+    --out /workspace/datasets/umi_electricbox/finger_queries.json
+
+python crisp_gym/scripts/track_points.py \
+    --root /workspace/datasets/umi_electricbox/lerobot \
+    --queries /workspace/datasets/umi_electricbox/finger_queries.json \
+    --robotrack-repo /workspace/team/anglica/robotrack \
+    --out /workspace/datasets/umi_electricbox/finger_tracks --preview 0 1 2
+
+python crisp_gym/scripts/check_gripper_width.py \
+    --root /workspace/datasets/umi_electricbox/lerobot \
+    --tracks /workspace/datasets/umi_electricbox/finger_tracks \
+    --out /workspace/datasets/umi_electricbox/gripper_check
+```
+
+- `episode_NNNNNN.png`: the sensor and the finger distance on one scale; frames where they
+  differ are shaded red.
+- `all_episodes.png`: sensor against finger distance, every frame. A healthy sensor gives
+  one thin rising line. Look at it too: a fault that is the same in every episode is taken
+  as normal and is only visible here.
+- `summary.csv` and the terminal: per episode the correlation `r`, the `lag` in frames
+  (+ = the sensor is late), the frames that differ, and `ok` or `CHECK` with the reason.
+- `CHECK` means the two disagree, not that the sensor is the wrong one: look at those
+  frames in the tracking preview first.
+- `--gripper COLUMN` when the width is not in `observation.state.gripper` or named in
+  `observation.state`; `--points A B` when the tracks hold more than two points;
+  `--tolerance` (default 0.1 of the sensor's range) and `--slack` (default 2 frames) set
+  how much difference is allowed.
+- Exit status 1 when an episode needs a look. Keep it in one folder with
+  `check_dataset_timing.py`, whose helpers it uses.
+
 ## Point-track labels
 
 ![Point-track pipeline: from demonstrations to an aligned deploy](../../docs/diagrams/track_pipeline.png)
