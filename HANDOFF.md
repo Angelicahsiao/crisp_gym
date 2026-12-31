@@ -1500,15 +1500,28 @@ established so far — verify before contradicting them:
   sideways (99 % of the frames; 154 at most) and 75 mm back, which the push
   cap does not hold. The planner's targets were the arm's true future here;
   whether GR00T's own go back in time is open.
-- **The add-on has to know the stage, from the wrist picture (owner,
-  2026-12-31; `train_addon.py`, RUN_SHEETS sheet 36, not run on real data
-  yet).** The rule above is out: the fingertips sometimes stop within 3 cm in
-  front of the latch, where nothing touches yet, and the door's pull should not
-  get that much push. The stages come from sheet 27's marks: at the latch
-  within 30 mm of where a try began; handle out from 3 frames after the let-go
-  of the try that worked (the pictures lag the poses by 160 ms); nothing is
-  claimed between that try's hardest push and there. On the robot it has to get
-  what it was trained on: the 480 × 640 picture halved by
+- **The wrist picture tells the add-on its stage; going on in front of the
+  latch it cannot learn from these recordings (2026-12-31, owner, RUN_SHEETS
+  sheet 36, `train_addon.py`).** On unseen episodes 99 % or more of the
+  pictures were read right and "handle out" never came too early (0 of 97; 2
+  of 29 where the box stood elsewhere), 0.6 s after the let-go in the median.
+  The press comes 7.1 mm from the operators' command (12.6 GR00T's targets
+  alone, 8.0 without the picture, 7.9 with the targets hidden), and in the
+  door's pull the add-on still pushes on 2 % of the frames (15 % without the
+  picture). With the arm and the targets at rest in front of the latch it adds
+  1.8 mm: it learned from the arm's own next poses as targets, so targets at
+  rest always meant that the operator waited. For the same reason it has never
+  seen a target behind the fingertips in a press, where GR00T's will stand on
+  the robot; on a small model of the arm it then let go at the first touch
+  (sheet 36, "Open": a candidate, not measured on the real one).
+- **What the add-on needs on the robot, and why it has to know the stage
+  (owner, 2026-12-31).** The rule above is out: the fingertips sometimes stop
+  within 3 cm in front of the latch, where nothing touches yet, and the door's
+  pull should not get that much push. The stages come from sheet 27's marks: at
+  the latch within 30 mm of where a try began; handle out from 3 frames after
+  the let-go of the try that worked (the pictures lag the poses by 160 ms);
+  nothing is claimed between that try's hardest push and there. On the robot it
+  has to get what it was trained on: the 480 × 640 picture halved by
   `addon_picture.shrink`, the stage through `addon_stages.Follower` from the
   episode's start, the limits of `addon_stages.allowed`, and touch as
   `press_encoder.touched` finds it: both pads' sum above their zero from the

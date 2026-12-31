@@ -5088,6 +5088,9 @@ repository):
 
 ## Sheet 36 · Train the add-on to know the stage: wrist picture and skins (original GPU PC; ROADMAP F8, step 3)
 
+**Run (2026-12-31): steps 1 to 4 are done.** The result is at the end of this
+sheet.
+
 **Why (2026-12-31, owner).** Sheet 35's rule, 15 mm ahead while the skins
 touch, is out. The fingertips sometimes stop in front of the latch, where
 nothing touches yet, and the door's pull should not get that much push. The
@@ -5224,4 +5227,87 @@ is not in the repository). The stage was read right on 98 % of the frames or
 more and never too early. In mm off the drawn command, the add-on against
 GR00T alone in front of the latch: +0.1 and −6.0; against the skins alone in
 the press: 3.8 and 6.7, and in the pull: 1.0 and 10.4. Standing still it added
-7 mm. Real pictures are harder. It has not run on your recordings or on a GPU.
+7 mm. Real pictures are harder.
+
+**Result (2026-12-31, owner, original GPU PC): the picture tells the stage, but
+in front of the latch the add-on does not go on by itself.** The trial and the
+full run read 97 episodes, 48,717 frames; 22, 25 and 89 have no try that
+worked. The full run by the marks above:
+
+| line | mark | full run | |
+|---|---|---|---|
+| "handle out" too early | 3 or fewer of 97 | 0, none of the 16 that missed first either | good |
+| never | 5 or fewer | 0 | good |
+| after the let-go, median | 1 s or less | 0.6 s (10 to 90 %: −0.1 to 0.9), over 2 s in 78 | good |
+| the reader of the episodes before 70 | at most 1 of 29 too early, 2 never | 2 too early (72 and 85), 0 never | missed by one |
+| in front, against GR00T's targets alone | 1 mm closer or more | no difference (0.0 mm, 95 %: −0.3 to +0.3) | missed |
+| pressing, against the skins alone | not 1 mm farther off | 0.9 mm closer (0.6 to 1.2) | good |
+| the door's pull, still pushes | 5 % or less | 2 % (the skins alone 15 %) | good |
+| standing still in front | 5 mm on over half of the frames | +1.8 mm; 5 mm on 3 % | missed |
+
+How far each row's command is from yours (RMS along the fingertips, mm), and
+the pull's frames on which it still pushes:
+
+| row | in the press | in the door's pull | still pushes |
+|---|---|---|---|
+| GR00T's targets alone | 12.6 | 10.8 | 0 % |
+| + the skins | 8.0 | 4.7 | 15 % |
+| + the skins and the picture | 7.1 | 5.3 | 2 % |
+| + the skins and the true stage | 6.9 | 5.6 | 0 % |
+| the picture's, targets hidden | 7.9 | 5.8 | 2 % |
+
+Where your own command stood, seen from the fingertips (median, mm; 1 mm is
+0.4 N):
+
+| stage | frames | ahead (10 to 90 %) | sideways (90 %) |
+|---|---|---|---|
+| on the way | 13,095 | −5.5 (−9.6 to +5.3) | 2.3 (39.0) |
+| in front of the latch | 3,290 | +0.5 (−22.7 to +8.8) | 10.6 (20.8) |
+| pressing | 2,565 | +14.5 (−32.1 to +49.3) | 14.7 (26.7) |
+| handle out, no touch | 27,347 | −11.2 (−51.1 to +18.0) | 21.1 (42.3) |
+| the door's pull | 2,168 | −42.2 (−68.5 to +6.1) | 38.8 (76.2) |
+
+- *The picture tells the stage.* On episodes it never saw it reads 99 to 100 %
+  of the pictures right, and the press comes out as close as with the true
+  stage. One round over the pictures (the trial) did as well: 0 too early,
+  0.7 s after the let-go.
+- *With the box in a new place it is less sure.* The reader of the episodes
+  before 70 said "handle out" too early in 2 of 29, after one round in none:
+  too few to tell whether more rounds make it lean on the box's place. The
+  add-on on disk has learned from all 97. In 78 both readers saw the handle
+  out over 2 s after the let-go; nobody marked that episode (it has one try),
+  so its push may not be the one that opened it, a candidate. The pictures of
+  72, 78 and 85 would show both.
+- *In front of the latch it learned nothing of use.* You often held back there,
+  which it may not do, and when the arm and GR00T's targets rest it adds
+  1.8 mm. More training on these recordings does not change that: the targets
+  here are where the arm really went next, so targets at rest always meant
+  that you waited. As set before the run, a slow forward move until the skins
+  touch has to be built before the robot.
+- *The push hardly needs GR00T's targets.* Hidden from it, the command is
+  0.8 mm (0.3 N) farther off in the press and 0.5 mm in the door's pull.
+- *In the door's pull* your command stood 42 mm back and 39 mm sideways (17 and
+  16 N); the add-on adds at most 15 mm (6 N), sideways and back together.
+  `--side-mm` is yours to choose.
+
+Open: does its push hold when GR00T's target stands behind the fingertips?
+Here the targets are the arm's own next poses, at the fingertips. On the robot
+they will stand farther back: at 400 N/m the arm runs ahead of its command (your
+own stood 5.5 mm behind on the way) and rests 7.8 mm ahead of it (sheet 32). On
+a small model of the arm (sheet 32's numbers, made-up presses and skins; not in
+the repository) an add-on trained this way took a target 1 mm behind the
+fingertips for a let-go, let go at the first touch and opened no latch. That
+makes it a candidate for the robot too. What settles it: the command of the
+add-on on disk, on the recorded presses, with GR00T's targets moved back by 2
+to 20 mm.
+
+What held in that model, with the slow forward move before it: a push trained
+on how far your command went in each press, not on what it did at each moment,
+and on targets moved back too. It opened every easy latch (giving at 4.5 to
+7.5 N) and about half of the stiff ones (8 to 12 N), as many as the plain
+15 mm. Trained on each moment, with the targets moved back, it opened 30 to
+64 % and 0 to 5 %. After the latch gave, both pushed 20 to 22 N against its
+end stop for a moment, over the owner's 20 N.
+
+**Next:** that check and the three episodes' pictures; then the slow forward
+move and that change of the training (ask first).
