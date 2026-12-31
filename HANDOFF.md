@@ -1471,6 +1471,16 @@ established so far — verify before contradicting them:
   the robot data for F8 must touch the pads where the UMI does: the same task
   and grasp on both devices (the button-press recording), compared again
   before relabelling. Page: an artifact built with `--render --fragment`.
+- **The Franka skins add to what the motion says about the command's push
+  (2026-12-31, owner, RUN_SHEETS sheet 23 Part A, `score_tactile_force.py
+  --target command`).** On held-out episodes, where skin and arm both feel
+  contact, the small skin encoder explains R² 0.71 of K × (command −
+  measured), the raw taxels 0.70, the encoder's network with the skins blanked
+  0.53; the error is 28.8 against 36.3 mm of lead (59.3 with no correction).
+  Where the skins read nothing they change next to nothing (0.59 against
+  0.60). At most half of those frames are tries at the latch, the rest the
+  door's pull and other contact: that the skins help with the press itself is
+  not shown. One split, one seed.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
   at the TCP from the joint torques, scored on held-out episodes where skin

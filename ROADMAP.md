@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07); the command fit itself; handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it, with the latch position from a small model on the wrist camera (not accurate enough yet: sheet 34, 2026-12-30); not built | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07), and the skins add to the command fit (R² 0.71 against 0.53 without them; sheet 23, 2026-12-31); handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it, with the latch position from a small model on the wrist camera (not accurate enough yet: sheet 34, 2026-12-30); not built | cloud, then GPU PC, then research |
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the tactile model on top of GR00T (F8, owner 2026-12-30), Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
 | F11 | Open measurements | — | delivered stiffness (680 and 400 N/m: the joint torques agree, sheet 32; the owner took them as the force, so no scale is read), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, all but step 11 done, the rest is optional | robot |
@@ -684,9 +684,9 @@ the summed readings track the arm's force weakly (+0.38), but the pattern over
 the taxels predicts it on held-out episodes where skin and arm both feel
 contact (R² 0.60 grid, read then as 8 × 9; the pads are 6 × 12, sheet 27
 step 7; 0.58 raw taxels, which need no layout; 0.10 sums, −0.15 motion
-alone): on real data use the encoder or the taxels. Open: how much of that is
-the skins rather than the encoders' non-linear motion; then the command fit
-itself.
+alone): on real data use the encoder or the taxels. The command fit itself,
+with the control sheet 14 lacked: R² 0.71 with the skins, 0.53 for the same
+network without them (2026-12-31, sheet 23 Part A).
 **Step 3's precondition (2026-12-07, owner, sheet 15):** the UMI's skins press
 other parts of the pads than the Franka's (told apart on 98 % of contact frames
 from which taxels are lit; right skin 4.2× harder, firmer and wider rather than
@@ -779,7 +779,8 @@ offset.
 `franka_electricbox` per kind of frame, beside `none` (no correction) and the
 motion-only models; if the skins add to the motion, `relabel_command.py
 --log-readings` writes the labelled copy and `swap_action_offline.py` the two
-training copies (predicted and true command) for a robot pair.
+training copies (predicted and true command) for a robot pair. They do
+(2026-12-31, Part A); the copies are not written.
 
 **The skins the corrector reads on the robot (2026-12-27, RUN_SHEETS sheet 29,
 not run yet).** The corrector was trained in simulation on the skins averaged
@@ -841,8 +842,11 @@ In this order, each step after the owner's go-ahead:
    (4.3) cost nothing in simulation. The camera's own part is 2.7 mm or more;
    the rest may be the scatter of the operators' touches. More recordings
    like these gain little (76 episodes against 32: 0.2 mm).
-2. Do the real skins add to what the motion says about the push? Offline:
-   sheet 23 Part A.
+2. Do the real skins add to what the motion says about the push? Yes, in
+   contact (2026-12-31, sheet 23 Part A, unseen episodes): R² 0.71 with them,
+   0.53 for the same network without. At most half of those frames are tries
+   at the latch, the rest the door's pull and other contact, so step 3 has to
+   score the tries alone.
 3. Refit the tactile model on `franka_electricbox`. `tactile_corrector.py`
    reads the simulated pads (12 × 6, newtons) and lacks the command lead; the
    real ones are 6 × 12 raw counts.

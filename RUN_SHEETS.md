@@ -1574,7 +1574,8 @@ Read:
   UMI data, the robot data must touch the pads where the UMI does: the same
   task with the same grasp on both devices, then this comparison again.
 
-**Result, part A:** not pasted yet.
+**Result, part A:** not pasted yet. Sheet 23 Part A has the same control for the
+command's push (2026-12-31): 0.53 without the skins, 0.71 with them.
 
 ---
 
@@ -2668,7 +2669,37 @@ skins. Run at the defaults, then with `--still-mm-s 10`, then with
   home, and how much friction comes on top are open. The robot settles them:
   the nudge test and the push test of ROADMAP F11.
 
-Parts A and B: not run yet.
+**Result, Part A (2026-12-31, owner, original GPU PC): the skins add to what
+the motion says, so it passes.** Run with `--tactile-shape 6 12`, the pads'
+layout (sheet 27 step 7), not the 8 9 above. 50,125 frames, none near a
+singularity, split as in sheet 14. Held-out episodes (2-fold), K = 400 N/m;
+the error is the RMSE in mm of lead:
+
+| model | both: R² | both: error | arm only: R² | arm only: error | neither: error | skin only: mean \|pred\| / \|true\| N |
+|---|---|---|---|---|---|---|
+| none | −0.25 | 59.3 | −0.29 | 46.2 | 29.9 | 0.00 / 10.78 |
+| motion | 0.36 | 42.4 | 0.53 | 28.0 | 15.9 | 8.84 / 10.78 |
+| motion_net (the encoder, skins blanked) | 0.53 | 36.3 | 0.60 | 25.7 | 13.3 | 9.22 / 10.78 |
+| linear (sums) | 0.46 | 39.0 | 0.52 | 28.1 | 15.8 | 9.08 / 10.78 |
+| encoder (6 × 12 grid) | 0.71 | 28.8 | 0.59 | 26.1 | 12.9 | 9.79 / 10.78 |
+| taxels (no layout) | 0.70 | 29.3 | 0.59 | 26.2 | 12.6 | 9.79 / 10.78 |
+
+- *The skins add 0.18 R²* where skin and arm both feel contact: 0.71 against
+  0.53 for the same network without them, over the 0.1 set above. The error
+  drops by a fifth. The raw taxels do as well, so the layout does not matter.
+  Where the skins read nothing they change next to nothing, as they should.
+- *Not shown: that they help with the press itself.* At most half of the
+  `both` frames can belong to the tries at the latch (1,864 frames, sheet 31,
+  of about 3,760); the rest are the door's pull and other contact. The gain
+  may be that the skins tell a pull from a press, or touching from not
+  touching (candidates). Scoring the tries alone would settle it.
+- *The error is still large:* 28.8 mm, where the robot's push cap allows a
+  lead of 15 (ROADMAP F3).
+- One split into two halves, one seed.
+
+**Part B:** not run. It prepares a robot pair, the true command against the
+predicted one, on the way to labelling handheld data. Refitting the tactile
+model that sits on top of GR00T (ROADMAP F8, step 3) does not need its copies.
 
 ---
 
