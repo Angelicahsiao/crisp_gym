@@ -151,15 +151,89 @@ def test_object_values_are_appended_before_the_worker_appends_wrt_start():
 
 def test_the_worker_wraps_the_original_only_for_a_checkpoint_with_inputs(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(rlp, "inference_worker", lambda conn, path, overrides, **kw: seen.append(conn))
+    monkeypatch.setattr(rlp, "inference_worker", lambda conn, path, *a, **kw: seen.append((conn, a, kw)))
     monkeypatch.setattr(rlp, "find_rename_map", lambda path: {})
     monkeypatch.setattr(rlp, "find_pose_repr", lambda path: {})
     pipe = Pipe([])
-    rcp.inference_worker(pipe, "ckpt", {})
-    assert seen[-1] is pipe                                   # nothing to add: the original, as it is
+    rcp.inference_worker(pipe, str(tmp_path), {"x": 1}, state_input="absolute")
+    assert seen[-1] == (pipe, ({"x": 1},), {"state_input": "absolute"})   # forwarded as given
     monkeypatch.setattr(rlp, "find_pose_repr", lambda path: {"fixed_crops": FIXED})
-    rcp.inference_worker(pipe, "ckpt", {})
-    assert isinstance(seen[-1], rcp.InputsConnection) and seen[-1].fixed == FIXED
+    rcp.inference_worker(pipe, str(tmp_path), {})
+    assert isinstance(seen[-1][0], rcp.InputsConnection) and seen[-1][0].fixed == FIXED
+
+
+def test_the_worker_never_calls_itself_while_an_older_start_up_has_swapped_it_in(monkeypatch):
+    calls = []
+    monkeypatch.setattr(rcp, "_ORIGINAL_WORKER", lambda conn, path, *a, **kw: calls.append("original"))
+    monkeypatch.setattr(rlp, "inference_worker", rcp.inference_worker)   # as during an older start-up
+    monkeypatch.setattr(rlp, "find_pose_repr", lambda path: {})
+    rcp.inference_worker(Pipe([]), "ckpt", {})
+    assert calls == ["original"]
+
+
+# ── where the crop boxes come from ───────────────────────────────────────────
+
+
+def test_records_come_from_pose_repr_then_files_beside_the_checkpoint_then_the_dataset(tmp_path):
+    ckpt = tmp_path / "run" / "checkpoints" / "104280" / "pretrained_model"
+    ckpt.mkdir(parents=True)
+    assert rcp.locate_records(str(ckpt)) == {}
+    dataset = tmp_path / "datasets" / "merged_tips"
+    (dataset / "meta").mkdir(parents=True)
+    (dataset / "meta" / "fixed_crops.json").write_text(json.dumps({**FIXED, "where": "dataset"}))
+    (ckpt / "train_config.json").write_text(json.dumps({"dataset": {"root": str(dataset)}}))
+    assert rcp.locate_records(str(ckpt))["fixed_crops"][0]["where"] == "dataset"
+    (ckpt / "fixed_crops.json").write_text(json.dumps({**FIXED, "where": "copied"}))
+    rec, where = rcp.locate_records(str(ckpt))["fixed_crops"]
+    assert rec["where"] == "copied" and where == str(ckpt / "fixed_crops.json")
+    (tmp_path / "run" / "pose_repr.json").write_text(json.dumps({"fixed_crops": {**FIXED, "where": "stamp"}}))
+    rec, where = rcp.locate_records(str(ckpt))["fixed_crops"]
+    assert rec["where"] == "stamp" and where == "pose_repr.json"
+    fixed, objects = rcp.input_records(str(ckpt))
+    assert fixed["where"] == "stamp" and objects is None
+
+
+# ── an older relative_lerobot_policy, and checkpoints without pose_repr.json ─
+
+
+def test_an_older_policy_class_gets_the_crop_worker_through_its_own_start_up(monkeypatch, tmp_path):
+    started = {}
+
+    def old_init(self, env, pretrained_path, device_max_width=None, reference_width=0.05, action_repr="auto",
+                 state_input="auto"):
+        started["worker"] = rlp.inference_worker     # what an old __init__ hands to Process(target=...)
+        self.meta = {"inputs_worker": "relative_crop", "object_image_keys": [TIPS]}
+        self._pad_shapes = {}
+
+    monkeypatch.setattr(rlp.RelativeLerobotPolicy, "__init__", old_init)
+    monkeypatch.delattr(rlp.RelativeLerobotPolicy, "_start_worker")
+    (tmp_path / "pose_repr.json").write_text(json.dumps({"fixed_crops": FIXED}))
+    original = rlp.inference_worker
+    rcp.RelativeCropLerobotPolicy(env=None, pretrained_path=str(tmp_path), device_max_width=0.05, server=None)
+    assert started["worker"] is rcp.inference_worker and rlp.inference_worker is original
+    with pytest.raises(ValueError, match="cannot reach a policy server"):
+        rcp.RelativeCropLerobotPolicy(env=None, pretrained_path="remote", device_max_width=0.05,
+                                      action_repr="relative", server="ws://gpu:8765")
+
+
+def test_action_repr_auto_is_refused_for_a_checkpoint_without_pose_repr(monkeypatch, tmp_path):
+    def init(self, *a, **k):
+        self.meta = {"inputs_worker": "relative_crop"}
+        self._pad_shapes = {}
+
+    monkeypatch.setattr(rlp.RelativeLerobotPolicy, "__init__", init)
+    with pytest.raises(ValueError, match="groot_crop_lerobot_policy"):
+        rcp.RelativeCropLerobotPolicy(env=None, pretrained_path=str(tmp_path), device_max_width=0.05)
+    rcp.RelativeCropLerobotPolicy(env=None, pretrained_path=str(tmp_path), device_max_width=0.05,
+                                  action_repr="absolute", state_input="absolute")
+
+
+def test_the_groot_crop_config_matches_the_groot_config_except_its_name():
+    yaml = pytest.importorskip("yaml")
+    cfg = yaml.safe_load((REPO / "crisp_gym/config/policy/groot_crop_lerobot_policy.yaml").read_text())
+    orig = yaml.safe_load((REPO / "crisp_gym/config/policy/groot_lerobot_policy.yaml").read_text())
+    assert cfg.pop("name") == "relative_crop_lerobot_policy" and orig.pop("name") == "relative_lerobot_policy"
+    assert cfg == orig and cfg["action_repr"] == "absolute" and cfg["state_input"] == "absolute"
 
 
 def test_a_detector_that_cannot_load_is_reported_as_a_load_error(monkeypatch):
@@ -268,7 +342,7 @@ def test_the_crop_deploy_script_adds_its_policy_config_per_path(tmp_path):
     ckpt = tmp_path / "run" / "checkpoints" / "last" / "pretrained_model"
     ckpt.mkdir(parents=True)
     (tmp_path / "run" / "pose_repr.json").write_text(json.dumps({"fixed_crops": FIXED}))
-    assert dpc.describe(str(ckpt)) == (f"fixed crops {TIPS} = box [0.3, 0.55, 0.7, 1.0] of {CAM}")
+    assert dpc.describe(str(ckpt)) == f"fixed crops {TIPS} = box [0.3, 0.55, 0.7, 1.0] of {CAM} (from pose_repr.json)"
 
 
 def test_the_server_refuses_a_crop_checkpoint_without_the_flag(tmp_path, capfd):

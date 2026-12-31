@@ -1143,9 +1143,19 @@ works.
   is completed with the crop cameras and object values, using
   `object_targets.py` (the code that built the training copy), before the
   unchanged `relative_lerobot_policy` worker reads it.
-- Keep `pose_repr.json` with the checkpoint. It sits at the training run's
-  root, next to `checkpoints/`, and is found from `pretrained_model` up to four
-  folders up. Copying only `pretrained_model` to the robot PC loses it.
+- The crop boxes are read from the checkpoint's `pose_repr.json` (training run
+  root, next to `checkpoints/`; found from `pretrained_model` up to four
+  folders up), else from a `fixed_crops.json` / `object_targets.json` beside
+  the checkpoint, else from the training dataset's `meta/` when that path
+  exists on this machine. The startup log says which.
+- GR00T trained with `SE3=0` (plain lerobot_train, absolute actions) has no
+  `pose_repr.json`: copy the dataset's `meta/fixed_crops.json` into its
+  `pretrained_model`, and deploy with `--policy-config groot_crop_lerobot_policy`
+  (`action_repr` and `state_input` absolute, as `groot_lerobot_policy.yaml`).
+  `action_repr: auto` is refused for a checkpoint without `pose_repr.json`,
+  because it would read absolute actions as relative.
+- Works with older `relative_lerobot_policy.py` versions too (before the
+  policy-server support), local worker only.
 - OpenCV (and, for SAM3 inputs, SAM3) must be installed where the worker runs.
 - The first inference logs `[CropInputs] CHECK first window` with each made
   camera's shape, and the fixed crops' pixel boxes.

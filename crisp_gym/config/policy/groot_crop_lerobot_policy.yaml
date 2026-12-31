@@ -1,0 +1,35 @@
+# GR00T checkpoint trained with crop cameras (build_fixed_crop_dataset.py) or
+# SAM3 object inputs, the GR00T way (train_groot_server.sh with SE3=0, plain
+# lerobot_train): absolute actions and absolute state, as in
+# groot_lerobot_policy.yaml, plus the inputs the robot does not produce, made
+# by relative_crop_lerobot_policy's worker from every observation window.
+#
+#   python -m crisp_gym.scripts.deploy_policy_crops --env-config <env> \
+#       --policy-config groot_crop_lerobot_policy --path <.../pretrained_model>
+#
+# Such a run has no pose_repr.json, so the crop boxes are not next to the
+# checkpoint by themselves: copy the training dataset's meta/fixed_crops.json
+# (meta/object_targets.json for SAM3 inputs) into its pretrained_model folder.
+# The worker logs where it found them.
+#
+# A GR00T run trained with SE3=1 (lerobot_relative_pose.py) carries the boxes
+# in its pose_repr.json and deploys like groot_se3_lerobot_policy.yaml: copy
+# that file's settings here instead (action_repr relative, state_input
+# relative_wrt_start), or use relative_crop_lerobot_policy.
+#
+# Every setting means what it means in groot_lerobot_policy.yaml; keep the
+# values equal to yours there.
+name: "relative_crop_lerobot_policy"
+action_repr: "absolute"
+state_input: "absolute"
+device_max_width: 0.05         # end-effector stroke
+reference_width: 0.05          # == device_max_width -> conversion is identity
+n_action_steps: null
+num_inference_steps: null
+scheduler: null
+compose_mode: "coupled"
+target_to_euler: false
+invert_gripper: false
+pad_missing_images: false
+log_actions: 0
+async_inference: false

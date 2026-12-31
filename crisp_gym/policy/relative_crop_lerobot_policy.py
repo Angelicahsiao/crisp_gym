@@ -61,10 +61,59 @@ def object_targets_module():
     return ot
 
 
+RECORD_FILES = {"fixed_crops": "fixed_crops.json", "object_targets": "object_targets.json"}
+
+
+def locate_records(pretrained_path: str) -> dict[str, tuple[dict, str]]:
+    """{"fixed_crops" / "object_targets": (record, where it was found)} for a checkpoint.
+
+    Looked for, in order:
+      1. the checkpoint's pose_repr.json (lerobot_relative_pose.py copies the
+         dataset's records there; GR00T trained with SE3=1, multi_task_dit, ...)
+      2. fixed_crops.json / object_targets.json beside the checkpoint: in
+         pretrained_model or up to four folders above it. A checkpoint trained
+         WITHOUT that wrapper (GR00T with SE3=0: plain lerobot_train) has no
+         pose_repr.json; copy the training dataset's meta/fixed_crops.json
+         (or meta/object_targets.json) into its pretrained_model.
+      3. the training dataset's meta/ folder, from the checkpoint's
+         train_config.json, when that path exists on this machine.
+    """
+    import json
+    from pathlib import Path
+
+    found: dict[str, tuple[dict, str]] = {}
+    pose_repr = rlp.find_pose_repr(pretrained_path) or {}
+    for kind in RECORD_FILES:
+        if pose_repr.get(kind):
+            found[kind] = (pose_repr[kind], "pose_repr.json")
+    p = Path(pretrained_path).expanduser().resolve()
+    for kind, name in RECORD_FILES.items():
+        if kind in found:
+            continue
+        for folder in (p, *list(p.parents)[:4]):
+            f = folder / name
+            if f.is_file():
+                found[kind] = (json.loads(f.read_text()), str(f))
+                break
+    missing = [k for k in RECORD_FILES if k not in found]
+    if missing:
+        try:
+            cfg = json.loads((p / "train_config.json").read_text())
+            root = (cfg.get("dataset") or {}).get("root")
+        except Exception:  # noqa: BLE001
+            root = None
+        if root:
+            for kind in missing:
+                f = Path(root) / "meta" / RECORD_FILES[kind]
+                if f.is_file():
+                    found[kind] = (json.loads(f.read_text()), str(f))
+    return found
+
+
 def input_records(pretrained_path: str) -> tuple[dict | None, dict | None]:
     """(fixed_crops record, object_targets record) of a checkpoint; None for each it does not have."""
-    pose_repr = rlp.find_pose_repr(pretrained_path) or {}
-    return pose_repr.get("fixed_crops") or None, pose_repr.get("object_targets") or None
+    found = locate_records(pretrained_path)
+    return (found.get("fixed_crops") or (None,))[0], (found.get("object_targets") or (None,))[0]
 
 
 def synthesized_image_keys(fixed: dict | None, objects: dict | None, rename_map: dict | None) -> list[str]:
@@ -154,24 +203,37 @@ class InputsConnection:
         return getattr(self._conn, name)
 
 
-def inference_worker(conn, pretrained_path: str, overrides: dict, state_input: str = "auto",
-                     num_inference_steps=None, scheduler=None):  # noqa: ANN001
+_ORIGINAL_WORKER = rlp.inference_worker
+
+
+def _original_worker():
+    """relative_lerobot_policy's worker (never this one, even while an older class start-up swaps it in)."""
+    target = rlp.inference_worker
+    return _ORIGINAL_WORKER if target is inference_worker else target
+
+
+def inference_worker(conn, pretrained_path: str, *args, **kwargs):  # noqa: ANN001
     """relative_lerobot_policy.inference_worker with the checkpoint's derived inputs added to each window.
 
-    Same arguments, so policy_server.py and the local subprocess start it the
-    same way. A checkpoint without a fixed_crops / object_targets record runs
-    exactly as under relative_lerobot_policy.
+    Takes and forwards whatever arguments the installed relative_lerobot_policy
+    worker takes (overrides, state_input, num_inference_steps, scheduler), so
+    policy_server.py, the local subprocess and older versions of that module
+    start it the same way. A checkpoint without a fixed_crops /
+    object_targets record runs exactly as under relative_lerobot_policy.
     """
     from crisp_gym.util.setup_logger import setup_logging
 
     setup_logging()
     wlog = logging.getLogger(__name__ + ".worker")
+    found = locate_records(pretrained_path)
     fixed, objects = input_records(pretrained_path)
     if not fixed and not objects:
-        wlog.warning("[CropInputs] %s has no fixed_crops or object_targets record in pose_repr.json; "
-                     "running as relative_lerobot_policy", pretrained_path)
-        return rlp.inference_worker(conn, pretrained_path, overrides, state_input=state_input,
-                                    num_inference_steps=num_inference_steps, scheduler=scheduler)
+        wlog.warning("[CropInputs] %s has no fixed_crops or object_targets record (pose_repr.json, a "
+                     "fixed_crops.json / object_targets.json beside it, or its dataset's meta/); running as "
+                     "relative_lerobot_policy", pretrained_path)
+        return _original_worker()(conn, pretrained_path, *args, **kwargs)
+    for kind, (_, where) in found.items():
+        wlog.info("[CropInputs] %s record from %s", kind, where)
     try:
         ot = object_targets_module()
         rename_map = rlp.find_rename_map(pretrained_path)
@@ -190,16 +252,44 @@ def inference_worker(conn, pretrained_path: str, overrides: dict, state_input: s
         return None
     proxy = InputsConnection(conn, fixed=fixed, objects=objects, detector=detector, rename_map=rename_map,
                              ot=ot, log=wlog)
-    return rlp.inference_worker(proxy, pretrained_path, overrides, state_input=state_input,
-                                num_inference_steps=num_inference_steps, scheduler=scheduler)
+    return _original_worker()(proxy, pretrained_path, *args, **kwargs)
 
 
 @register_policy("relative_crop_lerobot_policy")
 class RelativeCropLerobotPolicy(rlp.RelativeLerobotPolicy):
     """RelativeLerobotPolicy whose worker adds fixed crops and SAM3 object inputs (see the module docstring)."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *args, server=None, **kwargs):
+        import inspect
+
+        parent = rlp.RelativeLerobotPolicy
+        pretrained_path = kwargs.get("pretrained_path", args[1] if len(args) > 1 else None)
+        local = rlp.parse_server_setting(server) is None if hasattr(rlp, "parse_server_setting") else server is None
+        if local and pretrained_path and kwargs.get("action_repr", "auto") == "auto" \
+                and rlp.find_pose_repr(pretrained_path) is None:
+            raise ValueError(
+                f"{pretrained_path} has no pose_repr.json, so it was not trained through "
+                "lerobot_relative_pose.py (e.g. GR00T trained with SE3=0, plain lerobot_train): its actions "
+                "are absolute, and action_repr: auto would treat them as relative and send wrong poses. "
+                "For such a GR00T checkpoint use --policy-config groot_crop_lerobot_policy (action_repr and "
+                "state_input absolute); otherwise set action_repr / state_input explicitly in the policy config."
+            )
+        if "server" in inspect.signature(parent.__init__).parameters:
+            kwargs["server"] = server
+        elif server is not None:
+            raise ValueError("this crisp_gym's relative_lerobot_policy cannot reach a policy server; "
+                             "leave server: null (the model then runs on this machine)")
+        if hasattr(parent, "_start_worker"):
+            super().__init__(*args, **kwargs)  # its _start_worker calls ours
+        else:
+            # An older relative_lerobot_policy starts its worker inside __init__
+            # from the module-level inference_worker: point that at this
+            # module's worker for the duration of the start-up.
+            rlp.inference_worker = inference_worker
+            try:
+                super().__init__(*args, **kwargs)
+            finally:
+                rlp.inference_worker = _ORIGINAL_WORKER
         if self.meta.get("inputs_worker") != WORKER_NAME:
             raise RuntimeError(
                 "the inference worker serving this policy does not add crop / object inputs: a policy "
@@ -207,8 +297,10 @@ class RelativeCropLerobotPolicy(rlp.RelativeLerobotPolicy):
                 "--crop-inputs), or use relative_lerobot_policy for a checkpoint without them"
             )
         made = set(self.meta.get("object_image_keys") or [])
+        pad = getattr(self, "_pad_shapes", None)
         for key in made:  # the worker makes these; never zero-fill them
-            self._pad_shapes.pop(key, None)
+            if isinstance(pad, dict):
+                pad.pop(key, None)
         logger.info("relative_crop_lerobot_policy: the worker makes %s%s", sorted(made) or "no cameras",
                     f" and {self.meta['object_dims']} object-target state values"
                     if self.meta.get("object_dims") else "")
