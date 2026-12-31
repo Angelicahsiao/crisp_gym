@@ -1,14 +1,15 @@
 """Train the add-on for GR00T on a Franka recording: it reads the wrist picture and the skins.
 
 What it is: ROADMAP F8 as the owner decided it on 2026-12-31; RUN_SHEETS sheet
-36 runs it. GR00T reads no touch and finds the latch itself. The add-on is a
-small model on top of it, 15 times a second, that adds to its targets, and it
-knows from the wrist picture which stage it is. READ-ONLY for the dataset;
---output saves the add-on. Nothing here runs on the robot.
+37 runs it. GR00T reads no touch and finds the latch itself. The add-on is a
+small model on top of it, 15 times a second; it knows from the wrist picture
+which stage it is, and addon_live.py says what it does in each. READ-ONLY for
+the dataset; --output saves the add-on. Nothing here runs on the robot.
 Runs on: the original GPU PC (torch, torchvision, PyAV; the dataset with its
 videos).
-Imports: beside this file addon_stages.py (the stages, the live switch, what
-each stage allows), addon_picture.py (the model that reads the picture),
+Imports: beside this file addon_live.py (what the add-on does), addon_stages.py
+(the stages, the live switch), addon_replay.py (the rule over the recordings),
+addon_picture.py (the model that reads the picture), addon_report.py,
 refit_corrector.py (the frames, the push network, the scores),
 latch_approaches.py and latch_frames.py (the report, the videos),
 latch_presses.py, inspect_tactile.py, press_encoder.py, tactile_corrector.py;
@@ -19,29 +20,31 @@ Two models, so that the stage can be checked by itself. The stage reader sees
 one wrist picture: on the way, at the latch, or handle out. The push network
 is the one refit_corrector.py fitted: both skins at t-2..t, the measured
 positions at t-2 and t-1, GR00T's targets for t..t+3 (here the arm's true
-future, which GR00T only guesses), and two flags more: touching, handle out.
-It learns what the operators' command added to GR00T's target, one frame on:
-  in front of the latch  nothing touched yet: it may push, never hold back
-  pressing               touching, handle in: a push, up to the robot's cap
-  the door's pull        touching, handle out: it never pushes
-On the way, and with the handle out and nothing touched, it adds nothing.
-Sideways and back it adds at most --side-mm.
-Scored on episodes neither model saw: the push network learns and is tested on
-the stage as readers of other episodes saw it, put through the live switch.
-Beside it: GR00T's targets alone; the skins without the picture (sheet 35's);
-the true stage, the best a picture could do; and without GR00T's targets.
-Standing still: in front of the latch, with the arm and GR00T's targets at
-rest, does the add-on push on? A model that learned to push with the speed
-would stay there with them, however good its score.
+future, which GR00T only guesses), and whether the handle is out. It learns
+from the operators, on touching frames, with the stage from the marks:
+  pressing         up to a try's hardest push: how far ahead of the fingertips
+                   the command went in that try, the same on all its frames,
+                   held to the robot's cap; it does not see how far along
+                   GR00T's targets stand, and does not follow them
+  the door's pull  and letting go of the latch once the handle is out: what the
+                   command added to GR00T's target, sideways and back
+Between a try's hardest push and its let-go nobody knows whether the handle is
+in or out: nothing is learned there. In front of the latch the network has no
+part: there the slow forward move of addon_live.py goes on.
+Scored on episodes neither model saw, with the stage as readers of other
+episodes saw it, put through the live rule. Beside it: GR00T's targets alone; a
+push to the cap in every press, which needs no network; and the true stage,
+the best a picture could do.
 
     python crisp_gym/crisp_gym/scripts/train_addon.py \
-        outputs/latch_presses_marked.json --json outputs/addon.json --output outputs/addon
+        outputs/latch_presses_marked2.json --json outputs/addon2.json --output outputs/addon2
 """
 
 from __future__ import annotations
 
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,7 +57,9 @@ if TYPE_CHECKING:
 if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import addon_live as lv  # noqa: E402 - beside this file
 import addon_picture as pic  # noqa: E402 - beside this file
+import addon_replay as rp  # noqa: E402 - beside this file
 import addon_report as ar  # noqa: E402 - beside this file
 import addon_stages as st  # noqa: E402 - beside this file
 import inspect_tactile as it  # noqa: E402 - beside this file
@@ -67,16 +72,14 @@ import tactile_corrector as tc  # noqa: E402 - beside this file
 
 from crisp_gym.util.rot6d import rot6d_to_mat  # noqa: E402
 
-FITTED = ("skins", "picture", "truth", "no_plan")
 COMPARED = (  # is the first closer to the operators than the second, and where
-    ("picture", "nothing", "front"),
-    ("picture", "skins", "press"),
-    ("picture", "skins", "pull"),
-    ("picture", "truth", "press"),
-    ("picture", "no_plan", "press"),
+    ("picture", "nothing", "push"),
+    ("picture", "plain", "push"),
+    ("picture", "truth", "push"),
+    ("picture", "nothing", "pull"),
 )
-FLAGS = ["touching", "handle out"]  # what the push network gets beside the refit's inputs
 PUSH_MM = 1.0  # a push added once the handle is out counts from here
+SHORT_MM = 2.0  # a press this far under the operators' falls short: 0.8 N at 400 N/m
 
 
 # ---- the frames ----
@@ -89,13 +92,15 @@ def load(args: argparse.Namespace) -> dict:
     recorded, not held to the cap; `stage`, what the pictures should say
     (addon_stages.label); `at` and `out`, the true stage of every frame;
     `tail`, the touching frames just after the let-go of the press that did
-    it; `opened`, those presses; `where`, the videos; `left_out`.
+    it; `opened`, those presses; `try`, each try up to its hardest push, and
+    `pushed`, how far ahead the command went in it, held to the cap; `pos_mm`
+    and `rot`, the TCP; `where`, the videos; `left_out`.
     """
     report, root, info, key = ap.source(args)
     data = rc.load(args)
     cols = lp.read_frames(root, None)[1]
     pos, rot = cols[it.POSE_KEY][:, :3], rot6d_to_mat(cols[it.POSE_KEY][:, 3:9])
-    data["pos_mm"] = 1e3 * pos
+    data["pos_mm"], data["rot"] = 1e3 * pos, rot
     nxt = tc.shifted(data["episode"], 1)
     data["asked"] = rc.lead(pos, rot, cols[it.COMMAND_KEY][nxt, :3])
     everyone = [ep["episode"] for ep in report["episodes"]]
@@ -119,47 +124,29 @@ def load(args: argparse.Namespace) -> dict:
     data["left_out"] = {why: eps for why, eps in left.items() if eps}
     report["episodes"] = [ep for ep in report["episodes"] if ep["episode"] in seen]
     data["stage"], data["opened"] = st.label(report, data, args.near_mm, args.settle)
-    past, out, tail = (np.zeros(keep.sum(), dtype=bool) for _ in range(3))
+    begun, out, tail = (np.zeros(keep.sum(), dtype=bool) for _ in range(3))
     margin = round(args.margin_s * data["fps"])
     for press in data["opened"]:
         rows = np.flatnonzero(data["episode"] == press["episode"])
-        past[rows], out[rows] = rows > press["hardest"], rows > press["let_go"]
+        begun[rows], out[rows] = rows > press["start"], rows > press["let_go"]
         tail[rows] = out[rows] & (rows <= press["let_go"] + margin) & (data["phase"][rows] == 2)
-    data["at"], data["out"], data["tail"] = (data["stage"] == st.AT) | (past & ~out), out, tail
+    data["at"], data["out"], data["tail"] = (data["stage"] == st.AT) | (begun & ~out), out, tail
+    data["try"] = st.rising(report, data, margin)
+    data["pushed"] = np.clip(st.farthest(data["try"], data["asked"][:, 2]), 0.0, args.cap_mm)
     return data
 
 
 def places(data: dict) -> dict[str, np.ndarray]:
-    """The frames of each stage, by the marks: what every score is over."""
+    """The frames of each stage, by the marks."""
     touch, at, out, phase = (data[k] for k in ("touch", "at", "out", "phase"))
     tried = (phase > 0) & (~out | data["tail"])  # a push after the handle came out is no try
     return {
         "way": ~at & ~out & ~touch,
         "front": at & ~touch & ~tried,
         "press": tried,
-        "rising": tried & (phase == 1),
-        "easing": tried & (phase == 2),
         "free": out & ~touch,
         "pull": out & touch & ~tried,
     }
-
-
-def operators(data: dict, masks: dict[str, np.ndarray]) -> dict[str, dict]:
-    """Per stage how far the operators' command stood from the fingertips, mm, as recorded.
-
-    along (+ is ahead): 10, 50 and 90 %; sideways: 50 and 90 %; plan: GR00T's
-    target along, 50 %.
-    """
-    out = {}
-    for place in ar.STAGES:
-        lead, plan = data["asked"][masks[place]], data["plan"][masks[place]]
-        out[place] = {"frames": len(lead)}
-        if len(lead):
-            side = np.linalg.norm(lead[:, :2], axis=1)
-            out[place]["along"] = np.percentile(lead[:, 2], [10, 50, 90]).tolist()
-            out[place]["sideways"] = np.percentile(side, [50, 90]).tolist()
-            out[place]["plan"] = float(np.median(plan[:, 2]))
-    return out
 
 
 # ---- the stage from the picture ----
@@ -220,37 +207,41 @@ def read_stages(
 # ---- the push ----
 
 
-def known_to(name: str, data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(touching, at the latch, handle out) on every frame, as the row `name` can know them."""
-    if name == "skins":
-        never = np.zeros(len(data["touch"]), dtype=bool)
-        return data["touch"], never, never
-    if name == "truth":
-        return data["touch"], data["at"], data["out"]
-    return data["touch"], data["saw_at"], data["saw_out"]
+def rule_of(data: dict, args: argparse.Namespace) -> lv.Rule:
+    """The live rule with this run's settings."""
+    return lv.Rule(fps=data["fps"], cap_mm=args.cap_mm, side_mm=args.side_mm)
 
 
-def inputs_for(name: str, data: dict, still: bool = False) -> dict[str, np.ndarray]:
-    """What the row `name` reads; `still`: with the arm and GR00T's targets at rest."""
-    x, motion = dict(data["base"]), data["base"]["motion"]
-    if still:
-        motion = np.zeros_like(motion)
-    if name == "no_plan":
-        motion = motion[:, : 3 * len(tc.PAST)]
-    if name != "skins":
-        touch, _, out = known_to(name, data)
-        motion = np.c_[motion, touch, out]
-    return {**x, "motion": motion}
+def true_acts(data: dict) -> np.ndarray:
+    """What the add-on should do with the skins on each frame, by the marks: what it learns from."""
+    push, pull = (data["try"] >= 0) & data["touch"], data["out"] & data["touch"]
+    return np.where(push, lv.PUSH, np.where(pull, lv.PULL, lv.NOTHING))
 
 
-def wanted(name: str, data: dict, args: argparse.Namespace) -> np.ndarray:
-    """What the operators' command added to GR00T's target, as far as the row `name` may, mm.
+def wanted(data: dict, act: np.ndarray, rule: lv.Rule) -> np.ndarray:
+    """What the push network should say where the add-on does `act`: [n, 3], mm, TCP frame.
 
-    Its push ends at the robot's cap, counted from the fingertips.
+    In a push: sideways what the operators' command added to GR00T's target;
+    along the fingertips how far ahead of them it went in that try. In the
+    door's pull: what it added sideways and back.
     """
-    x = st.allowed(data["asked"] - data["plan"], *known_to(name, data), args.side_mm)
-    x[:, 2] = np.minimum(x[:, 2], np.maximum(args.cap_mm - data["plan"][:, 2], 0.0))
+    x = lv.over_plan(data["asked"] - data["plan"], act, rule.side_mm)
+    push = act == lv.PUSH
+    x[push, 2] = data["pushed"][push]
     return x
+
+
+def inputs_for(data: dict, act: np.ndarray) -> dict[str, np.ndarray]:
+    """What the push network reads where the add-on does `act`."""
+    return {**data["base"], "motion": lv.reads(data["base"]["motion"], act == lv.PULL)}
+
+
+def says(push: Any, data: dict, act: np.ndarray) -> np.ndarray:
+    """What the push network says on the frames where the add-on asks it, mm; 0 elsewhere."""
+    out, ask = np.zeros((len(act), 3)), np.isin(act, (lv.PUSH, lv.PULL))
+    if ask.any():
+        out[ask] = push.predict({k: v[ask] for k, v in inputs_for(data, act).items()})
+    return out
 
 
 def aside_of(episode: np.ndarray, seed: int) -> np.ndarray:
@@ -258,58 +249,67 @@ def aside_of(episode: np.ndarray, seed: int) -> np.ndarray:
     return pen.fold_of(episode, rc.ASIDE, seed) == 0
 
 
+def fitted(
+    data: dict, truth: np.ndarray, rule: lv.Rule, push: Any, seed: int, known: np.ndarray
+) -> Any:
+    """The push network, fitted on the frames to learn from in the `known` episodes."""
+    fit = known & (truth != lv.NOTHING)
+    x = {k: v[fit] for k, v in inputs_for(data, truth).items()}
+    return push.fit(x, wanted(data, truth, rule)[fit], aside_of(data["episode"][fit], seed))
+
+
 def held_out(
-    name: str, data: dict, args: argparse.Namespace, make: Callable[[int], Any], seed: int
-) -> tuple[np.ndarray, np.ndarray, list[int]]:
-    """(what `name` adds on every frame, mm; the same standing still; the epochs kept).
+    data: dict,
+    act: dict[str, np.ndarray],
+    rule: lv.Rule,
+    args: argparse.Namespace,
+    make: Callable[[int], Any],
+    seed: int,
+) -> tuple[dict[str, np.ndarray], list[int]]:
+    """(for each way to know the stage what the push network says, mm; the epochs kept).
 
     Each episode's numbers come from a fit that never saw it.
     """
-    episode, know = data["episode"], known_to(name, data)
-    x, at_rest = inputs_for(name, data), inputs_for(name, data, still=True)
-    want, active = wanted(name, data, args), know[0] | (know[1] & ~know[2])
-    fold, stopped = pen.fold_of(episode, args.folds, seed), []
-    added, still = np.zeros_like(want), np.zeros_like(want)
+    fold, stopped = pen.fold_of(data["episode"], args.folds, seed), []
+    said = {name: np.zeros_like(data["plan"]) for name in act}
     for f in range(args.folds):
-        fit, test = active & (fold != f), active & (fold == f)
-        model = make(seed).fit(
-            {k: v[fit] for k, v in x.items()}, want[fit], aside_of(episode[fit], seed)
-        )
-        stopped.append(int(model.stopped))
-        if test.any():
-            added[test] = model.predict({k: v[test] for k, v in x.items()})
-            still[test] = model.predict({k: v[test] for k, v in at_rest.items()})
-    return *(st.allowed(y, *know, args.side_mm) for y in (added, still)), stopped
+        push = fitted(data, act["truth"], rule, make(seed), seed, fold != f)
+        stopped.append(int(push.stopped))
+        for name, a in act.items():
+            said[name] += says(push, data, np.where(fold == f, a, lv.NOTHING))
+    return said, stopped
 
 
-def final(data: dict, args: argparse.Namespace, make: Callable[[int], Any]) -> Any:
+def final(
+    data: dict,
+    truth: np.ndarray,
+    rule: lv.Rule,
+    args: argparse.Namespace,
+    make: Callable[[int], Any],
+) -> Any:
     """The push network to keep: fitted as the scored ones, on every episode."""
-    touch, at, out = known_to("picture", data)
-    fit = touch | (at & ~out)
-    x = {k: v[fit] for k, v in inputs_for("picture", data).items()}
-    want = wanted("picture", data, args)[fit]
-    return make(args.seed).fit(x, want, aside_of(data["episode"][fit], args.seed))
+    return fitted(data, truth, rule, make(args.seed), args.seed, np.ones(len(truth), dtype=bool))
 
 
 # ---- the scores ----
 
 
-def theirs(data: dict, args: argparse.Namespace) -> np.ndarray:
-    """The operators' command as recorded, seen from the fingertips, mm: what every row aims at.
+def theirs(data: dict, truth: np.ndarray, rule: lv.Rule) -> np.ndarray:
+    """The operators' command seen from the fingertips, mm: what every row aims at.
 
-    Within the add-on's size limits, whatever the stage: it may push, hold back
-    and pull. So what a stage does not allow shows up as an error.
+    Within the add-on's limits; in a try as far ahead as it went in it. In the
+    door's pull also where it stood ahead of GR00T's target: the add-on never
+    pushes there, so that shows up as an error.
     """
-    yes = np.ones(len(data["touch"]), dtype=bool)
-    x = st.allowed(data["asked"] - data["plan"], yes, yes, ~yes, args.side_mm)
-    return rc.held(data["plan"] + x, args.cap_mm)
+    aim = lv.leads(truth, data["plan"], wanted(data, truth, rule), rule)
+    ahead = np.maximum((data["asked"] - data["plan"])[:, 2], 0.0)
+    aim[:, 2] += np.where(truth == lv.PULL, ahead, 0.0)
+    return rc.held(aim, rule.cap_mm)
 
 
-def tally(
-    added: np.ndarray, true: np.ndarray, data: dict, masks: dict, index: np.ndarray, cap_mm: float
-) -> dict[str, np.ndarray]:
+def tally(got: np.ndarray, true: np.ndarray, masks: dict, index: np.ndarray) -> dict:
     """Per place [episodes, 4], as refit_corrector.tally: the command against `theirs`."""
-    off = rc.held(data["plan"] + added, cap_mm) - true
+    off = got - true
     cols = np.c_[np.ones(len(off)), off[:, 2], off[:, 2] ** 2, (off[:, :2] ** 2).sum(1)]
     out = {place: np.zeros((index.max() + 1, 4)) for place in masks}
     for place, m in masks.items():
@@ -317,35 +317,51 @@ def tally(
     return out
 
 
-def at_rest(still: np.ndarray, front: np.ndarray) -> dict:
-    """What the add-on adds along the fingertips in front of the latch while all stands still."""
-    along = still[front, 2]
-    share = float((along >= ar.GOES_MM).mean())
-    return {"along": np.percentile(along, [10, 50, 90]).tolist(), "share": share}
+def reached(got: np.ndarray, data: dict, push: np.ndarray) -> list[dict]:
+    """How far ahead the command got in each press that opened the latch, mm: theirs, and this."""
+    out = []
+    for press in data["opened"]:
+        mine = push & (data["try"] == data["try"][press["start"]])
+        if mine.any():
+            far = {"theirs": data["pushed"][press["start"]], "this": got[mine, 2].max()}
+            out.append({"episode": press["episode"], **{k: float(v) for k, v in far.items()}})
+    return out
 
 
 def score_rows(
-    data: dict, masks: dict, index: np.ndarray, args: argparse.Namespace, make: Callable[[int], Any]
+    data: dict,
+    act: dict[str, np.ndarray],
+    masks: dict[str, np.ndarray],
+    rule: lv.Rule,
+    args: argparse.Namespace,
+    make: Callable[[int], Any],
 ) -> dict:
-    """Every row fitted and scored, --passes times over with other groups of episodes."""
-    true, passes, stops, pushes, still = theirs(data, args), [], [], [], {}
+    """Every row scored on `push` and `pull`, --passes times over with other groups of episodes."""
+    plan, true = data["plan"], theirs(data, act["truth"], rule)
+    index = np.unique(data["episode"], return_inverse=True)[1]
+    cap = np.broadcast_to([0.0, 0.0, rule.cap_mm], plan.shape)
+    alone = lv.leads(np.full(len(plan), lv.NOTHING), plan, cap, rule)
+    plain = lv.leads(act["picture"], plan, cap, rule)
     after = [k for k in ("free", "pull") if masks[k].any()]
+    passes, stops, pushes, far = [], [], [], []
     for p in range(args.passes):
         rc.say(f"the push: pass {p + 1} of {args.passes}, {args.folds} groups of episodes")
-        tallies, kept, late = {}, {}, {}
-        for name in ar.ROWS:
-            added = np.zeros_like(data["plan"])
-            if name in FITTED:
-                added, rest, kept[name] = held_out(name, data, args, make, args.seed + p)
-                still.setdefault(name, at_rest(rest, masks["front"]))
-            tallies[name] = tally(added, true, data, masks, index, args.cap_mm)
-            late[name] = {k: float((added[masks[k], 2] > PUSH_MM).mean()) for k in after}
-        passes.append(tallies)
-        stops.append(kept)
-        pushes.append(late)
+        said, stopped = held_out(data, act, rule, args, make, args.seed + p)
+        got = {name: lv.leads(act[name], plan, x, rule) for name, x in said.items()}
+        got = {"nothing": alone, "plain": plain, **got}
+        passes.append({n: tally(x, true, masks, index) for n, x in got.items()})
+        far.append({n: reached(x, data, masks["push"]) for n, x in got.items()})
+        ahead = {n: (x - alone)[:, 2] > PUSH_MM for n, x in got.items()}
+        pushes.append({n: {k: float(x[masks[k]].mean()) for k in after} for n, x in ahead.items()})
+        stops += stopped
 
     def every(name: str, at: str) -> np.ndarray:
         return np.array([p[name][at] for p in passes])
+
+    def short(name: str) -> int:
+        """In how many presses it falls short, over the passes."""
+        few = [sum(x["this"] < x["theirs"] - SHORT_MM for x in f[name]) for f in far]
+        return round(float(np.mean(few)))
 
     compared = []
     for a, b, at in COMPARED:
@@ -353,11 +369,14 @@ def score_rows(
         compared.append({"a": a, "b": b, "at": at, **d, "answer": rc.answer(d)})
     share = {n: {k: float(np.mean([p[n][k] for p in pushes])) for k in after} for n in ar.ROWS}
     return {
-        "rows": {n: rc.score({at: every(n, at).mean(0) for at in masks}) for n in ar.ROWS},
+        "rows": {
+            n: rc.score({at: every(n, at).mean(0) for at in ("push", "pull")}) for n in ar.ROWS
+        },
+        "short": {n: short(n) for n in ar.ROWS},
+        "reached": far[0]["picture"],
         "pushes": {n: {"free": None, "pull": None, **k} for n, k in share.items()},
         "compared": compared,
-        "still": still,
-        "epochs_kept": {n: [epoch for s in stops for epoch in s[n]] for n in FITTED},
+        "epochs_kept": stops,
     }
 
 
@@ -366,29 +385,34 @@ def run(
 ) -> dict:
     """Load, read the stages, fit and score every row; save the add-on if asked."""
     data = load(args)
-    names, index = np.unique(data["episode"], return_inverse=True)
+    names = np.unique(data["episode"])
     args.folds = min(args.folds, len(names))
-    masks = places(data)
-    if not masks["front"].any() or not (masks["press"] & data["touch"]).any():
-        raise SystemExit("no frame in front of the latch, or no press that the skins felt")
+    rule, truth, masks = rule_of(data, args), true_acts(data), places(data)
+    for a, what in ((lv.PUSH, "in a press"), (lv.PULL, "with the handle out")):
+        if not (truth == a).any():
+            raise SystemExit(f"the skins never touch {what}, so the add-on cannot learn it")
     readings, later, eyes = read_stages(data, args, make_reader)
-    data["saw_at"], data["saw_out"] = st.follow(readings, data["episode"])
-    scores = score_rows(data, masks, index, args, make)
-    if args.output:
-        save(args.output, final(data, args, make), eyes, data, args)
-    counts = {"all": len(index), "touching": int(data["touch"].sum())}
-    counts["other"] = int((~np.any([masks[k] for k in ar.STAGES], axis=0)).sum())
-    judged = (
+    judged = [
         st.judge(p, data["stage"], data["opened"], data, data["fps"]) for p in (readings, later)
-    )
+    ]
+    act = {"picture": rp.acts(readings, data, rule), "truth": truth}
+    # once the picture shows the handle out the push is over; not if it said so before the press
+    seen = (act["picture"] == lv.PULL) & ~np.isin(data["episode"], judged[0]["early"])
+    masks["push"] = (truth == lv.PUSH) & ~seen
+    scores = score_rows(data, act, masks, rule, args, make)
+    if args.output:
+        save(args.output, final(data, truth, rule, args, make), eyes, data, rule, args)
+    counts = {"all": len(truth), "touching": int(data["touch"].sum())}
+    counts["other"] = int((~np.any([masks[k] for k in ar.STAGES], axis=0)).sum())
     return {
         "dataset": data["dataset"],
         "episodes": len(names),
         "left_out": data["left_out"],
         "fps": data["fps"],
         "frames": counts,
-        "operators": operators(data, masks),
+        "operators": rp.stood(data, {k: masks[k] for k in ar.STAGES}),
         **dict(zip(("readings", "readings_later"), judged, strict=True)),
+        "replay": rp.told(act["picture"], readings, data, rule),
         **scores,
         "seen": {str(e): np.round(readings[data["episode"] == e], 3).tolist() for e in names},
         "settings": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
@@ -398,17 +422,18 @@ def run(
 # ---- the add-on on disk ----
 
 
-def save(out: Path, push: Any, eyes: Any, data: dict, args: argparse.Namespace) -> None:
+def save(
+    out: Path, push: Any, eyes: Any, data: dict, rule: lv.Rule, args: argparse.Namespace
+) -> None:
     """Both models and all the robot needs to run them as here, in a new directory."""
     import torch
 
-    same = ("cap_mm", "side_mm", "camera", "shrink", "zero_s", "min_counts", "noise_k", "near_mm")
+    same = ("camera", "shrink", "zero_s", "min_counts", "noise_k", "near_mm")
     meta = {
-        "what": "add-on for GR00T: mm to add to its target, TCP frame (train_addon.py)",
+        "what": "add-on for GR00T (train_addon.py): what addon_live.Live asks it, mm, TCP frame",
         "dataset": data["dataset"],
         "episodes": len(np.unique(data["episode"])),
-        "fps": data["fps"],
-        "flags": FLAGS,
+        "rule": asdict(rule),
         "stages": list(st.NAMES),
         "switch": {"sure": st.SURE, "frames": st.SURE_FRAMES},
         **{k: getattr(args, k) for k in same},
@@ -417,20 +442,25 @@ def save(out: Path, push: Any, eyes: Any, data: dict, args: argparse.Namespace) 
     torch.save(eyes.state(), out / "stage_reader.pt")
 
 
-def restore(path: Path, device: str | None = None) -> tuple[Any, Any, dict]:
-    """(the push network, the stage reader, the settings) that `save` wrote."""
+def restore(path: Path, device: str | None = None) -> tuple[Any, Any, lv.Rule, dict]:
+    """(the push network, the stage reader, the live rule, the settings) that `save` wrote."""
     import torch
 
     push, meta = tc.load_model(path)
+    if "rule" not in meta:
+        raise SystemExit(
+            f"{path} is an add-on from before the live rule: its push goes on top of GR00T's"
+            " target and lets go with it (RUN_SHEETS sheet 36); train it again (sheet 37)"
+        )
     state = torch.load(path / "stage_reader.pt", map_location="cpu", weights_only=True)
-    return push, pic.StageReader.restored(state, device), meta
+    return push, pic.StageReader.restored(state, device), lv.Rule(**meta["rule"]), meta
 
 
 # ---- the command line ----
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command line: refit_corrector.py's and the picture's; the defaults are sheet 36's."""
+    """The command line: refit_corrector.py's and the picture's; the defaults are sheet 37's."""
     p = rc.build_parser()
     p.description = __doc__.split("\n\n")[0]
     p.add_argument("--output", type=Path, help="save the add-on in this new directory")

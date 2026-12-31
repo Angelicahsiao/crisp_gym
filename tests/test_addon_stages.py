@@ -1,18 +1,17 @@
 """crisp_gym/scripts/addon_stages.py: the stages of opening the latch, and how they are followed live.
 
 Checked on small made-up episodes with known answers. Pinned: a frame is at the
-latch from `near_mm` before a try to its let-go, on the way before that, and
-the handle is out only once the try that worked is over; between its hardest
-push and its let-go, and in a belt round `near_mm`, no stage is claimed; after a
-miss the way back counts as on the way; a push after the handle came out does
-not put it back in; an episode without a try that worked has no stages; the
-pictures to learn from cover every stage of every episode; "handle out" needs
-five sure readings in a row, holds until the episode ends and starts afresh in
-the next; a switch before the hardest push counts as too early, however often
-the readings are right, and is told apart where a miss came first; each stage
-lets the add-on do its own part only: never back in front of the latch, never
-forward once the handle is out, nothing without either, and sideways and back
-no further than the limit.
+latch from `near_mm` before a try and through a missed one, on the way before
+that, and the handle is out only once the try that worked is over; from the
+start of that try to its let-go, and in a belt round `near_mm`, no stage is
+claimed; after a miss the way back counts as on the way; a push after the
+handle came out does not put it back in; an episode without a try that worked
+has no stages; the pictures to learn from cover every stage of every episode;
+how far the command went counts per try, up to its hardest push; "handle out"
+needs five sure readings in a row, holds until the episode ends and starts
+afresh in the next; it counts as too early if those readings began before the
+press that worked, however often they are right, and is told apart where a
+miss came first.
 """
 
 import sys
@@ -59,10 +58,10 @@ def test_one_press_goes_from_on_the_way_to_at_the_latch_to_handle_out():
     stage, opened = st.label(report, data, NEAR, SETTLE)
     assert (stage[:28] == st.AWAY).all()  # over 45 mm off
     assert (stage[28:35] == st.UNKNOWN).all()  # 45 to 30 mm: neither
-    assert (stage[35:57] == st.AT).all()  # within 30 mm, and pushing up to its hardest
-    assert (stage[57:66] == st.UNKNOWN).all()  # the handle comes out somewhere in here
+    assert (stage[35:51] == st.AT).all()  # within 30 mm, to the first frame of the push
+    assert (stage[51:66] == st.UNKNOWN).all()  # the handle comes out somewhere in here
     assert (stage[66:] == st.OUT).all()
-    assert opened == [{"episode": 0, "hardest": 56, "let_go": 62, "misses": 0}]
+    assert opened == [{"episode": 0, "start": 50, "hardest": 56, "let_go": 62, "misses": 0}]
 
 
 def test_backing_off_after_a_miss_is_on_the_way_again():
@@ -72,11 +71,21 @@ def test_backing_off_after_a_miss_is_on_the_way_again():
     stage, opened = st.label(report, data, NEAR, SETTLE)
     assert (stage[50:60] == st.AT).all()  # the miss: at the latch, the handle still in
     assert (stage[78:83] == st.AWAY).all()  # 60 mm back
-    assert (stage[92:107] == st.AT).all()
+    assert (stage[92:102] == st.AT).all()
+    assert (stage[102:114] == st.UNKNOWN).all()
     assert (stage[114:] == st.OUT).all()
     assert not (stage[:107] == st.OUT).any()
     assert opened[0]["hardest"] == 106
     assert opened[0]["misses"] == 1
+
+
+def test_a_miss_far_beside_is_at_the_latch_too():
+    along = np.r_[
+        np.linspace(0, 50, 30), np.full(10, 50), np.linspace(50, 100, 20), np.full(40, 100)
+    ]
+    report, data = _join(_episode(0, along, [(30, 33, 38), (60, 66, 72)], worked=1))
+    stage, _ = st.label(report, data, NEAR, SETTLE)
+    assert (stage[30:39] == st.AT).all()  # 50 mm from where the press that worked began
 
 
 def test_a_push_after_the_handle_came_out_does_not_put_it_back_in():
@@ -134,6 +143,32 @@ def test_half_the_pictures_are_of_the_moments_next_to_the_press():
         assert close >= 10 and len(got) - close >= 7
 
 
+def test_how_far_the_command_went_is_told_per_try_up_to_its_hardest_push():
+    along = np.zeros(60)
+    tries = [(10, 14, 18), (21, 24, 30), (40, 44, 50)]
+    report, data = _join(_episode(0, along, tries, 2), _episode(1, along, [(10, 14, 18)], 0))
+    data["touch"] = np.zeros(120, bool)
+    for on, off in ((7, 19), (20, 31), (38, 51), (67, 79)):
+        data["touch"][on:off] = True
+    lead = np.zeros(120)
+    lead[[8, 12, 16]] = 9.0, 7.0, 30.0  # 16: after the hardest push
+    lead[[20, 23]] = 4.0, 6.0
+    lead[[36, 39, 44]] = 50.0, 11.0, 12.0  # 36: nothing touched yet
+    lead[60 + 12] = 21.0
+    which = st.rising(report, data, margin=5)
+    want = np.full(120, -1)
+    want[7:15], want[20:25], want[38:45], want[67:75] = 0, 1, 2, 3
+    np.testing.assert_array_equal(which, want)
+    far = np.array([9.0, 6.0, 12.0, 21.0, np.nan])
+    np.testing.assert_array_equal(st.farthest(which, lead), far[want])
+
+
+def test_a_push_after_the_handle_came_out_is_no_try_to_learn_from():
+    report, data = _join(_episode(0, np.zeros(60), [(10, 14, 18), (30, 34, 38)], 0))
+    data["touch"] = np.ones(60, bool)
+    assert set(np.flatnonzero(st.rising(report, data, margin=3) >= 0)) == set(range(7, 15))
+
+
 # ---- following it live ----
 
 IN, SEEN_OUT = [0.1, 0.9, 0.0], [0.02, 0.03, 0.95]
@@ -187,20 +222,21 @@ def test_right_readings_switch_after_the_let_go():
     assert j["late_s"] == {0: pytest.approx(0.8), 1: pytest.approx(0.8)}
 
 
-def test_a_switch_before_the_hardest_push_is_too_early():
+def test_a_switch_whose_readings_began_before_the_press_is_too_early():
     report, data = _join(_straight(0), _straight(1), _straight(2))
     stage, opened = st.label(report, data, NEAR, SETTLE)
     prob = _readings(stage)
-    prob[52:57] = SEEN_OUT  # episode 0: five readings, the last at the hardest push
-    prob[100 + 53 : 100 + 58] = SEEN_OUT  # episode 1: one frame past it, so not too early
+    prob[49:54] = SEEN_OUT  # episode 0: five readings, the first before the push began
+    prob[100 + 50 : 100 + 55] = SEEN_OUT  # episode 1: from its first frame, so not too early
     prob[200:, :] = IN  # episode 2 never sees it
     j = st.judge(prob, stage, opened, data, fps=10.0)
     assert j["early"] == [0]
-    assert j["late_s"] == {1: pytest.approx(-0.5)}  # frame 57 against the let-go at 62
+    assert j["late_s"] == {1: pytest.approx(-0.8)}  # frame 54 against the let-go at 62
     assert j["never"] == [2]
     assert j["right"]["at the latch"] < 1.0
     text = "\n".join(st.describe(j))
     assert "too early in 1 of 3" in text and "episode 0" in text
+    assert "in 1 while still pressing" in text
     assert "never in 1" in text and "episode 2" in text
 
 
@@ -228,44 +264,3 @@ def test_too_early_after_a_miss_is_told():
     prob[100 + 57 : 100 + 62] = IN
     j = st.judge(prob, stage, opened, data, fps=10.0)
     assert (j["early"], j["missed_first"]) == ([], [1])
-
-
-# ---- what each stage lets the add-on do ----
-
-
-def _allowed(added, touch=False, at=False, out=False, side_mm=15.0):
-    row = [np.array([x]) for x in (added, touch, at, out)]
-    return st.allowed(*row, side_mm)[0].tolist()
-
-
-def test_each_stage_lets_through_its_own_part():
-    forward, back = [3.0, -4.0, 10.0], [3.0, -4.0, -6.0]
-    for added in (forward, back):
-        assert _allowed(added) == [0, 0, 0]  # on the way
-        assert _allowed(added, out=True) == [0, 0, 0]  # the handle out, nothing touched
-        assert _allowed(added, at=True, out=True) == [0, 0, 0]
-        for at in (False, True):  # touching with the handle in is pressing, whatever else is read
-            assert _allowed(added, touch=True, at=at) == added
-    assert _allowed(forward, at=True) == forward  # in front of the latch
-    assert _allowed(back, at=True) == [3.0, -4.0, 0.0]  # but never held back
-    assert _allowed(back, touch=True, out=True) == back  # the door's pull
-    assert _allowed(forward, touch=True, out=True) == [3.0, -4.0, 0.0]  # but no push
-
-
-def test_sideways_and_back_are_held_as_one_length_and_the_push_is_left_to_the_cap():
-    # 3, 4 sideways and 12 back are 13 long
-    got = _allowed([3.0, 4.0, -12.0], touch=True, side_mm=6.5)
-    np.testing.assert_allclose(got, [1.5, 2.0, -6.0])
-    got = _allowed([30.0, 40.0, 60.0], touch=True, side_mm=5.0)
-    np.testing.assert_allclose(got, [3.0, 4.0, 60.0])  # the robot's push cap holds the 60
-
-
-def test_the_rows_do_not_mix():
-    rng = np.random.default_rng(0)
-    added = rng.normal(0, 20, (200, 3))
-    flags = rng.random((3, 200)) < 0.5
-    before = added.copy()
-    together = st.allowed(added, *flags, 15.0)
-    alone = [_allowed(x, *f) for x, f in zip(added, flags.T, strict=True)]
-    np.testing.assert_allclose(together, alone)
-    assert (added == before).all()

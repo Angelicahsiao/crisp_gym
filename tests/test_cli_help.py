@@ -129,6 +129,8 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "addon_stages.py",
         "addon_picture.py",
         "addon_report.py",
+        "addon_live.py",
+        "addon_replay.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

@@ -2,9 +2,9 @@
 
 What it is: the printed side of train_addon.py (beside it; ROADMAP F8; no
 command line). It turns the numbers `run` returns, the same as in its --json,
-into the text RUN_SHEETS sheet 36 explains.
+into the text RUN_SHEETS sheet 37 explains.
 Runs on: any machine.
-Imports: numpy; addon_stages.py, beside this file.
+Imports: numpy; addon_replay.py and addon_stages.py, beside this file.
 Tested by: tests/test_train_addon.py.
 """
 
@@ -18,14 +18,14 @@ import numpy as np
 if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import addon_replay as rp  # noqa: E402 - beside this file
 import addon_stages as st  # noqa: E402 - beside this file
 
 ROWS = {
     "nothing": "GR00T's targets alone",
-    "skins": "+ the skins",
-    "picture": "+ the skins and the picture",
-    "truth": "+ the skins and the true stage",
-    "no_plan": "the picture's, targets hidden",
+    "plain": "+ every push to the cap",
+    "picture": "+ the add-on",
+    "truth": "+ the add-on, true stage",
 }
 STAGES = {
     "way": "on the way",
@@ -34,13 +34,10 @@ STAGES = {
     "free": "handle out, no touch",
     "pull": "the door's pull",
 }
-GOES_MM = 5.0  # 2 N at 400 N/m: standing still, a push of this much counts as going on
 COLUMNS = (  # (heading, the stage, the number)
-    ("in front", "front", "mean_mm"),
-    ("rising", "rising", "mean_mm"),
-    ("easing", "easing", "mean_mm"),
-    ("press", "press", "off_mm"),
-    ("sideways", "press", "sideways_mm"),
+    ("push", "push", "off_mm"),
+    ("its mean", "push", "mean_mm"),
+    ("sideways", "push", "sideways_mm"),
     ("pull", "pull", "off_mm"),
 )
 
@@ -79,30 +76,43 @@ def _stages(r: dict) -> list[str]:
     ]
 
 
+def _replay(r: dict) -> list[str]:
+    """What the live rule would have done with these pictures and skins."""
+    return [
+        "the add-on run over the recordings, the arm going on as the operators moved it (median,",
+        "10 to 90 %):",
+        *rp.describe(r["replay"]),
+    ]
+
+
 def _table(r: dict) -> list[str]:
-    """The rows against the operators' command, stage by stage."""
+    """The rows against the operators' command, in the presses and in the door's pull."""
     s = r["settings"]
-    heads = (*(h for h, _, _ in COLUMNS), "still pushes")
+    heads = (*(h for h, _, _ in COLUMNS), "falls short", "still pushes")
     lines = [
         "the command against the operators', mm, on episodes not fitted on"
         f" (at most {s['cap_mm']:g} mm ahead,",
         f"at most {s['side_mm']:g} mm added sideways and back):",
-        f"  {'':32s}" + "".join(f"{h:>{len(h) + 3}s}" for h in heads),
+        f"  {'':28s}" + "".join(f"{h:>{len(h) + 3}s}" for h in heads),
     ]
     for name, label in ROWS.items():
-        line = f"  {label:32s}"
+        line = f"  {label:28s}"
         for head, place, key in COLUMNS:
             value, sign = r["rows"][name][place].get(key), "+" if key == "mean_mm" else ""
             shown = "-" if value is None else f"{value:{sign}.1f}"
             line += shown.rjust(len(head) + 3)
         share = r["pushes"][name]["pull"]
         shown = "-" if share is None else f"{100 * share:.0f} %"
+        line += str(r["short"][name]).rjust(len(heads[-2]) + 3)
         lines.append(line + shown.rjust(len(heads[-1]) + 3))
     return [
         *lines,
-        "in front, rising, easing: the mean error (minus: pushes too little); press, pull: RMS",
-        "along the fingertips; sideways: RMS across them, in the press; still pushes: on how",
-        "many of the pull's frames it adds a push",
+        "push: RMS against how far ahead their command went in that press, up to its hardest push;",
+        "its mean: the mean error (minus: pushes too little); sideways: RMS across the fingertips;",
+        "pull: RMS along them in the door's pull; falls short: in how many of the"
+        f" {len(r['reached'])} presses that",
+        "opened the latch it stays 2 mm or more behind theirs; still pushes: on how many of the",
+        "pull's frames it adds a push",
     ]
 
 
@@ -111,31 +121,17 @@ def _compared(r: dict) -> list[str]:
     lines = ["closer to the operators or not (95 % interval over the episodes; + is closer):"]
     for d in r["compared"]:
         a, b = (f'"{ROWS[d[k]]}"' for k in ("a", "b"))
-        lines.append(f"  {STAGES[d['at']]}: {a} against {b}:")
+        lines.append(f"  the {d['at']}: {a} against {b}:")
         lines.append(
             f"    {d['answer']} ({d['mm']:+.1f} mm, 95 %: {d['low']:+.1f} to {d['high']:+.1f})"
         )
     return lines
 
 
-def _still(r: dict) -> list[str]:
-    """What it adds in front of the latch while nothing moves."""
-    lines = [
-        "standing still in front of the latch, the arm and GR00T's targets at rest, it adds along",
-        f"the fingertips (median, 10 to 90 %), and {GOES_MM:g} mm or more on so many frames:",
-    ]
-    for name in ("picture", "no_plan"):
-        low, mid, high = r["still"][name]["along"]
-        share = 100 * r["still"][name]["share"]
-        lines.append(f"  {ROWS[name]:32s}{mid:+.1f} mm ({low:+.1f} to {high:+.1f}){share:8.0f} %")
-    return lines
-
-
 def describe(r: dict) -> str:
     """The printed report."""
     gone = "; ".join(f"{why}: {', '.join(map(str, eps))}" for why, eps in r["left_out"].items())
-    s = r["settings"]
-    kept = ", ".join(f"{np.median(k):.0f}" for k in r["epochs_kept"].values())
+    s, kept = r["settings"], np.median(r["epochs_kept"])
     blocks = [
         [
             f"train addon: {r['dataset']}",
@@ -144,12 +140,12 @@ def describe(r: dict) -> str:
         ],
         _operators(r),
         _stages(r),
+        _replay(r),
         _table(r),
         _compared(r),
-        _still(r),
         [
-            f"{s['passes']} x {s['folds']} fits of the push for each of the table's last"
-            f" {len(r['epochs_kept'])} rows; epochs kept (median, of {s['epochs']}): {kept}"
+            f"{s['passes']} x {s['folds']} fits of the push; epochs kept (median, of"
+            f" {s['epochs']}): {kept:.0f}"
         ],
     ]
     return "\n\n".join("\n".join(block) for block in blocks)
