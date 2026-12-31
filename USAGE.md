@@ -2437,3 +2437,15 @@ python crisp_gym/scripts/tactile_corrector.py --button --shift-height-mm -10 5 \
     --heldout /path/to/datasets/sim_button_k400_heldout/lerobot --stiffness 400 \
     --output /path/to/correctors/button_k400_BE
 ```
+
+**The corrector refitted on a Franka recording (`refit_corrector.py`).**
+Offline and read-only: it fits the same network on recordings whose command is
+known and says how close its command comes to the operators' at the latch, on
+episodes it never saw, beside the same network without skins and two simple
+rules (push at the push cap while the skins touch). It needs the JSON that
+`latch_presses.py --json` wrote, and torch; it runs on the CPU and writes no
+model. RUN_SHEETS sheet 35 runs it and says how to read the report.
+
+```bash
+python crisp_gym/scripts/refit_corrector.py latch_presses_marked.json --json refit_corrector.json
+```

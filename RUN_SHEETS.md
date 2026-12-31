@@ -4867,9 +4867,11 @@ and 73, by 13.7 to 18.5 mm.
   (Notion, the same log, 2026-12-25). The 57 against 67 % above are an older
   model's.
 
-**Next, the owner's choice (ROADMAP F8):** take the position from the first
-touch instead of the camera, after a test in simulation; or improve the
-camera's reading, starting with step 6 for episodes 82, 59, 74, 84 and 73.
+**Next (2026-12-31).** The first touch cannot give the position either: the
+first try often missed (owner; sheet 30). A simulation test compares what else
+the tactile model could get, this camera's errors among it (ROADMAP F8), and
+sheet 35 refits it without a position. Improving the camera, starting with
+step 6 for episodes 82, 59, 74, 84 and 73, waits for that.
 
 **Tried before on made-up pictures** (2026-12-30: a box with a latch drawn in
 perspective, 180 × 112 pixels, on a CPU; the drawing script is not in the
@@ -4880,3 +4882,129 @@ scattered by 2 mm on each axis:
   latch held from 8 mm (lean 0.43), 1.7 (3.8) mm held from 30 mm (lean 0.20);
 - two models with 32 episodes each said "at least 0.6 mm" where the readings
   were 1.7 mm off the latch.
+
+---
+
+## Sheet 35 · The add-on refitted on your recordings: do the real skins help it press (original GPU PC; ROADMAP F8, step 3)
+
+**Why (2026-12-31).** GR00T gets no touch, and the add-on, a small tactile
+model on top of it, adds the push (owner). So far it was fitted in simulation
+only, on simulated skins. Sheet 23 showed that the real skins add to what the
+motion says, but at most half of its frames are tries at the latch. This
+sheet fits the add-on on your recordings and scores it at the latch by
+itself. Nothing moves.
+
+**What it does.** It takes the 118 tries at the latch from sheet 27, with your
+marks. On every frame the add-on gets what it would get on the robot: both
+skins over the last 3 frames, the last 2 positions, and GR00T's next 4
+targets. GR00T itself is not run: its targets are taken to be what it is
+trained to output, where the arm really went next. The add-on has to say how
+far ahead of the arm your command stood one frame later, held at 15 mm, as the
+robot's cap will hold it. 1 mm is 0.4 N at 400 N/m. It is scored only on
+episodes it never saw: 5 groups, and 3 times over with other groups.
+
+The same test for others beside it:
+
+| row | what gives the command |
+|---|---|
+| `nothing added` | GR00T's targets alone |
+| `push at the cap` | a rule, nothing learned: 15 mm ahead whenever the skins touch |
+| `cap unless plan backs off` | the same rule, until GR00T's targets go back by more than 1 mm |
+| `no skins` | the same network without the skins |
+| `touching or not` | the same network; of the skins it knows only whether they touch |
+| `the skins` | the add-on |
+| `the skins + moved` | the add-on, told also how far the fingertips have moved since the touch began |
+| `the skins, no plan` | the add-on without GR00T's targets |
+
+Two things it does not get. The latch position: the camera is not good enough
+(sheet 34), and at the first touch the fingertips may stand beside the latch
+(your misses, sheet 30). And how far the command leads the arm now: a model
+could copy that and score well here without learning when to push.
+
+**What it cannot show.**
+- What happens when the add-on's own push changes what the skins feel next.
+  Only the simulation or the robot shows that.
+- Your pushes were not held at 15 mm, so the skins felt more here than they
+  will on the robot.
+- GR00T's targets are perfect here; on the robot it guesses them. The row
+  `the skins, no plan` shows how much rests on them.
+
+It writes no model file. That comes with the code that runs the add-on on the
+robot (F8 step 4), which has to feed it the same way.
+
+**The machine.** The original GPU PC, on the CPU with at most 4 cores: another
+program on the GPU does not matter. Read-only on the dataset: it writes a
+printout and a JSON file in `outputs`. It needs torch, which lerobot already
+uses, and sheet 27's marked JSON.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `d7d3953` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/refit_corrector.py
+```
+
+2. Sheet 27's marked JSON should be there. If not, run sheet 27 step 5.
+
+```bash
+ls -la /workspace/team/anglica/outputs/latch_presses_marked.json
+```
+
+3. A trial with 2 rounds over the data per fit, to see that it reads the
+recordings (under a minute; 21 seconds here, on 2 cores).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/refit_corrector.py /workspace/team/anglica/outputs/latch_presses_marked.json --passes 1 --epochs 2
+```
+
+**Works:** lines `fitting: …`, then the report. Its scores mean nothing yet.
+Look at the counts: 100 episodes, 50,125 frames, and 118 tries at the latch.
+If they say something else, stop and paste the report.
+
+4. The full run (10 to 15 minutes: one of its 3 passes took 4.5 minutes here,
+on 2 cores). The printout also goes to a file, every number to a JSON file.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/refit_corrector.py /workspace/team/anglica/outputs/latch_presses_marked.json --json /workspace/team/anglica/outputs/refit_corrector.json | tee /workspace/team/anglica/outputs/refit_corrector.txt
+```
+
+**Works:** the same lines, and `wrote …/refit_corrector.json` at the end.
+
+### How to read it (set before the run)
+
+`tries` is how far each row's command is from yours along the fingertips, at
+the latch (RMS, mm): smaller is closer. A command more than 15 mm behind the
+fingertips counts as 15, because there the arm no longer pushes. The lines
+under the table say whether one row is closer than another, with a 95 %
+interval over the episodes. A difference under 1 mm (0.4 N) does not count,
+even a clear one: the arm's own push scatters by about 6 N (sheet 32).
+
+| line | reads as | then |
+|---|---|---|
+| `the skins` against `no skins`, at the latch | closer by 1 mm or more: the real skins help the press | go on to the robot side (F8 step 4). If not: an add-on that feels has nothing over one that does not, so do not build it as it is |
+| `the skins` against `touching or not` | closer by 1 mm or more: what the skins feel counts, not only that they touch | if not, one touch signal would do, and the add-on can be simpler |
+| `the skins` against `push at the cap` and `cap unless plan backs off`, at the latch and in the other touches | closer than both by 1 mm or more, in both places | the press needs a learned add-on. If a rule does as well at the latch: use the rule there and learn nothing |
+| `the skins + moved` against `the skins` | closer by 1 mm or more: worth giving it on the robot | if not, leave it out |
+| `the skins` against `the skins, no plan` | much closer: the score rests on GR00T's targets being right | expect less on the robot, by up to that much |
+| `rising`, `easing` | the mean error before and after a try's hardest push. Minus in `rising`: it pushes less than you did. Plus in `easing`: it still pushes when you had let go | a large plus in `easing` is the one to fear: it goes on pushing after the latch gave |
+| `stands at that cap on N %` | how often your own command was at or over 15 mm in the tries | near 100 %: under this cap there is little to learn but when to stop |
+| `adds where the cap does not hold it` | how far the add-on pushes sideways and pulls back at most | the robot's cap holds only the push along the fingertips; tens of mm here mean step 4 needs a limit there too |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/refit_corrector.txt`. Keep the
+JSON file there.
+
+**Then:** the numbers go into this sheet's Result and ROADMAP F8. If the skins
+beat both `no skins` and the rules at the latch, the next step is a plan for
+the robot side (F8 step 4; ask first). If a rule does as well, the plan is the
+rule under the cap instead.
+
+**Result:** not run yet.
+
+**Tried before on made-up recordings** (2026-12-31; two of 100 episodes and
+124 tries, one pass each; the script that made them is not in the
+repository):
+- where the made-up skins say when to push, `the skins` came 1.8 mm closer at
+  the latch than `no skins`, and 2.2 mm closer than `touching or not`;
+- where they say nothing, it came out 0.6 and 0.3 mm farther off.
