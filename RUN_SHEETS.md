@@ -3749,7 +3749,9 @@ hardest frame of that try): 0:187, 8:219, 28:357, 29:216, 39:282, 40:235,
 46:242, 48:170, 49:288, 53:268, 55:248, 59:383, 64:315, 68:274, 70:228,
 71:329, 77:178, 95:247, 97:199, 99:168. They are the 17 episodes with retries
 and 0, 48 and 99, so the try that worked is settled in all 97 episodes with a
-try; the rule only matters for new recordings.
+try; the rule only matters for new recordings. (Corrected 2026-12-31: the one
+try in 78 was a miss, by its picture. Sheet 37 steps 2 and 3 mark it and write
+`latch_presses_marked2.json`, with 96; sheets 28 to 36 used the 97.)
 
 - The rules against the marks: `last_before_pull` 18 of 20, `last` 18,
   `first` 4, `hardest` 14, `snap` 15. The last try worked in 15 of the 17
@@ -5093,7 +5095,7 @@ repository):
 
 **Run (2026-12-31): steps 1 to 4 are done.** The result is at the end of this
 sheet. Do not run the add-on it saved on the robot: its push lets go (the check
-there).
+there). The program has changed since: sheet 37 is the next run, not this one.
 
 **Why (2026-12-31, owner).** Sheet 35's rule, 15 mm ahead while the skins
 touch, is out. The fingertips sometimes stop in front of the latch, where
@@ -5361,9 +5363,172 @@ to 64 % and 0 to 5 %. After the latch gave, both pushed 20 to 22 N against its
 end stop for a moment. Your presses within 15 mm stayed at 11 to 13 N
 (medians), so the model's stop may be too hard, a candidate.
 
-**Next (ask first), then this training once more:**
+**Next: built (2026-12-31, on the owner's go-ahead); sheet 37 trains again:**
 - the slow forward move until the skins touch;
 - a push that learns how far your command went in each press and does not follow
   GR00T's target, until the picture says that the handle is out;
 - labels that claim nothing between a press's start and its let-go, since the
   handle comes out somewhere in between, and 78 marked as a miss.
+
+---
+
+## Sheet 37 · Train the add-on again: it goes on until it touches, and its push holds (original GPU PC; ROADMAP F8, step 3)
+
+**Why (2026-12-31, owner: "Build all three").** Sheet 36's add-on knows the
+stage, but its push lets go when GR00T's target stands behind the fingertips,
+and in front of the latch nothing goes on. Both are built now, with better
+labels. This sheet trains the add-on again and scores it on episodes it never
+saw. Nothing moves.
+
+**What is new.**
+1. *A slow forward move.* The picture says "at the latch", nothing touches and
+   the fingertips have stood still for half a second: then the command goes
+   forward, 15 mm a second, until the skins touch.
+2. *A push that holds.* It counts from the fingertips, not from GR00T's target.
+   How far it goes it learned from your presses: how far your command went in
+   each, 15 mm at most (the robot's cap).
+3. *Better labels.* The handle comes out somewhere between a press's start and
+   its let-go, so the picture's model learns nothing from those frames. Episode
+   78 counts as a miss.
+
+What the command does in each stage (`addon_live.py`):
+
+| stage | how it knows | what the command does |
+|---|---|---|
+| on the way; handle out, no touch | the picture | GR00T's target, nothing added |
+| in front of the latch | the picture says at the latch, the skins touch nothing, the fingertips stand still | goes on 15 mm a second until the skins touch; for 3 cm or 5 s at most |
+| pressing | the picture says at the latch, the skins touch | grows 2 mm a frame to the learned lead and stays there until the picture shows the handle out; 2 s at most. Sideways it adds what you added there, 15 mm at most |
+| the touch is gone for a moment | under 0.3 s | waits at the fingertips; after a longer gap the push is over |
+| a push or a move that reached nothing | its time or its 3 cm are over | GR00T's target, until the fingertips are 1 cm away: GR00T has to aim again |
+| the door's pull | the handle is out, the skins touch | sideways and back over GR00T's target, 15 mm at most; never a push |
+
+**What it cannot show.**
+- What happens when the push or the slow move changes what comes next. Only the
+  robot shows that.
+- Where GR00T's own targets stand. Here they are where the arm really went.
+- Whether 15 mm of lead opens the latch every time. It shows how far your
+  command had gone when the handle was out; the scale says the rest (step 6).
+
+**The machine.** As sheet 36: the original GPU PC, about 2 to 3 GB free on its
+GPU, 4 GB of memory (both estimated). Read-only on the dataset. It writes only
+into `outputs`, under new names: sheet 36's files stay.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `12fb287` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/train_addon.py
+```
+
+2. The marks of the three episodes whose pictures you sent: 72 and 85 opened
+the latch, the try in 78 was a miss.
+
+```bash
+cd /workspace/team/anglica/outputs/addon_pictures && sed -i -E 's/^((72|85),([^,]*,){5}),/\11,/' attempts.csv && cat attempts.csv
+```
+
+**Works:** the lines of 72 and 85 end in `,1,`, the line of 78 in `,,`.
+
+3. The tries again, with both marks files, into a new JSON.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/latch_presses.py /workspace/datasets/franka_electricbox/lerobot --success /workspace/team/anglica/outputs/latch_frames/attempts.csv /workspace/team/anglica/outputs/addon_pictures/attempts.csv --per-episode --json /workspace/team/anglica/outputs/latch_presses_marked2.json | tee /workspace/team/anglica/outputs/latch_presses_marked2.txt
+```
+
+**Works:** `the try that worked: your mark in 23 episodes`, and `marked as none
+worked: [78]`.
+
+4. A trial with one round over the pictures (a few minutes, estimated). It
+saves nothing.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py /workspace/team/anglica/outputs/latch_presses_marked2.json --test-from 70 --reader-epochs 1 --passes 1 --epochs 2
+```
+
+**Works:** `reading the pictures …`, seven lines `the stage reader …: learning
+from N pictures`, then the report. Its scores mean nothing yet. Look at its
+second line: 96 episodes, and `left out: no try that worked: 22, 25, 78, 89`.
+If it says something else, stop and paste the report. `out of memory` on the
+GPU: add `--batch 32` here and in step 5.
+
+5. The full run (no longer than sheet 36's quarter of an hour, estimated: the
+same pictures, fewer fits of the push).
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py /workspace/team/anglica/outputs/latch_presses_marked2.json --test-from 70 --json /workspace/team/anglica/outputs/addon2.json --output /workspace/team/anglica/outputs/addon2 | tee /workspace/team/anglica/outputs/addon2.txt
+```
+
+**Works:** the same lines, and `wrote …/addon2.json and …/addon2` at the end.
+
+6. Not needed for this run, but before the robot: the scale on the latch, sheet
+25 step 11. No robot, any time. Five readings of the force at which the handle
+pops out.
+
+### How to read it (set before the run)
+
+The stage from the picture:
+
+| line | good | if not |
+|---|---|---|
+| `"handle out" too early in N of 96`: before the press that opened the latch | 3 or fewer | the pictures of the episodes it names come first |
+| `never in N` | 5 or fewer | the same |
+| `it came … s after the let-go` | 1 s or less in the median. Below 0 is good too: the handle was out while you still pressed | the same |
+| the same lines `from a reader of the episodes before 70 only` | at most 1 of 28 too early, at most 2 never | the reader leans on where the box used to stand: new recordings should move the box more |
+
+`the add-on run over the recordings`: the live rule on every frame, the arm
+going on as you moved it.
+
+| line | good | if not |
+|---|---|---|
+| `its push begins in N of the 96 presses` | 88 or more. In 60 and 76 the skins did not feel the press (sheet 27) | the picture says "at the latch" too late or never there, or the add-on still rested after a push or a slow move that reached nothing: the pictures of the episodes it names |
+| `its push begins, s after the touch` | 0.3 s or less in the median | the same |
+| `the hardest push came later than the push's 2 s in N` | 10 or fewer | the push has to last longer than 2 s |
+| `over 10 mm beside`, of the slow move's starts before the press | a third or fewer. It goes on where you paused; one that starts beside the latch would press beside it | it has to wait longer than half a second. GR00T pauses elsewhere than you did, so this is a hint only |
+| `until the picture saw the handle out in N of M`: your command had stayed within 15 mm | half or more: there 15 mm was enough | not the add-on's fault: more than 15 mm may be needed, and step 6 decides the cap |
+
+The command against yours (the table; 1 mm is 0.4 N):
+
+| line | good | if not |
+|---|---|---|
+| `falls short`, the add-on's row | 10 or fewer of the presses | it asks for less than you did: then every push goes to the cap, which needs no network |
+| the push, the add-on against `+ every push to the cap` | closer, or `no clear difference`. The second is likely: in 83 of 97 presses your command went to 15 mm or past it | farther off: the same, every push to the cap |
+| the pull, the add-on against `GR00T's targets alone` | closer by 1 mm or more | the network has learned nothing for the pull: leave that to GR00T |
+| `still pushes`, the add-on's row | 5 % or less | the handle was read out late or never: the first table |
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/addon2.txt`, and the five
+readings if you did step 6. Keep `addon2.json` and the folder `addon2` there.
+
+**Then:** the numbers go into this sheet's Result and ROADMAP F8.
+- All good: a plan for the robot side (F8 step 4; ask first).
+- The line about 15 mm not good: the scale's readings before that plan.
+- The stage not good: the named episodes' pictures before anything else.
+
+**Tried before** (2026-12-31; not on the real recordings, not on the robot).
+
+On sheet 36's drawn recording (12 short episodes, on a CPU) the whole program
+ran and left the dataset untouched. The stage was right on 96 % of the frames
+or more, never too early, and in one episode never "out". The push came 2.6 mm
+from the drawn command, every push to the cap 7.3. The saved add-on, loaded
+again and run frame by frame, did the same in every frame as the report's rule,
+in 11 ms a frame on 4 CPU cores.
+
+On the small model of the arm (sheet 32's numbers, made-up presses, skins and
+latch; not in the repository), with this repository's rule in the loop:
+
+| | a latch that gives at 4.5 to 7.5 N | at 8 to 12 N |
+|---|---|---|
+| GR00T's targets alone | opens 0 % | 0 % |
+| with the add-on, 15 mm cap | 100 %, 0.7 s after the touch | 5 % |
+| with the add-on, 20 mm cap | 100 % | 55 % |
+| hardest push at 15 mm: median, 90 % | 10 and 18 N; over 20 N in 1 to 6 % | 8 and 9 N |
+
+- It was the same whether GR00T stopped at the latch or 3, 10 or 20 mm in front
+  of it, when GR00T went back after 1.5 s, and with 10 % of the pictures read
+  wrong. When GR00T went back after 0.3 s already, it opened 64 to 90 %: the
+  slow move waits for half a second of standing still.
+- The trained push and "every push to the cap" opened as many.
+- So the latch's own force decides whether 15 mm is enough: step 6 measures it.
+
+**Result:** not run yet.

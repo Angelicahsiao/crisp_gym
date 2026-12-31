@@ -1530,20 +1530,25 @@ established so far — verify before contradicting them:
   at most 15 mm ahead, two of them with 6.1 and 7.4 N at their hardest. The
   release force itself is still to be measured (sheet 25 step 11). In episode
   78 the listed try missed, and the press that opened the latch is not in the
-  list: sheet 27's marks count 78 as worked.
+  list: sheet 27's marks count 78 as worked, sheet 37 corrects them.
 - **What the add-on needs on the robot, and why it has to know the stage
   (owner, 2026-12-31).** The rule above is out: the fingertips sometimes stop
   within 3 cm in front of the latch, where nothing touches yet, and the door's
   pull should not get that much push. The stages come from sheet 27's marks: at
   the latch within 30 mm of where a try began; handle out from 3 frames after
   the let-go of the try that worked (the pictures lag the poses by 160 ms);
-  nothing is claimed between that try's hardest push and there. On the robot it
-  has to get what it was trained on: the 480 × 640 picture halved by
-  `addon_picture.shrink`, the stage through `addon_stages.Follower` from the
-  episode's start, the limits of `addon_stages.allowed`, and touch as
-  `press_encoder.touched` finds it: both pads' sum above their zero from the
-  episode's first second, which must be untouched, by more than 100 counts and
-  5 × its noise.
+  nothing is claimed between that try's start and there. On the robot it has to
+  get what it was trained on:
+  - the 480 × 640 picture halved by `addon_picture.shrink`;
+  - touch as `press_encoder.touched` finds it: both pads' sum above their zero
+    from the episode's first second, which must be untouched, by more than 100
+    counts and 5 × its noise;
+  - one `addon_live.Live` with the saved `Rule`, reset per episode and asked
+    once per frame, 15 times a second, with the measured TCP. Its docstring
+    says why the push counts from the fingertips, grows slowly and waits there
+    when the touch is gone: keep all three (sheet 36's check, the arm model);
+  - the push network's inputs through `addon_live.reads`, which hides how far
+    along the fingertips GR00T's targets stand until the handle is out.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
   at the TCP from the joint torques, scored on held-out episodes where skin

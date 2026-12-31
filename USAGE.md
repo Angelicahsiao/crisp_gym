@@ -2453,12 +2453,14 @@ python crisp_gym/scripts/refit_corrector.py latch_presses_marked.json --json ref
 **The add-on for GR00T, trained to know the stage (`train_addon.py`).** The
 same recordings and JSON, plus the wrist camera's videos, on the GPU PC. A
 small image model reads the stage from one picture (on the way, at the latch,
-handle out), and the stage decides what the skins' model may add to GR00T's
-targets: `--side-mm` holds what it adds sideways and back, `--near-mm` says how
-near the latch it starts. The dataset is only read; `--output` saves the add-on
-in a new folder. Nothing runs it on the robot yet. RUN_SHEETS sheet 36 runs it
-and says how to read the report.
+handle out), and the stage decides what the command does over GR00T's targets
+(`addon_live.py`): it goes on slowly in front of the latch until the skins
+touch, pushes and holds until the handle is out, and goes sideways and back in
+the door's pull. `--side-mm` holds what is added sideways and back, `--near-mm`
+says how near the latch it starts. The dataset is only read; `--output` saves
+the add-on in a new folder. Nothing runs it on the robot yet. RUN_SHEETS sheet
+37 runs it and says how to read the report.
 
 ```bash
-python crisp_gym/scripts/train_addon.py latch_presses_marked.json --json addon.json --output addon
+python crisp_gym/scripts/train_addon.py latch_presses_marked2.json --json addon2.json --output addon2
 ```
