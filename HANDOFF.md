@@ -1317,25 +1317,29 @@ established so far — verify before contradicting them:
   not touch, as in several block-2 presses. Details: sheet 27's Results.
 - **The latch from the wrist camera (2026-12-30, owner, RUN_SHEETS sheet 34,
   `latch_camera_check.py`).** A small image model, read on episodes it never
-  saw, misses the operators' touch by 5.1 mm sideways (median; p90 11.4), and
-  by 8.7 (18.2) where the box stood elsewhere. The usual spot misses it by
-  9.0, and straight ahead of the fingertips by 13.7 from 30 mm out, so the
-  model does see the latch, but not to the 2.4 (4.3) that cost nothing in
-  simulation. Its own error is 2.7 mm or more; how much of the rest is the
-  scatter of the touches is not known. The dataset's pictures are 480 × 640
-  and lag the poses stored with them by about 160 ms (a weak peak:
-  correlation 0.79, 0.76 without a lag).
+  saw, misses the operators' touch by 5.1 mm sideways (median; p90 11.4), and by
+  8.7 (18.2) where the box stood elsewhere. The usual spot misses it by 9.0, and
+  straight ahead of the fingertips by 13.7 from 30 mm out, so the model does see
+  the latch, but not to the 2.4 (4.3) that cost nothing in simulation. Its own
+  error is 2.7 mm or more; how much of the rest is the scatter of the touches is
+  not known. Where the first try missed the latch, the reading went about
+  halfway to the wrong spot (`lean` 0.49; a camera that sees the latch would
+  stay under about 0.30), so it follows the arm too and cannot tell a miss from
+  a hit (2026-12-31). The dataset's pictures are 480 × 640 and lag the poses
+  stored with them by about 160 ms (a weak peak: correlation 0.79, 0.76 without
+  a lag).
 - **How the operators backed off at the latch (2026-12-28, owner, RUN_SHEETS
-  sheet 30, `latch_backoff.py`).** Over the 97 tries that worked and the 19
-  that failed before them: after a miss the operators eased off as after a
-  success (0.46 against 0.41 s from the hardest push), pulled back about
-  30 mm (18 to 52) and came back about 4 s later. The arm does not flag a
-  miss early: the best rule, 14 N with under 0.5 mm moved, fires on 5 of the
-  19 and on 10 of the 97 (score +0.16, the same with each episode left out),
-  so a retry has to be triggered from the wrist camera. The operators broke
-  the simulation's 18 N bar in 17 of the 97 tries that worked (largest push
-  19.3 N median, 28.7 p90): a model trained on the recordings pushes like
-  that, so the push needs a cap on the robot (ROADMAP F3).
+  sheet 30, `latch_backoff.py`).** Over the 97 tries that worked and the 19 that
+  failed before them: after a miss the operators eased off as after a success
+  (0.46 against 0.41 s from the hardest push), pulled back about 30 mm (18 to
+  52) and came back about 4 s later. The misses began a median 13.4 mm beside
+  the try that worked (p90 21.8), 16 of the 19 by 8 mm or more (2026-12-31). The
+  arm does not flag a miss early: the best rule, 14 N with under 0.5 mm moved,
+  fires on 5 of the 19 and on 10 of the 97 (score +0.16, the same with each
+  episode left out), so a retry has to be triggered from the wrist camera. The
+  operators broke the simulation's 18 N bar in 17 of the 97 tries that worked
+  (largest push 19.3 N median, 28.7 p90): a model trained on the recordings
+  pushes like that, so the push needs a cap on the robot (ROADMAP F3).
 - **The lead that gives a push, and what a push cap would touch (2026-12-29,
   owner, RUN_SHEETS sheet 31, `push_cap_check.py`).** On the 118 latch tries
   the push does not follow one line: up to 40 mm of lead the median stays at

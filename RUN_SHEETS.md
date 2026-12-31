@@ -4100,6 +4100,8 @@ Median (p10 to p90):
 | from the hardest push to the try's end, s | 0.41 (0.27–0.67) | 0.46 (0.07–0.70) |
 | pulled back before the next try, mm | – | 29.8 (18.1–52.2) |
 | from the try's end to the next try, s | – | 4.14 (2.24–6.15) |
+| began beside the try that worked, mm (2026-12-31) | – | 13.4 (6.0–21.8) |
+| began deeper than it, mm (2026-12-31) | – | 3.4 (−2.6–5.4) |
 
 - The arm does not flag a miss early. The best rule, 14 N with under 0.5 mm
   moved, fires on 5 of the 19 failed tries (a median 0.07 s before the
@@ -4111,6 +4113,13 @@ Median (p10 to p90):
 - After a miss the operators eased off as after a success (0.46 against
   0.41 s), pulled back about 30 mm and came back about 4 s later: the
   behaviour a policy can copy, 19 times in 16 episodes.
+- They missed by a lot (2026-12-31, owner, read from sheet 27's
+  `latch_presses_marked.json`: where the arm's push began,
+  `tcp_mm_at_start`, across and along the fingertips). 16 of the 19 began
+  8 mm or more beside the try that worked (all: 2.7 to 25.2 mm), and 14 of
+  the 19 on a surface that lay deeper. What the fingertips hit, the panel or
+  the handle, this does not say. The simulation's miss test (Notion, back-off
+  results log) used 20 and 25 mm, farther than most of these.
 - The recordings break the simulation's bar: 17 of the 97 tries that worked
   stayed over 18 N for more than 0.5 s. A model trained on them pushes like
   that, and nothing on the robot caps the push (ROADMAP F3). A cap has to
@@ -4750,7 +4759,7 @@ number, nine in ten under the second. `sideways` is across the fingertips,
 | `the camera`, first table | what the tactile model would be given, held from 8 mm. The scatter of your touches is in it | compare it with `harmless in sim`, in both the 5 groups and episodes 70–99 |
 | `harmless in sim` | the bar: a latch position off by 2 mm (sigma) on each axis for a whole run cost about nothing in simulation (95.0 against 96.0 % released; Notion, the same log, 2026-12-27) | |
 | the camera against `the usual spot` and `straight ahead`, held from 30 and 60 mm | whether it sees the latch at all. From 8 mm straight ahead is a good guess too | not clearly better than both there: it does not see the latch, whatever the first table says |
-| `lean` | in the episodes whose first try came down 3 mm or more beside the latch: how much of the way there the camera's reading went. 0 says where you touched last, 1 where the arm was heading. *Corrected 2026-12-30:* about 0.5 says nothing, for a camera that sees the middle of the latch exactly gives that too when both your touches scatter around it | extra error when GR00T comes in beside the latch: a lean of 0.4 at 5 mm is 2 mm. If it falls from 8 to 30 mm, the robot should hold the reading from 30. From fewer than about 5 episodes: too few to say |
+| `lean` | in the episodes whose first try came down 3 mm or more beside the latch: how much of the way there the camera's reading went. 0 says where you touched last, 1 where the arm was heading. *Corrected 2026-12-31:* read it with how far off the first tries were (sheet 30's Result). By a few millimetres: about 0.5 says nothing, touches scattered over the latch give that too. By 10 mm and more: a camera that sees the latch stays near 0 | extra error when GR00T comes in beside the latch: a lean of 0.4 at 5 mm is 2 mm. If it falls from 8 to 30 mm, the robot should hold the reading from 30. From fewer than about 5 episodes: too few to say |
 | `single pictures the model was fitted on` | the same model where it was told the answer | large here too: the answers or the pictures are at fault (the lag, a mark). Small here but large on unseen episodes: too few different approaches, so more recordings would help |
 | `the camera is off by at least`, last block | the part of the miss that cannot be your touches. Each of the two models learned from a third of the episodes | over the bar: not good enough, however your touches scatter. Under it: says little |
 | the 5 groups against episodes 70–99 | the box stood elsewhere from 70 on | much worse on 70–99: the model leans on where the box used to stand, and new recordings should move the box more |
@@ -4811,9 +4820,14 @@ and 73, by 13.7 to 18.5 mm.
 - *More recordings like these gain little:* 32 episodes to learn from gave
   5.3 mm, 76 gave 5.1. From the small error on the pictures fitted on, the
   table above would have expected more.
-- *`lean` says nothing here* (corrected in the table above). For a camera with
-  no error at all, and a first and a last touch that scatter alike around the
-  latch's middle, it gives 0.50 too (19 episodes: 0.40 to 0.60, p10 to p90).
+- *Where the arm came in beside the latch, the reading went about halfway to
+  the wrong spot* (corrected 2026-12-31; this said that `lean` says nothing
+  here). The failed tries began a median 13.4 mm beside the one that worked
+  (sheet 30's Result), far more than touches scattered over the latch. At
+  those distances a camera that sees the latch would have a `lean` of 0 to
+  0.13, at most about 0.30 by chance; this one has 0.49, and 0.37 from 30 mm.
+  So the 5.1 mm holds where the arm comes in right. Beside the latch, about
+  half the miss comes on top, and the reading cannot tell a miss from a hit.
 - *The bar may be stricter than this design needs.* In its runs the planner
   read the wrong position as well. GR00T does not read it, only the tactile
   model does, and an error to that model alone was never run (ROADMAP F8).
