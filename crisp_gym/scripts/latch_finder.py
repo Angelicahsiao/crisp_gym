@@ -96,7 +96,7 @@ def _net(weights: str) -> Any:
     return Net()
 
 
-def _vary(x: Any) -> Any:
+def vary(x: Any) -> Any:
     """Another light and another camera noise for each image; the picture stays in place."""
     import torch
 
@@ -170,7 +170,7 @@ class LatchFinder:
             for i in range(0, len(order), self.batch):
                 k = order[i : i + self.batch]
                 true = torch.tensor(y[k], **self._to)
-                off = (self._run(_vary(self._batch(images, k))) - true).abs().sum(dim=1)
+                off = (self._run(vary(self._batch(images, k))) - true).abs().sum(dim=1)
                 loss = (off / (true.norm(dim=1) + NEAR_MM)).mean()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
