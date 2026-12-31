@@ -4680,6 +4680,9 @@ in the run before). No scale: the push is the joint torques'.
 
 ## Sheet 34 · Can the wrist camera tell where the latch is (original GPU PC; ROADMAP F8)
 
+**Done, run twice (2026-12-30 and 2026-12-31): nothing left to run here.** The
+add-on's training is sheet 36, `train_addon.py`.
+
 **Why (2026-12-30).** GR00T gets no touch, and a separate tactile model on top
 of it adds the push (owner). In simulation that tactile model is handed the
 latch position: 3 numbers, seen from the gripper. On the robot they have to
@@ -4842,6 +4845,15 @@ against 1.9 (6.1) mm. Two models with 32 episodes each missed by 5.3 (11.0)
 mm; the camera is off by at least 2.7 (5.8). Worst: episodes 82, 59, 74, 84
 and 73, by 13.7 to 18.5 mm.
 
+*Run again on 2026-12-31 (owner), the same commands: the same answer.* From
+8 mm 5.1 (10.1) mm sideways in the 5 groups and 8.4 (15.4) on 70–99; from
+30 mm 6.2 (13.4) and 10.7 (17.7); along the fingertips 2.8 (7.9); off by at
+least 2.5 (6.2). Worst again 59, 82 and 74, now beside 39 and 78. The guesses
+came out the same to the digit, the camera did not: its fits on the GPU do not
+repeat exactly. So between two runs a median moves by up to 1.7 mm and a p90
+by up to 8.4, and the `lean` on 70–99 from 30 mm (0.01 before, 0.30 now) says
+nothing. `latch_camera.txt` and `.json` now hold this second run.
+
 - *Which case.* Over the bar in both splits, `at least` over it too, p90 over
   8 mm: the last one. Held from 30 mm it is closer than both guesses, so it
   does see the latch.
@@ -4889,6 +4901,9 @@ scattered by 2 mm on each axis:
 ---
 
 ## Sheet 35 · The add-on refitted on your recordings: do the real skins help it press (original GPU PC; ROADMAP F8, step 3)
+
+**Done (2026-12-31): nothing left to run here.** The add-on's training is sheet
+36, `train_addon.py`.
 
 **Why (2026-12-31).** GR00T gets no touch, and the add-on, a small tactile
 model on top of it, adds the push (owner). So far it was fitted in simulation

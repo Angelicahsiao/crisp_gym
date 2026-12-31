@@ -877,8 +877,9 @@ In this order, each step after the owner's go-ahead:
 
 **A simulation test, written up and not run (2026-12-31; on Notion, under the
 back-off results log: "The add-on after a missed press"): what could stand in
-for the true latch position?** Step 3 does not wait for it: the owner trains
-on the recordings directly (2026-12-31). The first touch, proposed on
+for the true latch position?** The owner keeps it, but step 3 does not wait for
+it: the add-on is trained on the recordings directly (2026-12-31). It gets no
+position, which is this test's fourth version. The first touch, proposed on
 2026-12-30, cannot give the position: in 16 of 97 episodes the operators'
 first try missed the latch (19 misses, a median 13.4 mm beside; owner, sheet
 30).
