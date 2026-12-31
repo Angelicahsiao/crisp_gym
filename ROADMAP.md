@@ -149,7 +149,7 @@ feature's section in the same commit.
 |---|---|---|---|---|
 | F1 | Measured-pose vs command action (models M and C), `multi_task_dit` and diffusion first | REAL: on the robot the command policy did better, and the measured-pose (position) policy needs a stiffer controller (owner, 2026-12-06); simulation agrees (F7) | the trial counts and settings of that run, for the record (optional) | owner |
 | F2 | Torque, force or tactile as a model input | route decided; one dataset step not built; not for GR00T, which reads no touch (owner, 2026-12-30; F8) | `--promote` must rebuild `observation.state`; then training and one robot start; the current plan does not need it | code, GPU PC, robot |
-| F3 | Safety limits on the commanded pose | FAKES | not in a deploy yet; the push cap acted on the real arm in sheet 32 (2026-12-29: the command held 20.0 mm ahead of the arm pulled up to 47.6 mm back); no workspace box chosen (optional); the push cap is 15 mm (owner, 2026-12-29): at 400 N/m a press reaches about 14–19.5 N (16–21.5 N at 20 mm, the step up if presses stall; sheet 32, done); set in the repo's two Franka deploy envs, not yet in the owner's deploy env, which needs a 400 N/m control file too; sheet 25 step 11 would tell whether 15 mm is enough for the latch | robot |
+| F3 | Safety limits on the commanded pose | FAKES | not in a deploy yet; the push cap acted on the real arm in sheet 32 (2026-12-29: the command held 20.0 mm ahead of the arm pulled up to 47.6 mm back); no workspace box chosen (optional); the push cap is 15 mm (owner, 2026-12-29): at 400 N/m a press reaches about 8–13 N, 19.5 N at most (20 mm is the step up if presses stall; sheet 32, done, corrected 2026-12-31 by sheet 36's check); set in the repo's two Franka deploy envs, not yet in the owner's deploy env, which needs a 400 N/m control file too; sheet 25 step 11 would tell whether 15 mm is enough for the latch | robot |
 | F4 | One-camera Franka configs (`dric_franka_oakw_*`) | FAKES (YAML checks) | never started on the robot; for the current plan only the deploy env, if the first deploy uses it (the recording envs optional) | robot |
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
@@ -390,8 +390,9 @@ no Cartesian parameter file (their YAMLs say why): it is left as it is.
    at 7.8 mm (4.5 at 680) shows the steady force is a force. A fourth, at
    400 N/m with a 20 mm cap, finished it (08:54 UTC; the owner took the
    joint torques as the force, with no scale): past the cap the push was
-   17.0–21.5 N held after a pull back, and a press under a 15 mm cap reaches
-   about 14–19.5 N, under 20 mm 16–21.5 N (the sheet's results).
+   17.0–21.5 N held after a pull back. A press comes forward, and under a
+   15 mm cap it reaches about 8–13 N (corrected 2026-12-31, sheet 36's check;
+   14 of the 97 recorded tries that worked opened the latch within 15 mm).
 5. Set `max_push_lead_m: 0.015` (the owner's pick, 2026-12-29, for 400 N/m;
    0.020 if presses stall with the cap acting) in the deploy env the owner
    runs (robot PC only; it loads `control/fr3_cartesian_impedance.yaml`,
@@ -864,15 +865,17 @@ In this order, each step after the owner's go-ahead:
      sometimes stop in front of the latch, where nothing touches yet, and the
      door's pull should not get that much push. The stage (on the way, at the
      latch, handle out) decides what it may add. Run 2026-12-31, on unseen
-     episodes: the picture tells the stage ("handle out" too early in 0 of 97,
-     in 2 of 29 where the box stood elsewhere), the press comes 7.1 mm from
-     the operators' command (GR00T alone 12.6), and wrong pushes in the door's
-     pull fall from 15 to 2 % of its frames.
-   - Before step 4, not built (ask first): a slow forward move until the skins
-     touch, since in front of the latch the add-on does not go on by itself
-     and these recordings cannot teach it; and a push that holds when GR00T's
-     target stands behind the fingertips, as it will on the robot (sheet 36,
-     "Open").
+     episodes: the picture tells the stage, also where the box stood
+     elsewhere, and wrong pushes in the door's pull fall from 15 to 2 % of its
+     frames. But the push lets go when GR00T's target stands 5 mm farther
+     back (on the robot it stands 7.8 mm back when the arm just rests): the
+     saved add-on is not for the robot.
+   - Before step 4, not built (ask first), then the training once more: a slow
+     forward move until the skins touch, since in front of the latch the
+     add-on does not go on by itself and these recordings cannot teach it; a
+     push that learns how far the command went in each press and does not
+     follow GR00T's target; and labels that claim nothing between a press's
+     start and its let-go, since the handle comes out in between.
 4. Run it beside GR00T on the robot, under the push cap (F3), and compare
    GR00T alone with GR00T plus the tactile model. Not built: the skins and the
    picture live, to this model and not to GR00T's state (the trap below).

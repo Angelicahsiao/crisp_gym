@@ -112,6 +112,7 @@ max_target_step_deg: 5.0
 # MEASURED TCP by at most this along the fingertips, so the press is the
 # spring at this lead plus the steady force and the friction. 15 mm is the
 # owner's pick (2026-12-29, RUN_SHEETS sheet 32, on the RSG rig at 400 N/m):
-# a press reaches about 14-19.5 N. This env loads no Cartesian file, so that
-# holds only with the controller at 400 N/m; at 680 N/m it is about 24 N.
+# a press reaches about 8-13 N, 19.5 N at most when the arm is pushed back.
+# This env loads no Cartesian file, so that holds only with the controller at
+# 400 N/m; at 680 N/m it is up to about 24 N.
 max_push_lead_m: 0.015

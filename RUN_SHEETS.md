@@ -4665,10 +4665,13 @@ in the run before). No scale: the push is the joint torques'.
 | 20 mm | 15.9–21.5 N | 9.6–13.7 N |
 | 25 mm | 17.9–23.5 N | 11.6–15.7 N |
 
-- So a 15 mm cap keeps a press under the owner's 20 N in every hold read,
-  and lets it reach 14 to 19.5 N, about what the tries that worked pushed
-  (19.3 N at their hardest in the median, 13.6 N or more in 9 of 10, sheet
-  30). 20 mm gives 2 N more and reaches 21.5 N. The owner picked 15 mm,
+- So a 15 mm cap keeps a press under the owner's 20 N in every hold read. A
+  press comes forward, so expect about 8 to 13 N of it, not the upper band
+  (corrected 2026-12-31, sheet 36's check: the 14 recorded tries that opened
+  the latch with the command at most 15 mm ahead pushed 11 to 13 N at their
+  hardest, medians; the 19.3 N of all the tries that worked, sheet 30, came
+  after a command farther ahead than this cap lets through). 20 mm gives 2 N
+  more and reaches 21.5 N after a pull back. The owner picked 15 mm,
   `max_push_lead_m: 0.015` (2026-12-29; ROADMAP F3 step 5), with 20 mm the
   step up if presses stall with the cap acting; sheet 25 step 11 would tell
   beforehand whether 15 mm is enough for the latch.
@@ -5089,7 +5092,8 @@ repository):
 ## Sheet 36 · Train the add-on to know the stage: wrist picture and skins (original GPU PC; ROADMAP F8, step 3)
 
 **Run (2026-12-31): steps 1 to 4 are done.** The result is at the end of this
-sheet.
+sheet. Do not run the add-on it saved on the robot: its push lets go (the check
+there).
 
 **Why (2026-12-31, owner).** Sheet 35's rule, 15 mm ahead while the skins
 touch, is out. The fingertips sometimes stop in front of the latch, where
@@ -5239,7 +5243,7 @@ worked. The full run by the marks above:
 | "handle out" too early | 3 or fewer of 97 | 0, none of the 16 that missed first either | good |
 | never | 5 or fewer | 0 | good |
 | after the let-go, median | 1 s or less | 0.6 s (10 to 90 %: −0.1 to 0.9), over 2 s in 78 | good |
-| the reader of the episodes before 70 | at most 1 of 29 too early, 2 never | 2 too early (72 and 85), 0 never | missed by one |
+| the reader of the episodes before 70 | at most 1 of 29 too early, 2 never | 2 too early (72 and 85), 0 never | missed by one; likely no error (the pictures, below) |
 | in front, against GR00T's targets alone | 1 mm closer or more | no difference (0.0 mm, 95 %: −0.3 to +0.3) | missed |
 | pressing, against the skins alone | not 1 mm farther off | 0.9 mm closer (0.6 to 1.2) | good |
 | the door's pull, still pushes | 5 % or less | 2 % (the skins alone 15 %) | good |
@@ -5271,13 +5275,10 @@ Where your own command stood, seen from the fingertips (median, mm; 1 mm is
   of the pictures right, and the press comes out as close as with the true
   stage. One round over the pictures (the trial) did as well: 0 too early,
   0.7 s after the let-go.
-- *With the box in a new place it is less sure.* The reader of the episodes
-  before 70 said "handle out" too early in 2 of 29, after one round in none:
-  too few to tell whether more rounds make it lean on the box's place. The
-  add-on on disk has learned from all 97. In 78 both readers saw the handle
-  out over 2 s after the let-go; nobody marked that episode (it has one try),
-  so its push may not be the one that opened it, a candidate. The pictures of
-  72, 78 and 85 would show both.
+- *With the box in a new place* the reader of the episodes before 70 said
+  "handle out" before the hardest push in 2 of 29 (72 and 85), and in 78 both
+  readers said it over 2 s after the let-go. By the pictures (below) the labels
+  are at fault there, not the reader.
 - *In front of the latch it learned nothing of use.* You often held back there,
   which it may not do, and when the arm and GR00T's targets rest it adds
   1.8 mm. More training on these recordings does not change that: the targets
@@ -5296,18 +5297,73 @@ they will stand farther back: at 400 N/m the arm runs ahead of its command (your
 own stood 5.5 mm behind on the way) and rests 7.8 mm ahead of it (sheet 32). On
 a small model of the arm (sheet 32's numbers, made-up presses and skins; not in
 the repository) an add-on trained this way took a target 1 mm behind the
-fingertips for a let-go, let go at the first touch and opened no latch. That
-makes it a candidate for the robot too. What settles it: the command of the
-add-on on disk, on the recorded presses, with GR00T's targets moved back by 2
-to 20 mm.
+fingertips for a let-go, let go at the first touch and opened no latch.
 
-What held in that model, with the slow forward move before it: a push trained
-on how far your command went in each press, not on what it did at each moment,
-and on targets moved back too. It opened every easy latch (giving at 4.5 to
-7.5 N) and about half of the stiff ones (8 to 12 N), as many as the plain
-15 mm. Trained on each moment, with the targets moved back, it opened 30 to
-64 % and 0 to 5 %. After the latch gave, both pushed 20 to 22 N against its
-end stop for a moment, over the owner's 20 N.
+**The check on the saved add-on (2026-12-31, owner): it lets go too.** Its
+command on the recorded presses, with GR00T's targets moved back along the
+fingertips (a one-off script, not in the repository). Medians, mm ahead of the
+fingertips, held at the 15 mm cap:
 
-**Next:** that check and the three episodes' pictures; then the slow forward
-move and that change of the training (ask first).
+| frames | yours | targets as recorded | 2 mm back | 5 | 10 | 20 |
+|---|---|---|---|---|---|---|
+| the first touch (257) | +13.4 | +10.4 | +1.2 | −12.1 | −19.8 | −29.9 |
+| later in the press (1,050) | +15.0 | +13.9 | +5.9 | −11.4 | −22.5 | −33.2 |
+| in front, the arm still (634) | −1.7 | +2.3 | +0.4 | −3.0 | −7.1 | −17.6 |
+
+- With the target 5 mm farther back the command goes behind the fingertips in
+  the middle of a press. On the robot the target stands 7.8 mm back when the
+  arm just rests.
+- In front of the latch it follows the target as well: with that 10 mm back it
+  stands 7.1 mm behind, about where the arm rests (7.8 mm). It does not go on.
+- The picture can end a push: when it was sure of the handle out (looked for
+  from the hardest push on), the skins still touched in 19 of 97. In the others
+  you had left already; over all 97 the fingertips were 16 mm (median; 1 to 36)
+  from where they had pushed hardest.
+- The latch can open with little lead. The tries that worked, by the farthest
+  your command had been ahead on the way to the hardest push:
+
+| farthest ahead | tries | their hardest push, N: median (least) |
+|---|---|---|
+| 10 mm or less | 7 | 11.0 (6.1) |
+| 10 to 15 mm | 7 | 13.3 (7.4) |
+| 15 to 20 mm | 8 | 16.7 (10.7) |
+| 20 to 30 mm | 34 | 18.3 (15.5) |
+| over 30 mm | 41 | 22.2 (17.4) |
+
+So 14 of the 97 opened it within the 15 mm cap, and 11 to 13 N is about what a
+press under it reaches, not the 14 to 19.5 N of sheet 32 (corrected there).
+14 is the least: in the other 83 your command went past the cap, which does not
+say that it had to. Whether 15 mm opens it every time, the scale tells (sheet
+25, step 11).
+
+Held to the cap, your command stood 13.4 mm ahead at the first touch and 15.0
+after it. So a push that learns from it will stand at the cap nearly all the
+time; what is left to learn is when to push, sideways, and when to let go.
+
+**The pictures of 72, 78 and 85 (2026-12-31, owner): the labels were wrong
+there, not the reader.**
+- In 72 and 85 the handle is already out at the hardest push, as in episode 0
+  (in 29 it is still in; sheet 27's pictures). The latch gave before it, and
+  the push then rose against what stops it behind. The labels take the handle
+  to be in until the hardest push, and so did the count of "too early".
+- In 78 the one try is a miss: at its hardest push the fingertips stand right
+  of the red part. 0.5 s after it ends they are on the red part and the handle
+  is still in; 2 s after it ends the handle is out. The press that opened it is
+  not in the list of tries: by the joint torques it pushed under 5 N
+  (`--press-n`) or for under 0.1 s, a candidate.
+
+What held in the small model, with the slow forward move before it: a push
+trained on how far your command went in each press, not on what it did at each
+moment, and on targets moved back too. It opened every easy latch (giving at
+4.5 to 7.5 N) and about half of the stiff ones (8 to 12 N), as many as the
+plain 15 mm. Trained on each moment, with the targets moved back, it opened 30
+to 64 % and 0 to 5 %. After the latch gave, both pushed 20 to 22 N against its
+end stop for a moment. Your presses within 15 mm stayed at 11 to 13 N
+(medians), so the model's stop may be too hard, a candidate.
+
+**Next (ask first), then this training once more:**
+- the slow forward move until the skins touch;
+- a push that learns how far your command went in each press and does not follow
+  GR00T's target, until the picture says that the handle is out;
+- labels that claim nothing between a press's start and its let-go, since the
+  handle comes out somewhere in between, and 78 marked as a miss.

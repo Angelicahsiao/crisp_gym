@@ -1441,9 +1441,11 @@ established so far — verify before contradicting them:
   less the spring was 7.9–13.5 N held after a pull back, 1.6–5.7 N after
   the arm came forward. The recordings' presses push hardest in the upper
   band (19.2 N at 16.6 mm of lead, medians, sheet 27) and click in the
-  lower (8.0 N at 13.9 mm). So a press under a 15 mm cap reaches about
-  14–19.5 N, under 20 mm 16–21.5 N; the tries that worked pushed 19.3 N
-  at their hardest (13.6 N or more in 9 of 10, sheet 30). The owner picked
+  lower (8.0 N at 13.9 mm). A press under a 15 mm cap comes forward and
+  reaches about 8–13 N, not the upper band (corrected 2026-12-31, sheet 36's
+  check): the 14 recorded tries that opened the latch with the command at
+  most 15 mm ahead pushed 11 to 13 N at their hardest, medians; the 19.3 N of
+  all 97 (sheet 30) came after a command farther ahead. The owner picked
   15 mm (2026-12-29), with 20 mm the step up if presses stall with the cap
   acting; it is set in the repo's two Franka deploy envs. Sheet 32's last
   two runs were at 400 N/m, the recordings' stiffness; the owner's deploy
@@ -1504,16 +1506,29 @@ established so far — verify before contradicting them:
   latch it cannot learn from these recordings (2026-12-31, owner, RUN_SHEETS
   sheet 36, `train_addon.py`).** On unseen episodes 99 % or more of the
   pictures were read right and "handle out" never came too early (0 of 97; 2
-  of 29 where the box stood elsewhere), 0.6 s after the let-go in the median.
+  of 29 where the box stood elsewhere, likely no errors, next entry), 0.6 s
+  after the let-go in the median.
   The press comes 7.1 mm from the operators' command (12.6 GR00T's targets
   alone, 8.0 without the picture, 7.9 with the targets hidden), and in the
   door's pull the add-on still pushes on 2 % of the frames (15 % without the
   picture). With the arm and the targets at rest in front of the latch it adds
   1.8 mm: it learned from the arm's own next poses as targets, so targets at
-  rest always meant that the operator waited. For the same reason it has never
-  seen a target behind the fingertips in a press, where GR00T's will stand on
-  the robot; on a small model of the arm it then let go at the first touch
-  (sheet 36, "Open": a candidate, not measured on the real one).
+  rest always meant that the operator waited. For the same reason it never saw
+  a target behind the fingertips in a press, where GR00T's will stand on the
+  robot (at 400 N/m the arm rests 7.8 mm ahead of its command). Checked on the
+  recorded presses: with the targets 5 mm farther back, its command goes from
+  14 mm ahead of the fingertips to 11 mm behind them. The add-on saved in
+  `outputs/addon` must not run on the robot.
+- **Often the latch has given before a press pushes hardest (2026-12-31,
+  owner, the pictures of sheets 27 and 36).** In three of the four presses
+  that opened it and whose pictures were sent (episodes 0, 72 and 85, not 29)
+  the handle is already out at the hardest push. So the push of the tries that
+  worked (19.3 N, sheet 30) says more than the latch needs, and no label may
+  take the handle to be in until then. 14 of the 97 opened it with the command
+  at most 15 mm ahead, two of them with 6.1 and 7.4 N at their hardest. The
+  release force itself is still to be measured (sheet 25 step 11). In episode
+  78 the listed try missed, and the press that opened the latch is not in the
+  list: sheet 27's marks count 78 as worked.
 - **What the add-on needs on the robot, and why it has to know the stage
   (owner, 2026-12-31).** The rule above is out: the fingertips sometimes stop
   within 3 cm in front of the latch, where nothing touches yet, and the door's
