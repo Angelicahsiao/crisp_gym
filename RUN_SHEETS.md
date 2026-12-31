@@ -2692,7 +2692,8 @@ the error is the RMSE in mm of lead:
   `both` frames can belong to the tries at the latch (1,864 frames, sheet 31,
   of about 3,760); the rest are the door's pull and other contact. The gain
   may be that the skins tell a pull from a press, or touching from not
-  touching (candidates). Scoring the tries alone would settle it.
+  touching (candidates). Settled by sheet 35 (2026-12-31): at the latch it is
+  whether they touch; what they feel counts in the other contact.
 - *The error is still large:* 28.8 mm, where the robot's push cap allows a
   lead of 15 (ROADMAP F3).
 - One split into two halves, one seed.
@@ -5000,7 +5001,64 @@ beat both `no skins` and the rules at the latch, the next step is a plan for
 the robot side (F8 step 4; ask first). If a rule does as well, the plan is the
 rule under the cap instead.
 
-**Result:** not run yet.
+**Result (2026-12-31, owner, original GPU PC): at the latch the skins are worth
+their touch signal, and a simple rule does as well as the add-on.** Steps 3
+and 4 ran, and the counts are right (100 episodes, 50,125 frames, 118 tries).
+The skins touch on 4,605 frames (9.2 %). The tries have 2,600 frames: on 529
+of them (20 %) the skins read nothing, and on 49 % your command stands at the
+cap. The full run, mm (1 mm is 0.4 N):
+
+| row | tries | rising | easing | sideways | other touches | sideways |
+|---|---|---|---|---|---|---|
+| nothing added | 12.8 | −12.5 | +5.5 | 19.0 | 39.6 | 45.4 |
+| push at the cap | 14.9 | −0.7 | +17.5 | 19.0 | 55.9 | 45.4 |
+| cap unless plan backs off | 9.2 | −1.0 | +6.9 | 19.0 | 40.6 | 45.4 |
+| no skins | 13.1 | −12.4 | −6.9 | 18.2 | 13.0 | 27.7 |
+| touching or not | 7.9 | −3.2 | −1.1 | 15.9 | 13.7 | 24.8 |
+| the skins | 8.4 | −4.1 | −0.3 | 15.1 | 11.9 | 16.7 |
+| the skins + moved | 8.1 | −4.1 | −0.2 | 15.0 | 13.0 | 17.1 |
+| the skins, no plan | 9.7 | −5.4 | +0.7 | 16.0 | 15.8 | 19.2 |
+
+By the marks above, at the latch:
+- *The real skins help the press.* With them the add-on comes 4.7 mm closer to
+  your command than without (95 %: 4.1 to 5.3).
+- *What helps is that they touch, not what they feel.* The version that knows
+  only whether they touch does as well (the skins' is 0.6 mm farther off,
+  under the 1 mm that counts). One touch signal would do.
+- *The press needs no learned add-on.* The rule "15 mm ahead while the skins
+  touch, unless GR00T's targets go back" is as close: the add-on is 0.8 mm
+  closer, no clear difference (−0.2 to +1.7). On the way up the rule pushes
+  more like you (−1.0 mm, the add-on −4.1). After your hardest push it still
+  pushes more than you did (+6.9 mm, 2.8 N; GR00T alone +5.5, the add-on
+  −0.3). Without the look at GR00T's targets it does not let go (+17.5).
+- *How far the fingertips have moved since the touch* adds nothing clear:
+  leave it out.
+
+In the other touches, the door's pull and other contact, it is the reverse:
+- GR00T alone and the rule stay 40 mm off your command along the fingertips
+  and 45 mm sideways (16 and 18 N), the add-on 12 and 17 mm.
+- There what the skins feel seems to count: sideways 16.7 mm, against 24.8 with
+  the touch signal alone and 27.7 without skins (no interval was computed).
+- The add-on copies how far your command ran ahead there: up to 102 mm
+  sideways on 99 % of the touching frames (154 at most) and 75 mm back (90),
+  about 40 and 30 N. The cap holds neither, so it needs a limit there before
+  it runs on the robot.
+
+What this leaves open:
+- *Whether GR00T's own targets go back in time.* Here they are where the arm
+  really went. The rule needs them to let go; the add-on is 1.2 mm better at
+  the latch with them. This report on the targets of a trained GR00T, in
+  episodes it never saw, would show it.
+- *Whether the door opens with GR00T and the rule,* which give none of that
+  pull. Only the robot shows that.
+- *Why what the skins feel does not help at the latch.* A candidate: the press
+  lands on one end of the pads, where the reading follows the push only
+  loosely (sheet 27). Sheet 25's known forces on the pads would show it.
+
+**Next, proposed (2026-12-31), the owner's decision:** run the rule first in
+the simulation test (ROADMAP F8), under the 15 mm cap, beside the add-on with
+the true latch position. If it does as well there too, the press needs no
+latch position and nothing learned. The add-on stays for the door's pull.
 
 **Tried before on made-up recordings** (2026-12-31; two of 100 episodes and
 124 tries, one pass each; the script that made them is not in the

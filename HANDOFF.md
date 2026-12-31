@@ -1480,8 +1480,22 @@ established so far — verify before contradicting them:
   0.53; the error is 28.8 against 36.3 mm of lead (59.3 with no correction).
   Where the skins read nothing they change next to nothing (0.59 against
   0.60). At most half of those frames are tries at the latch, the rest the
-  door's pull and other contact: that the skins help with the press itself is
-  not shown. One split, one seed.
+  door's pull and other contact; the next entry takes them apart. One split,
+  one seed.
+- **At the latch the Franka skins are worth their touch signal, and a rule does
+  as well as the learned corrector (2026-12-31, owner, RUN_SHEETS sheet 35,
+  `refit_corrector.py`).** The corrector's network on top of the planner's
+  targets, fitted on the recordings; how far the command is from the
+  operators', held at the 15 mm cap, on unseen episodes. At the tries: 8.4 mm
+  with the skins, 7.9 knowing only whether they touch, 13.1 without them, 12.8
+  with nothing added, and 9.2 with the rule "15 mm ahead while the skins
+  touch, unless the planner's next 4 targets go back by over 1 mm" (no clear
+  difference from 8.4). In the other touches (the door's pull and other
+  contact) the planner alone and the rule stay 40 mm off along the fingertips
+  and 45 mm sideways, the corrector 12 and 17. There it reaches 102 mm
+  sideways (99 % of the frames; 154 at most) and 75 mm back, which the push
+  cap does not hold. The planner's targets were the arm's true future here;
+  whether GR00T's own go back in time is open.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
   at the TCP from the joint torques, scored on held-out episodes where skin
