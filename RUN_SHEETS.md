@@ -5104,9 +5104,8 @@ The stage decides what the add-on may add:
   simulation a signal that came with the touch cost nearly every release, and
   half a second late cost nothing (Notion, back-off results log).
 - "At the latch" is within 30 mm of where a try began (`--near-mm`). Farther
-  out the add-on adds nothing. If the fingertips stop farther from the latch
-  than about 3 cm on the robot, add for example `--near-mm 50` to steps 3
-  and 4.
+  out the add-on adds nothing. On the robot the fingertips stop within 3 cm of
+  the latch (owner, 2026-12-31), so the default stays.
 
 GR00T is not run: its targets are where the arm really went next, as in sheet
 35. Every score is on episodes that neither model saw: 5 groups, and 3 times

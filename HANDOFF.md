@@ -1502,17 +1502,18 @@ established so far — verify before contradicting them:
   whether GR00T's own go back in time is open.
 - **The add-on has to know the stage, from the wrist picture (owner,
   2026-12-31; `train_addon.py`, RUN_SHEETS sheet 36, not run on real data
-  yet).** The rule above is out: the fingertips sometimes stop in front of the
-  latch, where nothing touches yet, and the door's pull should not get that
-  much push. The stages come from sheet 27's marks: at the latch within 30 mm
-  of where a try began; handle out from 3 frames after the let-go of the try
-  that worked (the pictures lag the poses by 160 ms); nothing is claimed
-  between that try's hardest push and there. On the robot it has to get what
-  it was trained on: the 480 × 640 picture halved by `addon_picture.shrink`,
-  the stage through `addon_stages.Follower` from the episode's start, the
-  limits of `addon_stages.allowed`, and touch as `press_encoder.touched` finds
-  it: both pads' sum above their zero from the episode's first second, which
-  must be untouched, by more than 100 counts and 5 × its noise.
+  yet).** The rule above is out: the fingertips sometimes stop within 3 cm in
+  front of the latch, where nothing touches yet, and the door's pull should not
+  get that much push. The stages come from sheet 27's marks: at the latch
+  within 30 mm of where a try began; handle out from 3 frames after the let-go
+  of the try that worked (the pictures lag the poses by 160 ms); nothing is
+  claimed between that try's hardest push and there. On the robot it has to get
+  what it was trained on: the 480 × 640 picture halved by
+  `addon_picture.shrink`, the stage through `addon_stages.Follower` from the
+  episode's start, the limits of `addon_stages.allowed`, and touch as
+  `press_encoder.touched` finds it: both pads' sum above their zero from the
+  episode's first second, which must be untouched, by more than 100 counts and
+  5 × its noise.
 - **The pattern on the Franka skins does carry the load (2026-12-07, owner,
   RUN_SHEETS sheet 14, `score_tactile_force.py`).** Models predicting the push
   at the TCP from the joint torques, scored on held-out episodes where skin
