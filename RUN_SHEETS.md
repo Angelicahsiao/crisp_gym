@@ -4869,10 +4869,12 @@ and 73, by 13.7 to 18.5 mm.
   model's.
 
 **Next (2026-12-31).** The first touch cannot give the position either: the
-first try often missed (owner; sheet 30). A simulation test compares what else
-the tactile model could get, this camera's errors among it (ROADMAP F8), and
-sheet 35 refits it without a position. Improving the camera, starting with
-step 6 for episodes 82, 59, 74, 84 and 73, waits for that.
+first try often missed (owner; sheet 30). So the add-on gets no position. Sheet
+35 refits it without one, and sheet 36 gives it the wrist picture for the
+stage only: on the way, at the latch, or handle out. A simulation test of what
+else could stand in for the position is written up (ROADMAP F8), not run.
+Improving this camera reading, starting with step 6 for episodes 82, 59, 74,
+84 and 73, is not needed for that.
 
 **Tried before on made-up pictures** (2026-12-30: a box with a latch drawn in
 perspective, 180 × 112 pixels, on a CPU; the drawing script is not in the
@@ -4930,8 +4932,7 @@ could copy that and score well here without learning when to push.
 - GR00T's targets are perfect here; on the robot it guesses them. The row
   `the skins, no plan` shows how much rests on them.
 
-It writes no model file. That comes with the code that runs the add-on on the
-robot (F8 step 4), which has to feed it the same way.
+It writes no model file; sheet 36 does.
 
 **The machine.** The original GPU PC, on the CPU with at most 4 cores: another
 program on the GPU does not matter. Read-only on the dataset: it writes a
@@ -5055,10 +5056,11 @@ What this leaves open:
   lands on one end of the pads, where the reading follows the push only
   loosely (sheet 27). Sheet 25's known forces on the pads would show it.
 
-**Next, proposed (2026-12-31), the owner's decision:** run the rule first in
-the simulation test (ROADMAP F8), under the 15 mm cap, beside the add-on with
-the true latch position. If it does as well there too, the press needs no
-latch position and nothing learned. The add-on stays for the door's pull.
+**Next (owner, 2026-12-31): not the plain rule.** The fingertips sometimes stop
+in front of the latch, where nothing touches yet, and the door's pull should
+not get that much push. The add-on has to know which stage it is in, so it
+gets the wrist picture too, and it is trained directly on the recordings:
+sheet 36.
 
 **Tried before on made-up recordings** (2026-12-31; two of 100 episodes and
 124 tries, one pass each; the script that made them is not in the
@@ -5066,3 +5068,146 @@ repository):
 - where the made-up skins say when to push, `the skins` came 1.8 mm closer at
   the latch than `no skins`, and 2.2 mm closer than `touching or not`;
 - where they say nothing, it came out 0.6 and 0.3 mm farther off.
+
+---
+
+## Sheet 36 · Train the add-on to know the stage: wrist picture and skins (original GPU PC; ROADMAP F8, step 3)
+
+**Why (2026-12-31, owner).** Sheet 35's rule, 15 mm ahead while the skins
+touch, is out. The fingertips sometimes stop in front of the latch, where
+nothing touches yet, and the door's pull should not get that much push. The
+add-on has to know which stage it is in, so it gets the wrist picture too, and
+it is trained directly on your recordings. This sheet trains it, scores it on
+episodes it never saw, and saves it. Nothing moves.
+
+**What it does.** The add-on is two small models on top of GR00T. GR00T still
+reads no touch and finds the latch by itself.
+- The *stage reader* sees one wrist picture and says: on the way, at the
+  latch, or handle out. It learns this from sheet 27's tries and your marks.
+- The *push network* is sheet 35's: both skins, the last 2 positions and
+  GR00T's next 4 targets. New: it is told whether the skins touch and whether
+  the handle is out. It learns how far your command stood from GR00T's target.
+
+The stage decides what the add-on may add:
+
+| stage | how it knows | what it may add |
+|---|---|---|
+| on the way | the picture | nothing |
+| in front of the latch | the picture says at the latch, the skins touch nothing | forward, as you did there; it never holds back |
+| pressing | the skins touch, the handle is not out | the push, up to the robot's 15 mm cap; it may also let go |
+| handle out, no touch | the picture | nothing |
+| the door's pull | the handle is out, the skins touch | never a push, only sideways and back |
+
+- Sideways and back it adds at most 15 mm, 6 N at 400 N/m (`--side-mm`).
+- "Handle out" counts after 5 sure pictures in a row, a third of a second, and
+  then until the episode ends. It is made to come late rather than early: in
+  simulation a signal that came with the touch cost nearly every release, and
+  half a second late cost nothing (Notion, back-off results log).
+- "At the latch" is within 30 mm of where a try began (`--near-mm`). Farther
+  out the add-on adds nothing. If the fingertips stop farther from the latch
+  than about 3 cm on the robot, add for example `--near-mm 50` to steps 3
+  and 4.
+
+GR00T is not run: its targets are where the arm really went next, as in sheet
+35. Every score is on episodes that neither model saw: 5 groups, and 3 times
+over with other groups.
+
+**What it cannot show.**
+- What happens when the add-on's push changes what comes next. Only the robot
+  shows that.
+- What the add-on does in views your recordings lack.
+- A press beside the latch stays a miss. The add-on does not steer the
+  fingertips onto the latch; GR00T has to aim again.
+
+**The machine.** The original GPU PC, with about 2 to 3 GB free on its GPU and
+4 GB of memory for the pictures (both estimated). Read-only on the dataset: it
+writes only into `outputs`. It needs what sheet 34 needed: torch, torchvision,
+PyAV and the public ImageNet model (45 MB, downloaded again if it is gone).
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `f2b4e22` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/train_addon.py
+```
+
+2. Sheet 27's marked JSON should be there (if not, run sheet 27 step 5), and
+the GPU should have room. If other programs fill it, wait for them.
+
+```bash
+ls -la /workspace/team/anglica/outputs/latch_presses_marked.json; nvidia-smi
+```
+
+3. A trial with one round over the pictures, to see that it reads the
+recordings (a few minutes, estimated). It saves nothing.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py /workspace/team/anglica/outputs/latch_presses_marked.json --test-from 70 --reader-epochs 1 --passes 1 --epochs 2
+```
+
+**Works:** `reading the pictures …`, seven lines `the stage reader …: learning
+from N pictures`, then the report. Its scores mean nothing yet. Look at its
+second line: 97 episodes, and `left out: no try that worked: 22, 25, 89`. If
+it says something else, stop and paste the report. `out of memory` on the GPU:
+add `--batch 32` here and in step 4.
+
+4. The full run (roughly a quarter of an hour if the GPU is free, estimated
+from sheet 34's speed and the timing here). The printout also goes to a file,
+every number to a JSON file, the add-on to the folder `outputs/addon`.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py /workspace/team/anglica/outputs/latch_presses_marked.json --test-from 70 --json /workspace/team/anglica/outputs/addon.json --output /workspace/team/anglica/outputs/addon | tee /workspace/team/anglica/outputs/addon.txt
+```
+
+**Works:** the same lines, and `wrote …/addon.json and …/addon` at the end.
+`… exists; choose a new --output`: an earlier run saved there already, so give
+this one another name.
+
+### How to read it (set before the run)
+
+Is the stage right? These numbers come first, the rest rests on them.
+
+| line | good | if not |
+|---|---|---|
+| `"handle out" too early in N of 97` | 3 or fewer. In such an episode the add-on stops helping before the latch gave | the pictures of the episodes it names come first |
+| `never in N` | 5 or fewer. There it could still push during the door's pull | the same |
+| `it came … s after the let-go` | 1 s or less in the median | the same |
+| the same lines `from a reader of the episodes before 70 only` | at most 1 of 29 too early, at most 2 never. The box stood elsewhere from 70 on | the reader leans on where the box used to stand: new recordings should move the box more |
+
+Is the command right? The table gives how far each row's command is from
+yours. `+ the skins and the picture` is the add-on; `+ the skins` is sheet
+35's under the same limits; `+ the skins and the true stage` is told the stage
+from your marks, the best a picture could do. Under 1 mm (0.4 N) does not
+count.
+
+| line | good | if not |
+|---|---|---|
+| in front of the latch, the add-on against `GR00T's targets alone` | closer by 1 mm or more | the picture gives nothing there |
+| pressing, the add-on against `+ the skins` | not farther off by 1 mm or more | the picture disturbs the press; compare with the row of the true stage to see whether a wrong stage does it |
+| the door's pull, `still pushes`, the add-on's row | 5 % or less | the handle was read out late or never: the first table |
+| `standing still in front of the latch` | 5 mm or more on over half of the frames: with the arm and GR00T's targets at rest it still pushes forward. How far that takes the arm, only the robot shows | it learned to push only while the arm moves. Then a slow forward move, until the skins touch, has to be built before the robot |
+| pressing, the add-on against `the picture's, targets hidden` | no mark | much closer: the score rests on GR00T's targets being right, so expect less on the robot |
+
+The first table is for you to choose from: in the door's pull, `sideways
+(90 %)` and `ahead` say how far your own command stood away from the
+fingertips. If 15 mm (6 N) is too little to open the door, or more than you
+want, `--side-mm` sets it.
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/addon.txt`. Keep the JSON file
+and the folder `addon` there.
+
+**Then:** the numbers go into this sheet's Result and ROADMAP F8.
+- All good: a plan for the robot side (F8 step 4; ask first), the add-on
+  beside GR00T under the push cap, with the skins and the picture live.
+- Only `standing still` not good: the slow forward move first.
+- The stage not good: the named episodes' pictures before anything else.
+
+**Tried before on a drawn recording** (2026-12-31; 12 short episodes with a
+drawn latch and handle and made-up skins, on a CPU; the script that drew them
+is not in the repository). The stage was read right on 98 % of the frames or
+more and never too early. In mm off the drawn command, the add-on against
+GR00T alone in front of the latch: +0.1 and −6.0; against the skins alone in
+the press: 3.8 and 6.7, and in the pull: 1.0 and 10.4. Standing still it added
+7 mm. Real pictures are harder. It has not run on your recordings or on a GPU.
