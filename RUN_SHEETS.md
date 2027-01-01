@@ -3054,13 +3054,13 @@ How to read it:
 ## Sheet 25 · Before the first real press of the latch: the arm, the skins, the latch (robot PC; ROADMAP F8, F11)
 
 **Mostly optional for the current plan (owner, 2026-12-29).** The robot's
-model is trained on the recordings, so after step 1's files three steps are
+model is trained on the recordings, so after step 1's files two steps are
 needed: steps 2 and 7, the skins' topics and a minute of them at rest, to
 read them live (ROADMAP F9; for step 7 close the gripper as in step 6, whose
-arm script is not needed), and step 11, the latch's release force (no
-robot), for the push cap's value (ROADMAP F3). The rest (Part A, Part B's
-other steps, step 12) measures what the simulated models assume: run it if
-a model trained in simulation is to run on the robot.
+arm script is not needed). Step 11, the latch's release force, was the third:
+the recordings have given it since (sheet 37, 2027-01-01). The rest (Part A,
+Part B's other steps, Part C) measures what the simulated models assume: run
+it if a model trained in simulation is to run on the robot.
 
 **Why (2026-12-21).** A corrector for the button press, `arm_r36_s2`, passes in
 simulation with the friction sheet 24 found (Notion, back-off results log,
@@ -3272,7 +3272,12 @@ PC): for each hold take the median of the skins' rows and of `gap_x_mm` in
   `ext_torque` sensor those columns are blank: use `gap_x_mm`, which the
   friction makes late.
 
-### Part C · The latch (step 11 needed, step 12 optional)
+### Part C · The latch (optional; step 11 since 2027-01-01)
+
+Sheet 37 read the release force from the recordings: 5 to 10 N with the
+fingertips at the lower edge of the red part, much more where they stood higher
+up or beside its middle. Whether the place is the reason a finger can tell:
+press the red part at its lower edge, then higher up.
 
 11. **Release force and travel, no robot.** The box as in the recordings, the
 handle in. A latch fixed on the door cannot go on the scale, so the scale goes
@@ -4678,8 +4683,8 @@ in the run before). No scale: the push is the joint torques'.
   after a command farther ahead than this cap lets through). 20 mm gives 2 N
   more and reaches 21.5 N after a pull back. The owner picked 15 mm,
   `max_push_lead_m: 0.015` (2026-12-29; ROADMAP F3 step 5), with 20 mm the
-  step up if presses stall with the cap acting; sheet 25 step 11 would tell
-  beforehand whether 15 mm is enough for the latch.
+  step up if presses stall with the cap acting. What the latch needs: sheet
+  37's last part (2027-01-01).
 - The summary's "0 hold(s) read" and "no external joint torques" count
   scale readings only; the torques were read in every hold (the message's
   known bug).
@@ -5338,8 +5343,8 @@ fingertips, held at the 15 mm cap:
 So 14 of the 97 opened it within the 15 mm cap, and 11 to 13 N is about what a
 press under it reaches, not the 14 to 19.5 N of sheet 32 (corrected there).
 14 is the least: in the other 83 your command went past the cap, which does not
-say that it had to. Whether 15 mm opens it every time, the scale tells (sheet
-25, step 11).
+say that it had to. Whether 15 mm opens it every time: sheet 37's last part
+(2027-01-01).
 
 Held to the cap, your command stood 13.4 mm ahead at the first touch and 15.0
 after it. So a push that learns from it will stand at the cap nearly all the
@@ -5383,8 +5388,8 @@ and in front of the latch nothing goes on. Both are built now, with better
 labels. This sheet trains the add-on again and scores it on episodes it never
 saw. Nothing moves.
 
-**Run (2027-01-01): steps 1 to 5 are done**, step 6 is open. The result is at
-the end of this sheet.
+**Run (2027-01-01): steps 1 to 5 are done**, step 6 is not needed any more. The
+result is at the end of this sheet.
 
 **What is new.**
 1. *A slow forward move.* The picture says "at the latch", nothing touches and
@@ -5466,9 +5471,9 @@ cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py 
 
 **Works:** the same lines, and `wrote …/addon2.json and …/addon2` at the end.
 
-6. Not needed for this run, but before the robot: the scale on the latch, sheet
-25 step 11. No robot, any time. Five readings of the force at which the handle
-pops out.
+6. Optional since 2027-01-01 (the result's last part). The scale on the latch,
+sheet 25 step 11. No robot, any time. Five readings of the force at which the
+handle pops out.
 
 ### How to read it (set before the run)
 
@@ -5539,9 +5544,10 @@ latch; not in the repository), with this repository's rule in the loop:
 
 **Result (2027-01-01, owner, original GPU PC): the add-on presses like you as
 far as the 15 mm cap lets it, and it has learned the door's pull. The handle
-was out when the picture ended a push (the pictures, below). Open: does 15 mm
-open the latch?** Steps 2 to 5 read 96 episodes, 48,277 frames; 22, 25, 78 and
-89 are left out. The full run by the marks above:
+was out when the picture ended a push. With the fingertips at the lower edge of
+the red part 15 mm opens the latch about 8 times in 10, 20 mm more than 9 times;
+higher up neither does (the last two parts).** Steps 2 to 5 read 96 episodes,
+48,277 frames; 22, 25, 78 and 89 are left out. The full run by the marks above:
 
 | line | mark | full run | |
 |---|---|---|---|
@@ -5582,7 +5588,7 @@ How far each row's command is from yours (mm):
   while you still pressed. The pictures (below) show that it was right.
 - *15 mm.* By the time the picture saw the handle out your command had gone
   past 15 mm in 86 of 95. Your hand moves fast, so that does not say that the
-  latch needs more; the force until then, or the scale (step 6), does.
+  latch needs more; the push when it opened does (the last part).
 - *The slow move* would have begun before the press in 19 episodes, 9.8 mm in
   front and 9.4 mm beside (medians), where you paused to aim. Over 10 mm beside
   it would press next to the latch. A longer wait avoids most of that (below).
@@ -5598,10 +5604,10 @@ your let-go: the 5 and 44 above, and 6 that end on the frame of the let-go. Two
 pictures each: the one before the first sure reading, and the one where the push
 ends.
 
-- *The handle was out in 54 of 55*, in all five "too early" ones too. So the
-  first mark of the table is met. In 79 the fingertips had moved away and the
-  latch stood outside the cut, so it is not seen. In the other 41 episodes the
-  push would end after your let-go.
+- *The handle was out in all 55*, in the five "too early" ones too. So the
+  first mark of the table is met. (In 79 the latch stood outside the cut; the
+  second check's full pictures, frames 170 and 172, show the handle out.) In the
+  other 41 episodes the push would end after your let-go.
 - *The reading comes late, not early:* in 30 of the 55 the handle was already
   out in the picture before the first sure one. In 23 it was still in, in 2 just
   coming out.
@@ -5612,12 +5618,10 @@ ends.
   25 episodes (the pictures' 160 ms taken off), the click came 0.8 s before to
   0.7 s after (10 to 90 %), within 0.15 s in 3 of 24. So the 8.0 N at the click
   (sheet 27) is not the force that opens the latch.
-- *The hardest push until the picture said "out"*, by the joint torques: 9.1,
-  11.7, 17.2, 20.6 and 24.1 N (10, 25, 50, 75, 90 %); at most 10 N in 18 of 96,
-  at most 13 N in 28, the least 6.2 N. Just before the touch, where it should be
-  0, it read 0.9 N (−0.5 to 5.4). Your hand pushed on and the reading comes
-  late, so these are upper bounds. They do not show that 15 mm is enough: it
-  gives about 8 to 12 N, held still (sheet 32).
+- *The hardest push until the picture said "out"*, by the joint torques: 17.2 N
+  in the median (9.1 to 24.1), at most 13 N in 28 of 96. Your hand pushed on and
+  the reading comes late, so this is too high; the second check reads it at the
+  right picture.
 
 *The slow move's wait.* On your recordings, and on the small arm model (GR00T 3
 to 20 mm short, a latch that gives at 4.5 to 7.5 N): the last four columns say
@@ -5633,5 +5637,54 @@ how often it opens when GR00T stays there for so long.
 A wait of 1 s looks best (`Rule.still_s`; no new training). Not changed yet: the
 owner decides.
 
-Next: the push and the lead at the very picture where the handle comes out, by a
-second check that reads only. It may spare the scale (step 6).
+**The push at the very picture where the handle comes out (2027-01-01,
+owner).** A second check that reads only (not in the repository) found that
+picture in all 96 episodes, by the near-white handle (right in all 30 pairs it
+drew), and read the joint torques there, the pictures' 160 ms taken off. Set
+before it ran, for the hardest push until then in the median of the slow presses
+(rising by 15 N a second or less): up to 8 N, 15 mm is enough; 8 to 12 N, 20 mm
+is better; over 12 N, 15 mm does not open it.
+
+- *8.3 N, so 20 mm is better.* That is the median of the 49 slow presses (10 to
+  90 %: 5.4 to 18.1 N); 23 needed at most 8 N, 36 at most 10, 41 at most 12. In
+  all 96 it is 9.0 N (5.6 to 17.7). The command stood 22.7 mm ahead by then, the
+  arm still moving; at most 15 mm in 8 of the 49.
+- *Episodes 70 to 88 are another case:* 18.2 N (12.7 to 34.9), over 12 N in 16
+  of the 18. The other 78: 8.6 N (5.5 to 11.7); the 42 slow ones among them
+  7.4 N (5.3 to 10.2), never over 11.5.
+- *Where the fingertips press makes the difference, a candidate.* At the lower
+  edge of the red part, the end away from the handle, it opens easily. In most
+  of 70 to 88 they stand higher up on it, or beside its middle. In the 38
+  episodes whose pictures show it, the less red is seen above the fingertips,
+  the harder the push (rank correlation −0.78): 1.7 to 9.4 N in the 17 with most
+  of it in sight, 5.3 to 35.4 in 11 between, 14.5 to 46.8 in the 10 with less
+  than half. In 84, of the hard block, they stand at the lower edge, and it
+  opened at 7.8 N, which speaks against the box's new place as the cause. To
+  settle it, press the red part with a finger, at its lower edge and higher up.
+
+What a cap opens: by the push of sheet 32's holds coming forward, taken as
+evenly spread over its range, against those 42 presses; and on the small arm
+model with the same forces and a wait of 1 s.
+
+| cap | its push, held still | opens, at the lower edge | on the arm model | over 20 N there | opens 70 to 88 |
+|---|---|---|---|---|---|
+| 15 mm (now) | 7.6–11.7 N | 80 % | 85 % | 4 % | 6 % |
+| 18 mm | 8.8–12.9 N | 92 % | 92 % | 6 % | 8 % |
+| 20 mm | 9.6–13.7 N | 96 % | 96 % | 7 % | 10 % |
+| 25 mm | 11.6–15.7 N | 100 % | 100 % | 8 % | 15 to 20 % |
+
+- *20 mm* stays under your 20 N coming forward; after a pull back the arm held
+  21.5 N there (sheet 32). Over 20 N in the model is the hit on the end stop
+  when the latch gives. The learned lead ends at 15 mm, so 20 needs one more
+  training, with `--cap-mm 20`. Not changed yet: the owner decides.
+- *Higher up on the red part* hardly any press under your 20 N opens it. So the
+  first robot runs need the box as in episodes 0 to 69 or 90 to 99, and new
+  recordings the fingertips at the lower edge.
+- *The scale is not needed for this any more* (step 6): the latch's push and the
+  cap's are both read from the same joint torques.
+- *The add-on's reading comes late:* its first sure "out" 0.3 s after that
+  picture in the median, 0.8 s or more in 29 of 96. It would push on that long
+  with the handle out.
+- *The skins felt nothing in the 0.3 s before* in 11 episodes (3, 4, 15, 16, 19,
+  60, 69, 72, 74, 76, 90). There the slow forward move would do the press, up to
+  the cap.

@@ -1527,10 +1527,17 @@ established so far — verify before contradicting them:
   the handle is already out at the hardest push. So the push of the tries that
   worked (19.3 N, sheet 30) says more than the latch needs, and no label may
   take the handle to be in until then. 14 of the 97 opened it with the command
-  at most 15 mm ahead, two of them with 6.1 and 7.4 N at their hardest. The
-  release force itself is still to be measured (sheet 25 step 11). In episode
-  78 the listed try missed, and the press that opened the latch is not in the
-  list: sheet 27's marks count 78 as worked, sheet 37 corrects them.
+  at most 15 mm ahead, two of them with 6.1 and 7.4 N at their hardest. In
+  episode 78 the listed try missed, and the press that opened the latch is not
+  in the list: sheet 27's marks count 78 as worked, sheet 37 corrects them.
+- **Where the fingertips press the red part decides the push the latch takes
+  (2027-01-01, owner, RUN_SHEETS sheet 37; that the place is the cause is a
+  candidate).** By the joint torques at the wrist picture where the handle comes
+  out: 7.4 N (10 to 90 %: 5.3 to 10.2) in slow presses, the fingertips at its
+  lower edge; 18 N (12.7 to 34.9) in episodes 70 to 88, where most stand higher
+  up on it or beside its middle. Held still, a 15 mm cap gives 7.6 to 11.7 N,
+  20 mm 9.6 to 13.7, so higher up it hardly ever opens. A policy trained on all
+  100 episodes learns both places.
 - **Under the 15 mm cap there is nothing to learn about how hard to push
   (2027-01-01, owner, RUN_SHEETS sheet 37).** In 86 of 95 presses the
   operators' command had gone past 15 mm before the handle was seen out. So a
@@ -1539,8 +1546,8 @@ established so far — verify before contradicting them:
   12.6 mm) and in the door's pull (5.4 against 10.9). Another cap may change
   that. The stage reader now says "handle out" before the let-go in 49 of 96
   episodes, in 5 of them before the listed press, and it is right: the owner's
-  pictures show the handle out at the end of 54 of the 55 pushes that end by the
-  let-go (in 79 the latch is outside the cut). The listed presses begin late.
+  pictures show the handle out at the end of all 55 pushes that end by the
+  let-go. The listed presses begin late.
 - **The skins' click is not the moment the latch gives (2027-01-01, owner,
   RUN_SHEETS sheet 37).** In the 25 episodes where the wrist pictures show when
   the handle came out, the click of `latch_presses.py` came 0.8 s before it to
