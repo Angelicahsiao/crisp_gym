@@ -1531,6 +1531,15 @@ established so far — verify before contradicting them:
   release force itself is still to be measured (sheet 25 step 11). In episode
   78 the listed try missed, and the press that opened the latch is not in the
   list: sheet 27's marks count 78 as worked, sheet 37 corrects them.
+- **Under the 15 mm cap there is nothing to learn about how hard to push
+  (2027-01-01, owner, RUN_SHEETS sheet 37).** In 86 of 95 presses the
+  operators' command had gone past 15 mm before the handle was seen out. So a
+  network trained on them pushes to the cap, as well as a fixed 15 mm does (3.5
+  and 3.4 mm off on unseen episodes). It is needed sideways (8.9 against
+  12.6 mm) and in the door's pull (5.4 against 10.9). Another cap may change
+  that. The stage reader now says "handle out" earlier: before the let-go in 49
+  of 96 episodes, in 5 of them before the listed press. Whether the handle was
+  out there is not checked yet, and no mark counts it.
 - **What the add-on needs on the robot, and why it has to know the stage
   (owner, 2026-12-31).** The rule above is out: the fingertips sometimes stop
   within 3 cm in front of the latch, where nothing touches yet, and the door's
