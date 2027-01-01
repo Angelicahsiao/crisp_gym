@@ -56,6 +56,8 @@ ROS_FREE = [
     # import torch and av only once they read videos and train
     SCRIPTS / "latch_camera_check.py",
     SCRIPTS / "train_addon.py",
+    # reads what the add-on wrote on the robot
+    SCRIPTS / "addon_log.py",
     # imports ROS (crisp_gym.envs) only after parsing, so --help works without it
     SCRIPTS / "rest_offset_live.py",
     # imports rclpy only after parsing, too
@@ -131,6 +133,7 @@ def test_every_script_is_listed_or_excluded_on_purpose():
         "addon_report.py",
         "addon_live.py",
         "addon_replay.py",
+        "addon_run.py",
     }
     listed = {p.name for p in ROS_FREE} | {p.values[0].name for p in NEEDS_MORE}
     on_disk = {p.name for p in SCRIPTS.glob("*.py")}

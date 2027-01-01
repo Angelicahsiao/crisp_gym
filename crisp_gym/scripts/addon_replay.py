@@ -8,8 +8,8 @@ what would come of it. Three questions the recordings can answer:
     fingertips stood then, seen from where the press that worked began; one
     that starts beside it would press beside the latch, as the misses did
   are 2 s enough for a push? How long the operators took to their hardest
-  is the 15 mm cap enough? How far the operators' command had gone before the
-    picture saw the handle out: at most 15 mm there, and the cap is enough
+  is the push cap enough? How far the operators' command had gone before the
+    picture saw the handle out: no farther than the cap there, and it is
 Runs on: any machine.
 Imports: numpy; beside this file addon_live.py and addon_stages.py.
 Tested by: tests/test_addon_replay.py.

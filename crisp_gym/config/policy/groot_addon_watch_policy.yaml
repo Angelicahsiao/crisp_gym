@@ -1,0 +1,36 @@
+# GR00T drives alone, under the add-on's push cap, and the add-on only writes
+# down what it would do: for a first run on the robot, and as the "without" of
+# a comparison. The same as groot_addon_policy.yaml but for `watch`; what the
+# settings mean is written there, and a test keeps the two alike (ROADMAP F8;
+# RUN_SHEETS sheet 39).
+name: "addon_policy"
+
+watch: true
+
+addon: "outputs/addon3"
+log_dir: "outputs/addon_runs"
+
+skins: ["tactile_left", "tactile_right"]
+torques: "ext_torque"
+
+controller:
+  task.k_pos_x: 400.0
+  task.k_pos_y: 400.0
+  task.k_pos_z: 400.0
+  use_friction: false
+
+threads: 2                     # CPU threads of the add-on's two networks
+
+action_repr: "relative"
+state_input: "relative_wrt_start"
+compose_mode: "coupled"
+device_max_width: 0.05
+reference_width: 0.05
+n_action_steps: null           # null: the full chunk, 40 steps or 2.7 s
+num_inference_steps: null
+scheduler: null
+target_to_euler: false
+invert_gripper: false
+pad_missing_images: false
+log_actions: 0
+async_inference: false

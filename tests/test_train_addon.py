@@ -12,8 +12,9 @@ ends once the handle is out; what it adds sideways and back in the door's pull
 stays inside the limit, and what it may not do there counts as an error; a
 handle taken for out too early is named, and costs the press, while one seen
 out during the press does not; the JSON; nothing written to the dataset; a
-taken --output stops the run at its start. With torch: the saved add-on, read
-back, gives the same commands, and one saved before this rule is refused.
+taken --output stops the run at its start; the add-on saved learned from every
+episode, and says how large the camera's pictures were. With torch: a whole run
+saves one that addon_run.py reads.
 """
 
 import hashlib
@@ -235,7 +236,7 @@ def test_what_the_operators_asked_is_the_next_command_as_recorded(tmp_path):
     np.testing.assert_allclose(data["asked"][rows[f]], PULL, atol=1e-4)
 
 
-@pytest.mark.parametrize("cap_mm", [15.0, 8.0])
+@pytest.mark.parametrize("cap_mm", [20.0, 8.0])
 def test_a_press_is_to_go_as_far_as_the_operators_command_went_in_it(tmp_path, cap_mm):
     args, data, rule, act = _loaded(_write(tmp_path)[0], "--cap-mm", str(cap_mm))
     want = ta.wanted(data, act, rule)
@@ -331,7 +332,7 @@ def test_the_push_goes_as_far_as_the_skins_say_and_ends_with_the_handle_out(tmp_
     far = np.array([_far(e, i) for e in (0, 1, 2, 4, 6, 9, 11) for i in (0,)])
     far = np.r_[far, [_far(e, i) for e in MISSED for i in (0, 1)]]
     assert rows["nothing"]["push"]["mean_mm"] == pytest.approx(-far.mean(), abs=0.5)
-    assert rows["plain"]["push"]["mean_mm"] == pytest.approx(15.0 - far.mean(), abs=0.1)
+    assert rows["plain"]["push"]["mean_mm"] == pytest.approx(20.0 - far.mean(), abs=0.1)
     assert (short["nothing"], short["plain"]) == (r["episodes"], 0)
     # in the door's pull the plain push adds nothing, and the skins look as in a press
     assert rows["plain"]["pull"] == rows["nothing"]["pull"]
@@ -444,27 +445,30 @@ def test_a_taken_output_stops_the_run_at_its_start(tmp_path, monkeypatch):
         ta.main([str(report), "--output", str(tmp_path / "taken")])
 
 
-def test_the_saved_addon_gives_the_same_commands(tmp_path):
+def _output(tmp_path, *more):
+    """(the settings, where the add-on goes) for a small run that saves it."""
+    report, out = _write(tmp_path)[0], tmp_path / "addon"
+    return _args(report, "--output", str(out), "--side-mm", "9", "--folds", "2", *more), out
+
+
+def test_the_addon_to_keep_learned_from_every_episode(tmp_path, monkeypatch):
+    kept = []
+    monkeypatch.setattr(ta.on, "save", lambda *given: kept.append(given))
+    args, out = _output(tmp_path)
+    ta.run(args, lambda seed: Ridge(seed), Grey)
+    ((where, push, eyes, data, rule, _),) = kept
+    assert where == out and rule == lv.Rule(side_mm=9.0)
+    assert data["picture"] == [2, 2]  # twice what the reader saw: what the camera gives
+    alike = ta.final(data, ta.true_acts(data), rule, args, Ridge)
+    np.testing.assert_allclose(push.w, alike.w)
+    np.testing.assert_allclose(np.diff(eyes.level), 80.0, atol=6.0)  # it knows every stage
+
+
+def test_a_run_saves_an_addon_the_robot_can_read(tmp_path):
     pytest.importorskip("torchvision")
-    report, _ = _write(tmp_path)
-    out = tmp_path / "addon"
-    args, data, rule, act = _loaded(report, "--epochs", "2", "--output", str(out), "--side-mm", "9")
-
-    def reader():
-        return pic.StageReader(weights="none", epochs=1, batch=64, device="cpu")
-
-    pictures = np.random.default_rng(0).integers(0, 256, (30, 32, 32, 3), np.uint8)
-    eyes = reader().fit(pictures, np.arange(30) % 3, np.arange(30))
-    push = ta.final(data, act, rule, args, ta.rc.network(args))
-    ta.save(out, push, eyes, data, rule, args)
-    again, eyes_again, rule_again, meta = ta.restore(out, device="cpu")
-    np.testing.assert_allclose(ta.says(again, data, act), ta.says(push, data, act), atol=1e-4)
-    np.testing.assert_allclose(eyes_again.predict(pictures), eyes.predict(pictures), atol=1e-5)
-    assert rule_again == rule and (rule.cap_mm, rule.side_mm, rule.fps) == (15.0, 9.0, 15.0)
-    assert (meta["shrink"], meta["episodes"]) == (2, EPISODES - 2)
-    # one saved before this rule: its push goes on top of GR00T's target, and lets go with it
-    settings = json.loads((out / "corrector.json").read_text())
-    del settings["rule"]
-    (out / "corrector.json").write_text(json.dumps(settings))
-    with pytest.raises(SystemExit, match="sheet 37"):
-        ta.restore(out, device="cpu")
+    args, out = _output(tmp_path, "--epochs", "2", "--reader-epochs", "1", "--weights", "none")
+    ta.run(args, ta.rc.network(args), ta.reader(args))
+    _, eyes, rule, meta = ta.on.restore(out, device="cpu")
+    assert rule == lv.Rule(side_mm=9.0)
+    assert (meta["shrink"], meta["picture"], meta["episodes"]) == (2, [2, 2], EPISODES - 2)
+    assert eyes.predict(np.zeros((1, 1, 1, 3), np.uint8)).shape == (1, 3)

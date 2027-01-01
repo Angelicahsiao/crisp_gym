@@ -7,11 +7,12 @@ the handle out (addon_stages.py). It sees one picture and nothing else: no arm
 pose, no earlier picture. Each stage counts the same in training, however few
 pictures it has. In training the light, the camera's noise, and a little the
 framing and the distance vary; the stage of a picture stays the same.
-Runs on: the GPU PC (torch, torchvision, PyAV); one picture also on a CPU, in
-20 to 30 ms.
-Imports: numpy; beside this file addon_stages.py, latch_approaches.py (reading
-a video) and latch_finder.py (the weights, the changes of light); torch and
-torchvision only when a model is built, PyAV when a video is read.
+Runs on: the GPU PC (torch, torchvision, PyAV); the robot PC reads one picture
+at a time with it, on its CPU (torch, torchvision).
+Imports: numpy; beside this file addon_stages.py and latch_finder.py (the
+weights, the changes of light); torch and torchvision only when a model is
+built; latch_approaches.py and with it PyAV only when a video is read, which
+the robot PC never does.
 Tested by: tests/test_addon_picture.py.
 """
 
@@ -32,7 +33,6 @@ if __package__ in (None, ""):  # run as a script: make `crisp_gym` importable
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import addon_stages as st  # noqa: E402 - beside this file
-import latch_approaches as ap  # noqa: E402 - beside this file
 import latch_finder as lf  # noqa: E402 - beside this file
 
 MOVE, ZOOM = 0.08, 0.06  # how far a training picture is moved (of its size) and zoomed
@@ -64,6 +64,8 @@ def read_episode(
 
     The video may hold other episodes; this one starts `start_s` into it.
     """
+    import latch_approaches as ap  # beside this file; not on the robot
+
     at, got, images = {int(f): i for i, f in enumerate(frames)}, [], []
     for i, shot in ap.decode(path, start_s, fps, int(frames[0]), int(frames[-1])):
         if i in at:

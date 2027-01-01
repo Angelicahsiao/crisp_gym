@@ -110,9 +110,12 @@ max_target_step_deg: 5.0
 
 # Push cap (ManipulatorEnvConfig, util/safety.py): a target may lead the
 # MEASURED TCP by at most this along the fingertips, so the press is the
-# spring at this lead plus the steady force and the friction. 15 mm is the
-# owner's pick (2026-12-29, RUN_SHEETS sheet 32, on the RSG rig at 400 N/m):
-# a press reaches about 8-13 N, 19.5 N at most when the arm is pushed back.
+# spring at this lead plus the steady force and the friction. 20 mm is the
+# owner's pick (2027-01-01; 15 mm before): held still it opens the latch in
+# 96 % of the recorded presses, 15 mm in about 80 % (RUN_SHEETS sheet 37).
+# On the RSG rig at 400 N/m (sheet 32) a press coming forward reaches about
+# 10-14 N, and 21.5 N when the arm is pushed back into it: over the 20 N the
+# fingertips may take, so never push the arm back while it presses.
 # This env loads no Cartesian file, so that holds only with the controller at
-# 400 N/m; at 680 N/m it is up to about 24 N.
-max_push_lead_m: 0.015
+# 400 N/m; at 680 N/m it is up to about 27 N.
+max_push_lead_m: 0.020

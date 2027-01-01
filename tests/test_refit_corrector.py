@@ -38,7 +38,7 @@ from crisp_gym.util.safety import limit_push_lead  # noqa: E402
 
 FPS, FRAMES, EPISODES = 15, 90, 12
 TOUCH, PRESS, PULL = (30, 50), (33, 40, 47), (65, 75)  # frames: [on, off), start-hardest-end
-CAP = 15.0
+CAP = 20.0
 
 
 def _rot(e):
@@ -295,8 +295,8 @@ def test_at_the_latch_how_fast_the_command_leaves_does_not_count():
     want = np.array([[0, 0, -60.0], [0, 0, -60.0], [0, 0, -60.0]])
     got = np.array([[0, 0, -20.0], [0, 0, 5.0], [0, 0, -20.0]])
     s = rc.score(rc.tally(got, _table(want, [2, 2, 0], [1, 1, 1]), np.zeros(3, int), 1))
-    # both far behind the fingertips: no push, no error; still 5 mm ahead: 20 mm from no push
-    assert s["easing"]["off_mm"] == pytest.approx(np.sqrt((0 + 20.0**2) / 2))
+    # both far behind the fingertips: no push, no error; still 5 mm ahead: 25 mm from no push
+    assert s["easing"]["off_mm"] == pytest.approx(np.sqrt((0 + 25.0**2) / 2))
     assert s["other"]["off_mm"] == pytest.approx(40.0)  # the door's pull: every mm counts
 
 

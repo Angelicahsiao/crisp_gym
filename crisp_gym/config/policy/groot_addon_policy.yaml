@@ -1,0 +1,59 @@
+# GR00T with the add-on on top: GR00T drives, the add-on helps at the latch
+# (ROADMAP F8; RUN_SHEETS sheet 39). GR00T never gets the skins. The add-on
+# sees the wrist picture, the skins and GR00T's next targets, and changes only
+# the place of a target, never its orientation or the gripper.
+#
+# Its sibling groot_addon_watch_policy.yaml is the same with `watch: true`:
+# there GR00T drives alone, under the same push cap, and the add-on only writes
+# down what it would do. Run that one first. A test keeps the two alike.
+#
+#   python -m crisp_gym.scripts.deploy_policy \
+#       --env-config <an env with the wrist camera AND both skins> \
+#       --policy-config groot_addon_policy \
+#       --path <GR00T's .../checkpoints/last/pretrained_model>
+name: "addon_policy"
+
+watch: false
+
+# The folder train_addon.py --output wrote, copied to this machine. This path
+# and the next are seen from where the command is started.
+addon: "outputs/addon3"
+# Every run makes a folder in here, with a CSV per episode. Read it with
+#   python crisp_gym/scripts/addon_log.py outputs/addon_runs
+log_dir: "outputs/addon_runs"
+
+# The names of the two skins and of the external joint torques in the env
+# config (`sensor_configs`). The torques only give the log the push in newtons.
+skins: ["tactile_left", "tactile_right"]
+torques: "ext_torque"
+
+# What the cartesian controller must be set to, read before every episode; if
+# one differs, the policy stops before the arm moves. The push cap of 20 mm
+# was measured with these (sheet 32): 10 to 14 N held still, up to 21.5 N after
+# a pull back. At 680 N/m the same 20 mm push with about 21 to 27 N.
+controller:
+  task.k_pos_x: 400.0
+  task.k_pos_y: 400.0
+  task.k_pos_z: 400.0
+  use_friction: false
+
+threads: 2                     # CPU threads of the add-on's two networks
+
+# ── GR00T ────────────────────────────────────────────────────────────────────
+# Everything below goes to relative_lerobot_policy as it is. These are the
+# values of groot_se3_lerobot_policy.yaml, for a checkpoint trained with --se3;
+# what they mean is written there. For a default-mode checkpoint take those of
+# groot_lerobot_policy.yaml instead. With GR00T on a policy server add `server`.
+action_repr: "relative"
+state_input: "relative_wrt_start"
+compose_mode: "coupled"
+device_max_width: 0.05
+reference_width: 0.05
+n_action_steps: null           # null: the full chunk, 40 steps or 2.7 s
+num_inference_steps: null
+scheduler: null
+target_to_euler: false
+invert_gripper: false
+pad_missing_images: false
+log_actions: 0
+async_inference: false

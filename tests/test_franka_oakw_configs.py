@@ -59,8 +59,8 @@ def test_deploy_env_matches_the_recorded_data(name):
     assert env["use_relative_actions"] is False
     assert env["robot_config"]["has_effort_feedback"] is False  # would add 7 state dims
     assert env["max_target_step_m"] == 0.03 and env["max_target_step_deg"] == 5.0
-    # the owner's push cap, 15 mm at 400 N/m (2026-12-29, RUN_SHEETS sheet 32)
-    assert env.get("max_push_lead_m") == 0.015
+    # the owner's push cap, 20 mm at 400 N/m (2027-01-01, RUN_SHEETS sheets 32 and 37)
+    assert env.get("max_push_lead_m") == 0.020
 
 
 def test_one_camera_topic_for_the_whole_family():

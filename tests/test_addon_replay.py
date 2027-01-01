@@ -102,7 +102,7 @@ def test_what_the_arm_went_by_itself_does_not_count_to_the_slow_move():
     # it stands, the move starts, then the arm comes in by itself over 40 mm: no giving up
     act, r = _all(_episode(0, stop=(40.0, 0.0)))
     k = START - 15
-    assert (act[k - 12 : START - 2] == lv.FORWARD).all()
+    assert (act[k - 5 : START - 2] == lv.FORWARD).all()  # it stood from k - 20 on
     assert (act[START - 2 : LET_GO] == lv.PUSH).all()
     assert r["presses"][0]["wait_s"] == 0.0
 
@@ -162,7 +162,7 @@ def test_how_far_the_command_went_before_the_handle_was_seen_out():
     assert ahead[1] == (pytest.approx(26.0), pytest.approx(26.0))
     assert ahead[2] == (pytest.approx(26.0), None)  # seen before the press: a wrong reading
     text = "\n".join(rp.describe(r))
-    assert "within 15 mm ahead in 0 of 3 presses" in text  # up to the hardest push
+    assert "within 20 mm ahead in 0 of 3 presses" in text  # up to the hardest push
     assert "saw the handle out in 1 of 2" in text
 
 

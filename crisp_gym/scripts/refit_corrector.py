@@ -468,7 +468,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("report", type=Path, help="the JSON latch_presses.py --json wrote")
     p.add_argument("--dataset", type=Path, help="the dataset (default: the one the report names)")
-    p.add_argument("--cap-mm", type=float, default=15.0, help="the robot's push cap, mm (15)")
+    p.add_argument("--cap-mm", type=float, default=20.0, help="the robot's push cap, mm (20)")
     p.add_argument("--margin-s", type=float, default=0.5, help="touch round a try, s (0.5)")
     p.add_argument("--merge-s", type=float, default=0.3, help="closer touches are one, s (0.3)")
     p.add_argument("--zero-s", type=float, default=1.0, help="untouched start, s (1.0)")

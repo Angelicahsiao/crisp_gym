@@ -1,18 +1,17 @@
 """What the add-on commands, step by step: the slow forward move, the push that holds, the pull.
 
-What it is: the run-time side of the add-on for GR00T (ROADMAP F8; no command
-line), once per step on top of GR00T's targets. train_addon.py runs the same
-code over the recordings (addon_replay.py). The robot does not run it yet: its
-loader is step 4.
+What it is: the rule of the add-on for GR00T (ROADMAP F8; no command line),
+once per step on top of GR00T's targets. The robot runs it (addon_run.py), and
+train_addon.py runs the same code over the recordings (addon_replay.py).
 Runs on: any machine.
 Imports: numpy; beside this file addon_stages.py (the live switch) and
 tactile_corrector.py (the order of the network's inputs).
 Tested by: tests/test_addon_live.py.
 
 By the stage the wrist picture shows, and the skins (owner, 2026-12-31):
-  in front of the latch  nothing touched, the fingertips still for half a
-                         second: the command goes on 15 mm a second from where
-                         it stands, until the skins touch, for 3 cm at most
+  in front of the latch  nothing touched, the fingertips still for a second:
+                         the command goes on 15 mm a second from where it
+                         stands, until the skins touch, for 3 cm at most
   pressing               touching, the handle in: the command goes on to the
                          push network's lead and stays there, however weak a
                          later reading, until the picture shows the handle
@@ -28,10 +27,12 @@ before the click (sheet 19). The push counts from the measured fingertips, not
 from GR00T's target: at 400 N/m the arm runs ahead of its command, so on the
 robot that target stands behind the fingertips, and a push added to it let go
 with it (sheet 36, the check). It grows 30 mm a second instead of jumping: on
-a small arm model a jump hit the latch's end stop with over 20 N in more than
-half of the presses, this in 1 to 6 %. And while the skins lose the touch for a
-moment, as when the latch gives, the command waits at the fingertips: standing
-on ahead it drove them into the end stop with 17 N there, waiting with 9.
+a small arm model, under the 20 mm cap, a jump hit the latch's end stop with
+over 20 N in 39 to 72 % of the presses, this in 1 to 6 % with a latch that
+gives at 4.5 to 7.5 N and in 12 to 15 % with one at 8 to 12 N. And while the
+skins lose the touch for a moment, as when the latch gives, the command waits
+at the fingertips: standing on ahead it drove them into the end stop with 17
+and 21 N there, waiting with 9 and 11.
 """
 
 from __future__ import annotations
@@ -58,9 +59,9 @@ class Rule:
     """The rule's settings, saved with the add-on; lengths in mm, times in s."""
 
     fps: float = 15.0
-    cap_mm: float = 15.0  # the robot's push cap (max_push_lead_m): the farthest the command leads
+    cap_mm: float = 20.0  # the robot's push cap (max_push_lead_m): the farthest the command leads
     side_mm: float = 15.0  # added sideways, and back in the door's pull, at most
-    still_s: float = 0.5  # the fingertips stand still: over so long
+    still_s: float = 1.0  # the fingertips stand still: over so long
     still_mm: float = 2.0  # they moved less than this
     forward_mm_s: float = 15.0  # the slow forward move
     far_mm: float = 30.0  # it ends this far on; they stop within 3 cm of the latch (owner)
@@ -131,8 +132,13 @@ class Live:
         self._failed: np.ndarray | None = None  # where a push or a move reached nothing
         self.leave()
 
+    @property
+    def rests(self) -> bool:
+        """A push or a move reached nothing: GR00T goes on alone until it is away from there."""
+        return self._failed is not None
+
     def leave(self) -> None:
-        """The slow forward move is over: the next one waits for half a second again."""
+        """The slow forward move is over: the next one waits again."""
         self._seen: list[np.ndarray] = []  # where the fingertips have been in front of the latch
         self._began: np.ndarray | None = None  # where the move began, or GR00T last led
         self._moving = 0  # its steps since then

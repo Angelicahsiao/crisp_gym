@@ -1,16 +1,17 @@
 """Train the add-on for GR00T on a Franka recording: it reads the wrist picture and the skins.
 
 What it is: ROADMAP F8 as the owner decided it on 2026-12-31; RUN_SHEETS sheet
-37 runs it. GR00T reads no touch and finds the latch itself. The add-on is a
+38 runs it. GR00T reads no touch and finds the latch itself. The add-on is a
 small model on top of it, 15 times a second; it knows from the wrist picture
 which stage it is, and addon_live.py says what it does in each. READ-ONLY for
-the dataset; --output saves the add-on. Nothing here runs on the robot.
+the dataset; --output saves the add-on. The robot runs it with addon_run.py.
 Runs on: the original GPU PC (torch, torchvision, PyAV; the dataset with its
 videos).
 Imports: beside this file addon_live.py (what the add-on does), addon_stages.py
 (the stages, the live switch), addon_replay.py (the rule over the recordings),
 addon_picture.py (the model that reads the picture), addon_report.py,
-refit_corrector.py (the frames, the push network, the scores),
+addon_run.py (saving it), refit_corrector.py (the frames, the push network,
+the scores),
 latch_approaches.py and latch_frames.py (the report, the videos),
 latch_presses.py, inspect_tactile.py, press_encoder.py, tactile_corrector.py;
 crisp_gym/util/rot6d.py; torch once it trains.
@@ -37,14 +38,13 @@ push to the cap in every press, which needs no network; and the true stage,
 the best a picture could do.
 
     python crisp_gym/crisp_gym/scripts/train_addon.py \
-        outputs/latch_presses_marked2.json --json outputs/addon2.json --output outputs/addon2
+        outputs/latch_presses_marked2.json --json outputs/addon3.json --output outputs/addon3
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +61,7 @@ import addon_live as lv  # noqa: E402 - beside this file
 import addon_picture as pic  # noqa: E402 - beside this file
 import addon_replay as rp  # noqa: E402 - beside this file
 import addon_report as ar  # noqa: E402 - beside this file
+import addon_run as on  # noqa: E402 - beside this file
 import addon_stages as st  # noqa: E402 - beside this file
 import inspect_tactile as it  # noqa: E402 - beside this file
 import latch_approaches as ap  # noqa: E402 - beside this file
@@ -182,6 +183,7 @@ def read_stages(
     for k, x in shots(rows.copy()):
         if images is None:
             images = np.empty((len(rows), *x.shape[1:]), np.uint8)
+            data["picture"] = [args.shrink * size for size in x.shape[1:3]]  # as recorded
         rows[n : n + len(k)], images[n : n + len(k)] = k, x
         n += len(k)
     rows, stage = rows[:n], data["stage"][rows[:n]]
@@ -401,7 +403,7 @@ def run(
     masks["push"] = (truth == lv.PUSH) & ~seen
     scores = score_rows(data, act, masks, rule, args, make)
     if args.output:
-        save(args.output, final(data, truth, rule, args, make), eyes, data, rule, args)
+        on.save(args.output, final(data, truth, rule, args, make), eyes, data, rule, args)
     counts = {"all": len(truth), "touching": int(data["touch"].sum())}
     counts["other"] = int((~np.any([masks[k] for k in ar.STAGES], axis=0)).sum())
     return {
@@ -419,48 +421,11 @@ def run(
     }
 
 
-# ---- the add-on on disk ----
-
-
-def save(
-    out: Path, push: Any, eyes: Any, data: dict, rule: lv.Rule, args: argparse.Namespace
-) -> None:
-    """Both models and all the robot needs to run them as here, in a new directory."""
-    import torch
-
-    same = ("camera", "shrink", "zero_s", "min_counts", "noise_k", "near_mm")
-    meta = {
-        "what": "add-on for GR00T (train_addon.py): what addon_live.Live asks it, mm, TCP frame",
-        "dataset": data["dataset"],
-        "episodes": len(np.unique(data["episode"])),
-        "rule": asdict(rule),
-        "stages": list(st.NAMES),
-        "switch": {"sure": st.SURE, "frames": st.SURE_FRAMES},
-        **{k: getattr(args, k) for k in same},
-    }
-    tc.save(push, out, meta)
-    torch.save(eyes.state(), out / "stage_reader.pt")
-
-
-def restore(path: Path, device: str | None = None) -> tuple[Any, Any, lv.Rule, dict]:
-    """(the push network, the stage reader, the live rule, the settings) that `save` wrote."""
-    import torch
-
-    push, meta = tc.load_model(path)
-    if "rule" not in meta:
-        raise SystemExit(
-            f"{path} is an add-on from before the live rule: its push goes on top of GR00T's"
-            " target and lets go with it (RUN_SHEETS sheet 36); train it again (sheet 37)"
-        )
-    state = torch.load(path / "stage_reader.pt", map_location="cpu", weights_only=True)
-    return push, pic.StageReader.restored(state, device), lv.Rule(**meta["rule"]), meta
-
-
 # ---- the command line ----
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command line: refit_corrector.py's and the picture's; the defaults are sheet 37's."""
+    """The command line: refit_corrector.py's and the picture's; the defaults are sheet 38's."""
     p = rc.build_parser()
     p.description = __doc__.split("\n\n")[0]
     p.add_argument("--output", type=Path, help="save the add-on in this new directory")
