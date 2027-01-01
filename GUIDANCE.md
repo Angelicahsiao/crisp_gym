@@ -66,6 +66,7 @@ long (81,000 characters); this table says where to read slowly.
 | controller configs, gains | HANDOFF §6 and the "Where the CIC gains come from" item of §7 |
 | force, torque, tactile, the audit | HANDOFF §7; USAGE §14; `RESEARCH_FORCE_TACTILE.md` |
 | GR00T or another VLA | HANDOFF §4c |
+| the add-on on top of GR00T | ROADMAP F8, "The design for the robot"; the `addon_*.py` rows in HANDOFF §2 |
 | tests, CI, lint | HANDOFF §5; the docstring of `tests/conftest.py` |
 | merging or repairing datasets | USAGE §6; the tool's row in HANDOFF §2 |
 
@@ -127,7 +128,7 @@ controllers: crisp_controllers (1 kHz) ◄─ crisp_py (50 Hz re-publish) ◄─
 | `crisp_gym/scripts` | entry points: robot, training, dataset tools, diagnostics | depends on the file; see CODE_REVIEW A1 |
 | `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py`, its rollouts `button_rollout.py`, its viewer `button_view.py`, the same task on the FR3 and the Franka Hand `fr3_button_task.py`, a pick-and-place task on them `fr3_pick_place.py`, its dataset writer `pick_place_dataset.py` and its rollouts `pick_place_rollout.py`, and the arm and controller both share `fr3_arm.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs; `button_view.py` a screen, or PyAV and EGL for `--video`; the `fr3_*.py` MuJoCo Menagerie's `franka_fr3` and `franka_emika_panda`; `fr3_pick_place.py` and `pick_place_rollout.py` PyAV and EGL for `--video`; `pick_place_dataset.py` lerobot only when writing; `pick_place_rollout.py` the deploy worker, scipy and lerobot only when a checkpoint runs |
 | `scripts/` (root) | `policy_server.py`, shell launchers | lerobot on the GPU PC |
-| `tests` | 57 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
+| `tests` | 84 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
 
 ### Where is it decided?
 
@@ -137,7 +138,7 @@ controllers: crisp_controllers (1 kHz) ◄─ crisp_py (50 Hz re-publish) ◄─
 | What is `action`? | `ActionConfig.definition`. Default `next_tcp_pose`, lookahead 1: the MEASURED pose one frame later, plus the measured gripper |
 | Where is the commanded pose? | `extra.target_cartesian` (source `robot.target_pose`). It moves only under Cartesian control; under FACTR joint teleop it is constant |
 | Who sets the loop rate? | `record/recording_manager.py::RecordingManager.record_episode`, for recording and for deployment. Not `env.step(block=...)`, not `control_frequency` |
-| Where are safety limits applied? | `envs/manipulator_env.py::ManipulatorCartesianEnv.step`: step limit, then workspace box. The maths is in `util/safety.py` |
+| Where are safety limits applied? | `envs/manipulator_env.py::ManipulatorCartesianEnv.step`: step limit, push cap, then workspace box. The maths is in `util/safety.py`. The policy `addon_policy` also holds its own push cap (`scripts/addon_live.py`) |
 | Where do controller gains come from? | the env YAML's `cartesian_control_param_config`. When it is `null` (every `dric_*` Franka env) the gains are the bring-up's `controllers.yaml` in crisp_controllers_demos. Never the dataset |
 | Which file does a config name load? | `config/path.py::find_config`: first match in `[crisp_py/config, crisp_gym/config]`. With `CRISP_CONFIG_PATH` set: its folders, then crisp_gym, then crisp_py |
 | Which config does an env name use? | `envs/manipulator_env_config.py::make_env_config`: a Python class in `STRING_TO_CONFIG` wins; otherwise `config/envs/<name>.yaml` |

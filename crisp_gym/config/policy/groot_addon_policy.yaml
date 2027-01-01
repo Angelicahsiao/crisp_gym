@@ -28,9 +28,10 @@ skins: ["tactile_left", "tactile_right"]
 torques: "ext_torque"
 
 # What the cartesian controller must be set to, read before every episode; if
-# one differs, the policy stops before the arm moves. The push cap of 20 mm
-# was measured with these (sheet 32): 10 to 14 N held still, up to 21.5 N after
-# a pull back. At 680 N/m the same 20 mm push with about 21 to 27 N.
+# one differs, the run ends there (the arm has only homed by then). The push
+# cap of 20 mm was measured with these (sheet 32): 10 to 14 N held still, up to
+# 21.5 N after a pull back. At 680 N/m the same 20 mm push with about 21 to
+# 27 N.
 controller:
   task.k_pos_x: 400.0
   task.k_pos_y: 400.0

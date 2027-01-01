@@ -185,7 +185,7 @@ class AddonPolicy(Policy):
         self.log.close()
         self.groot.shutdown()
 
-    # ---- before the arm moves ----
+    # ---- before GR00T drives ----
 
     def _begin(self) -> None:
         """Nothing known yet of an episode."""

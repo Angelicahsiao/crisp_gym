@@ -12,7 +12,7 @@ with `watch` GR00T drives alone under the cap while the log says what the
 add-on would do; a failed add-on is off until the next episode, a stopped
 camera or skin keeps it still, and the cap holds all the while; without a
 measured pose nothing is sent; a new episode starts both afresh; an env, a
-camera or a controller it was not made for is refused before the arm moves;
+camera or a controller it was not made for is refused before GR00T drives;
 the two policy files differ in `watch` alone.
 """
 

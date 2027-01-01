@@ -1061,7 +1061,7 @@ max_target_step_deg: 5.0
 
 # how far a target may lead the MEASURED TCP along the fingertips, metres;
 # null = no cap; under impedance control that lead pushes. Deploy envs only.
-max_push_lead_m: null
+max_push_lead_m: 0.020
 ```
 
 - **No floor by default.** A robot on a mobile base or at a table edge can
@@ -1074,12 +1074,14 @@ max_push_lead_m: null
   Several cuts per episode mean the arm is being slowed on purpose — check the
   model before raising the limit. It is measured target-to-target, so it does
   not cap the target-minus-measured gap that carries the contact force.
-- **The push cap** (since 2026-12-28) is set nowhere yet: RUN_SHEETS sheet 31
-  puts the candidate at 0.04 m, and the value waits for the latch's release
-  force (sheet 25 Part C) and a scale check on the robot (sheet 32). Set it
-  in deploy envs only, so recordings stay uncapped. A target that leads the
-  measured fingertips by more than the cap is pulled back along them;
-  sideways and backwards stay as asked. The first cut of an episode logs
+- **The push cap** (since 2026-12-28) is off by default, and 0.020 m in the
+  two Franka deploy envs (owner, 2027-01-01). That is for a controller at
+  400 N/m without friction compensation: held still it pushes 10 to 14 N, up
+  to 21.5 N after a pull back (RUN_SHEETS sheet 32; why 20 mm: sheet 37). At
+  680 N/m the same lead pushes 21 to 27 N. Set it in deploy envs only, so
+  recordings stay uncapped. A target that leads the measured fingertips by
+  more than the cap is pulled back along them; sideways and backwards stay as
+  asked. The first cut of an episode logs
   `Push cap acted`; the next `reset` logs
   `Push cap acted in N of M steps of the last episode`. It compares with the
   measured pose on purpose (that lead is what pushes), and caps neither the
@@ -1171,6 +1173,43 @@ sees it, so the deploy env keeps the camera's own resolution:
 `config/envs/dric_franka_oakw_deploy_groot.yaml` sets `resolution: [800, 1280]`.
 `bash scripts/check_trained_groot.sh <run>` prints the geometry a checkpoint
 will apply.
+
+### Deploy GR00T with the add-on
+
+The policy `addon_policy` runs the add-on that `train_addon.py` saved (§15) on
+top of GR00T. GR00T drives as above and never gets the skins. 15 times a second
+the add-on reads the wrist picture, both skins and GR00T's next targets, and may
+change the place of GR00T's target, never its turning or the gripper. Tested on
+fakes, not run on the robot; RUN_SHEETS sheet 39 has the steps for the robot PC.
+
+| policy config | who drives |
+|---|---|
+| `groot_addon_watch_policy` | GR00T alone; the add-on logs what it would do. Run it first |
+| `groot_addon_policy` | GR00T, with the add-on's help at the latch |
+
+- **It needs** the folder `train_addon.py --output` wrote (`addon:`; from
+  RUN_SHEETS sheet 38 on), and an env with that camera at that size and both
+  skins as sensors (`skins:`, 72 taxels each). GR00T's state stays the pose and
+  the gripper: only these two in the env's `observations_to_include_to_state`,
+  and `has_effort_feedback: false`.
+- **The controller** has to be as the cap was measured: 400 N/m and
+  `use_friction: false` (`controller:`). Both are read before every episode; if
+  they differ the run ends there, the arm having only homed.
+- **The cap** is the add-on's own, 20 mm. It holds whoever drives, whatever
+  the env's `max_push_lead_m` says.
+- **If the add-on fails**, or the camera or a skin brings nothing new for 0.3 s,
+  GR00T drives alone, under the same cap.
+- **The rest of the config is GR00T's**, as in `groot_se3_lerobot_policy`. For
+  a default-mode checkpoint put the values of `groot_lerobot_policy` there; for
+  a policy server add `server`.
+
+Every run makes a folder in `outputs/addon_runs` with a CSV per episode, a row
+per frame. This prints the newest run: the loop's rate, when the picture showed
+the latch and the handle out, every slow move and push, and how each ended.
+
+```bash
+python crisp_gym/scripts/addon_log.py outputs/addon_runs
+```
 
 ---
 
@@ -2457,10 +2496,11 @@ handle out), and the stage decides what the command does over GR00T's targets
 (`addon_live.py`): it goes on slowly in front of the latch until the skins
 touch, pushes and holds until the handle is out, and goes sideways and back in
 the door's pull. `--side-mm` holds what is added sideways and back, `--near-mm`
-says how near the latch it starts. The dataset is only read; `--output` saves
-the add-on in a new folder. Nothing runs it on the robot yet. RUN_SHEETS sheet
-37 runs it and says how to read the report.
+says how near the latch it starts, `--cap-mm` is the robot's push cap (20). The
+dataset is only read; `--output` saves the add-on in a new folder, which the
+policy `addon_policy` runs on the robot (§9 "Deploy GR00T with the add-on").
+RUN_SHEETS sheet 38 runs the training and says how to read the report.
 
 ```bash
-python crisp_gym/scripts/train_addon.py latch_presses_marked2.json --json addon2.json --output addon2
+python crisp_gym/scripts/train_addon.py latch_presses_marked2.json --json addon3.json --output addon3
 ```

@@ -4524,9 +4524,10 @@ then two runs at 400 N/m with a 20 mm cap (below). The owner took the joint
 torques as the force (2026-12-29), so no scale was read. The cap held the
 command 20.0 mm ahead of the arm however far it was pulled; what a cap
 allows depends on how the arm got there, and the owner picked 15 mm
-(2026-12-29, "Result, the last run"). Tested on fakes first
-(`tests/test_push_cap_live.py`: an FR3 at `open_pose` under a 400 N/m
-controller with a steady 2 N, the joint torques through its Jacobian).
+(2026-12-29, "Result, the last run"), then 20 mm (2027-01-01, sheet 37).
+Tested on fakes first (`tests/test_push_cap_live.py`: an FR3 at `open_pose`
+under a 400 N/m controller with a steady 2 N, the joint torques through its
+Jacobian).
 
 **Result, run A (2026-12-29 07:28 UTC): the start worked, one pull, no
 scale reading typed.** In `outputs/sheet32/no_cap/20261229_072801`. Step 2's
@@ -4681,10 +4682,9 @@ in the run before). No scale: the push is the joint torques'.
   the latch with the command at most 15 mm ahead pushed 11 to 13 N at their
   hardest, medians; the 19.3 N of all the tries that worked, sheet 30, came
   after a command farther ahead than this cap lets through). 20 mm gives 2 N
-  more and reaches 21.5 N after a pull back. The owner picked 15 mm,
-  `max_push_lead_m: 0.015` (2026-12-29; ROADMAP F3 step 5), with 20 mm the
-  step up if presses stall with the cap acting. What the latch needs: sheet
-  37's last part (2027-01-01).
+  more and reaches 21.5 N after a pull back. The owner picked 15 mm
+  (2026-12-29), and 20 mm once sheet 37's last part had shown what the latch
+  needs: `max_push_lead_m: 0.020` (2027-01-01; ROADMAP F3 step 5).
 - The summary's "0 hold(s) read" and "no external joint torques" count
   scale readings only; the torques were read in every hold (the message's
   known bug).
@@ -4916,7 +4916,8 @@ scattered by 2 mm on each axis:
 ## Sheet 35 · The add-on refitted on your recordings: do the real skins help it press (original GPU PC; ROADMAP F8, step 3)
 
 **Done (2026-12-31): nothing left to run here.** The add-on's training is sheet
-36, `train_addon.py`.
+38, `train_addon.py`. To run this sheet again as it was, add `--cap-mm 15`: the
+default is 20 since 2027-01-01.
 
 **Why (2026-12-31).** GR00T gets no touch, and the add-on, a small tactile
 model on top of it, adds the push (owner). So far it was fitted in simulation
@@ -5103,7 +5104,8 @@ repository):
 
 **Run (2026-12-31): steps 1 to 4 are done.** The result is at the end of this
 sheet. Do not run the add-on it saved on the robot: its push lets go (the check
-there). The program has changed since: sheet 37 is the next run, not this one.
+there). The program has changed since: sheet 38 is the run to make, not this
+one.
 
 **Why (2026-12-31, owner).** Sheet 35's rule, 15 mm ahead while the skins
 touch, is out. The fingertips sometimes stop in front of the latch, where
@@ -5389,7 +5391,10 @@ labels. This sheet trains the add-on again and scores it on episodes it never
 saw. Nothing moves.
 
 **Run (2027-01-01): steps 1 to 5 are done**, step 6 is not needed any more. The
-result is at the end of this sheet.
+result is at the end of this sheet. By it the owner chose a 20 mm cap and a 1 s
+wait: sheet 38 trains the add-on once more, and that one goes on the robot. To
+run this sheet again, add `--cap-mm 15`; the slow move's lines then count with
+the 1 s wait.
 
 **What is new.**
 1. *A slow forward move.* The picture says "at the latch", nothing touches and
@@ -5629,13 +5634,13 @@ how often it opens when GR00T stays there for so long.
 
 | it waits | starts before the press | over 10 mm beside | GR00T stays 0.5 s | 1 s | 1.5 s | 2 s or more |
 |---|---|---|---|---|---|---|
-| 0.5 s (now) | 21 | 9 | 92 % | 100 % | 100 % | 100 % |
+| 0.5 s (this run) | 21 | 9 | 92 % | 100 % | 100 % | 100 % |
 | 0.75 s | 12 | 5 | 48 % | 100 % | 100 % | 100 % |
 | 1 s | 3 | 2 | 0 % | 98 % | 100 % | 100 % |
 | 1.5 s | 0 | 0 | 0 % | 8 % | 92 % | 100 % |
 
-A wait of 1 s looks best (`Rule.still_s`; no new training). Not changed yet: the
-owner decides.
+A wait of 1 s looks best (`Rule.still_s`; it needs no new training). Decided and
+set (owner, 2027-01-01).
 
 **The push at the very picture where the handle comes out (2027-01-01,
 owner).** A second check that reads only (not in the repository) found that
@@ -5668,7 +5673,7 @@ model with the same forces and a wait of 1 s.
 
 | cap | its push, held still | opens, at the lower edge | on the arm model | over 20 N there | opens 70 to 88 |
 |---|---|---|---|---|---|
-| 15 mm (now) | 7.6–11.7 N | 80 % | 85 % | 4 % | 6 % |
+| 15 mm (this run) | 7.6–11.7 N | 80 % | 85 % | 4 % | 6 % |
 | 18 mm | 8.8–12.9 N | 92 % | 92 % | 6 % | 8 % |
 | 20 mm | 9.6–13.7 N | 96 % | 96 % | 7 % | 10 % |
 | 25 mm | 11.6–15.7 N | 100 % | 100 % | 8 % | 15 to 20 % |
@@ -5676,7 +5681,7 @@ model with the same forces and a wait of 1 s.
 - *20 mm* stays under your 20 N coming forward; after a pull back the arm held
   21.5 N there (sheet 32). Over 20 N in the model is the hit on the end stop
   when the latch gives. The learned lead ends at 15 mm, so 20 needs one more
-  training, with `--cap-mm 20`. Not changed yet: the owner decides.
+  training. Decided (owner, 2027-01-01): 20 mm; sheet 38 is the training.
 - *Higher up on the red part* hardly any press under your 20 N opens it. So the
   first robot runs need the box as in episodes 0 to 69 or 90 to 99, and new
   recordings the fingertips at the lower edge.
@@ -5688,3 +5693,347 @@ model with the same forces and a wait of 1 s.
 - *The skins felt nothing in the 0.3 s before* in 11 episodes (3, 4, 15, 16, 19,
   60, 69, 72, 74, 76, 90). There the slow forward move would do the press, up to
   the cap.
+
+---
+
+## Sheet 38 · Train the add-on again, for the 20 mm cap (original GPU PC; ROADMAP F8, step 3)
+
+**Why (2027-01-01, owner: "Build with 20 mm").** Sheet 37's add-on learned to
+push 15 mm at most. The robot's cap is 20 mm now, so it has to learn again how
+far your command went in each press, up to 20 mm. And the robot's loader (sheet
+39) needs the pictures' size, which sheet 37's `addon2` did not save. Nothing
+moves.
+
+**What is new against sheet 37.** Two numbers: the cap, and the slow move's
+wait, 1 s instead of half a second. The recordings, the labels and both models
+are the same.
+
+**What it cannot show.** As sheet 37. Also not whether 20 mm opens the latch:
+"96 % of the good presses" is worked out from your joint torques (sheet 37).
+
+**The machine.** As sheet 37: the original GPU PC, about 2 to 3 GB free on its
+GPU (estimated). Read-only on the dataset. It writes only into `outputs`, under
+new names.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `532365d` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/train_addon.py
+```
+
+2. The full run (a quarter of an hour at most, as sheet 36's; estimated). `out
+of memory` on the GPU: add `--batch 32`.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/train_addon.py /workspace/team/anglica/outputs/latch_presses_marked2.json --test-from 70 --json /workspace/team/anglica/outputs/addon3.json --output /workspace/team/anglica/outputs/addon3 | tee /workspace/team/anglica/outputs/addon3.txt
+```
+
+**Works:** the report's second line says 96 episodes and `left out: no try that
+worked: 22, 25, 78, 89`; its table says `at most 20 mm ahead`; the last line is
+`wrote …/addon3.json and …/addon3`.
+
+3. What it saved:
+
+```bash
+cd /workspace/team/anglica/outputs/addon3 && ls && python -c "import json; m = json.load(open('corrector.json')); print(m['rule']['cap_mm'], m['rule']['still_s'], m['picture'], m['camera'])"
+```
+
+**Works:** `corrector.json`, `model.pt`, `stage_reader.pt`, then
+`20.0 1.0 [480, 640] observation.images.oakw_cam`.
+
+### How to read it (set before the run)
+
+| line | good | sheet 37 had |
+|---|---|---|
+| `"handle out" too early in N of 96` | none but 11, 13, 28, 35 and 38: their pictures show the handle out. Another episode: its pictures first | those 5 |
+| `never in N` | 5 or fewer | 0 |
+| `it came … s after the let-go` | 1 s or less in the median | 0.0 s |
+| the same lines `from a reader of the episodes before 70 only` | at most 1 of 28 too early, at most 2 never | 0 and 0 |
+| `its push begins in N of the 96 presses` | 88 or more | 92 |
+| `the hardest push came later than the push's 2 s in N` | 10 or fewer | 2 |
+| `the slow move starts N times before that press` | 5 or fewer: with the 1 s wait 3 are expected, 2 of them `over 10 mm beside` | 21, 9 of them beside |
+| `its mean` beside the push, the add-on's row | −2.0 or nearer to 0. Farther below it asks for much less than you did, and the latch may need the whole 20 mm | −0.8 |
+| `falls short`, the add-on's row | 10 or fewer of the presses | 0 |
+| the push, the add-on against `+ every push to the cap` | not farther off by 1 mm (0.4 N) or more | 0.1 mm farther off |
+| the pull, the add-on against `GR00T's targets alone` | closer by 1 mm or more | 5.5 mm closer |
+| `still pushes`, the add-on's row | 5 % or less | 1 % |
+
+`the operators' command stayed within 20 mm ahead in N` is a hint only: the push
+at the moment the handle came out chose the cap (sheet 37).
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/addon3.txt`, and what step 3
+printed. Keep `addon3.json` and the folder `addon3` there.
+
+**Then:** all good: sheet 39, with the folder `addon3`. A line that is not good:
+paste it before anything runs on the robot.
+
+**Result:** not run yet.
+
+---
+
+## Sheet 39 · GR00T with the add-on on the robot (robot PC; ROADMAP F8, step 4)
+
+**Why (2027-01-01).** The add-on has met only recordings. Here it runs on the
+real arm on top of GR00T: first it only watches, then it helps. The question:
+does the latch open more often with it than with GR00T alone?
+
+**What runs.** GR00T drives as in every deployment and never gets the skins. 15
+times a second the add-on reads the wrist picture and both skins. It may change
+the place of GR00T's target, never its turning or the gripper. What it does in
+each stage is the table in sheet 37, now with 20 mm and a wait of 1 s. Every
+frame becomes a line in a CSV.
+
+**What it cannot show.** How well your usual deployment does: here the arm is at
+400 N/m, not 680, and GR00T's target leads the fingertips by 20 mm at most. So
+compare these two only with each other.
+
+**You need:**
+
+- sheet 38's `addon3`, judged good;
+- a GR00T trained on `franka_electricbox` **without the skins**, which already
+  runs on this robot. The settings below are those of
+  `groot_se3_lerobot_policy`. Do you deploy it with another policy config, or
+  from a policy server? Say so before step 5: both new policy files need its
+  values;
+- the box as in episodes 0 to 69 or 90 to 99: the fingertips have to meet the
+  lower edge of the red part. Where it stood in 70 to 88 the latch needs more
+  than 20 mm gives (sheet 37).
+
+**The machine.** As sheet 32: the robot PC, in the pixi environment
+`crisp_gym:humble-lerobot`, the robot running as for recording.
+
+- Never `git pull`, commit or push there. Step 2 fetches 17 files and adds one
+  line to another one; nothing else there changes.
+- Ask the owner before each step that moves the arm (7, 9 and 10). The owner
+  keeps the stop button in reach and runs the commands in their own terminal.
+- It runs only at 400 N/m without friction compensation, as in teleop. The
+  policy reads both before every episode and stops if they are set otherwise.
+
+**What moves.**
+
+- The arm homes at the start and after every episode, as in every deployment.
+  Clear the workspace and stop the teleop first.
+- *Watching (step 7):* GR00T alone.
+- *Helping (step 9):* in front of the latch the arm also goes slowly forward, 15
+  mm a second, for 3 cm or 5 s at most. Where the skins touch it pushes, 20 mm
+  ahead for 2 s at most.
+- *The force.* Your limit is 20 N through the fingertips. At 20 mm the arm
+  pushes 10 to 14 N held still, but up to 21.5 N if something pushed it back
+  first (sheet 32): so nobody touches the arm while it presses. When the handle
+  comes out, the fingertips can hit its stop. On the small arm model that was
+  over 20 N for a moment in 1 to 6 % of the presses of an easy latch, and in 12
+  to 15 % of a stiff one (8 to 12 N). Your own presses in the recordings: 19.3 N
+  at their hardest in the median, 28.7 N or more in one of ten.
+- **Press the stop button** if it pushes where nothing is, or if anything bends.
+
+1. Look; nothing changes.
+
+```bash
+cd /workspace/crisp_gym && git log --oneline -1; git status --short | head -40; grep -c "pad_missing_images" crisp_gym/policy/relative_lerobot_policy.py; git diff --stat -- crisp_gym/policy/__init__.py crisp_gym/util crisp_gym/scripts crisp_gym/config/policy
+```
+
+**Works:** the number alone on its line is 1 or more. If it is 0, this PC's
+GR00T policy is too old for the new settings: paste everything and stop. Paste
+it also if the last lines name a file of step 2: that file was changed by hand
+here, and step 2 would overwrite it.
+
+2. Get the files. The second command makes the new policy known: one line at the
+end of a file, added once.
+
+```bash
+cd /workspace/crisp_gym && git fetch origin claude/determined-faraday-1z6rx0 && git checkout FETCH_HEAD -- crisp_gym/policy/addon_policy.py crisp_gym/config/policy/groot_addon_policy.yaml crisp_gym/config/policy/groot_addon_watch_policy.yaml crisp_gym/util/press_events.py crisp_gym/scripts/addon_run.py crisp_gym/scripts/addon_log.py crisp_gym/scripts/addon_live.py crisp_gym/scripts/addon_stages.py crisp_gym/scripts/addon_picture.py crisp_gym/scripts/latch_finder.py crisp_gym/scripts/tactile_corrector.py crisp_gym/scripts/command_correction.py crisp_gym/scripts/push_cap_readings.py crisp_gym/scripts/audit_command_residual.py crisp_gym/scripts/rest_offset_live.py crisp_gym/scripts/rest_offset_readings.py crisp_gym/scripts/rest_offset_summary.py && git show FETCH_HEAD:RUN_SHEETS.md > /tmp/RUN_SHEETS.md
+```
+
+```bash
+cd /workspace/crisp_gym && { grep -q addon_policy crisp_gym/policy/__init__.py || echo "from crisp_gym.policy import addon_policy  # noqa: E402, F401 - RUN_SHEETS sheet 39" >> crisp_gym/policy/__init__.py; }; grep -n addon_policy crisp_gym/policy/__init__.py
+```
+
+**Works:** it prints a line that names `addon_policy`.
+
+3. Copy the folder `/workspace/team/anglica/outputs/addon3` from the original
+GPU PC to `/workspace/crisp_gym/outputs/addon3` here, the way you copy
+checkpoints.
+
+```bash
+ls -l /workspace/crisp_gym/outputs/addon3
+```
+
+**Works:** `corrector.json`, `model.pt` and `stage_reader.pt`.
+
+4. The env config: your tactile recording config with absolute targets and
+GR00T's 10 numbers as the state, in a new file. It adds the step limit and the
+push cap if this PC's code knows them.
+
+```bash
+cd /workspace/crisp_gym && python - <<'EOF'
+from pathlib import Path
+envs = Path("crisp_gym/config/envs")
+text = (envs / "dric_oakcam_franka_umi_tactile.yaml").read_text()
+for line in ("\nuse_relative_actions: true", "\n  has_effort_feedback: true"):
+    assert text.count(line) == 1, f"not there exactly once: {line!r}"
+    text = text.replace(line, line.replace("true", "false"))
+text = text.rstrip("\n") + "\n\n# RUN_SHEETS sheet 39: GR00T's state is the pose and the gripper.\n"
+text += "observations_to_include_to_state:\n  - observation.state.cartesian\n  - observation.state.gripper\n"
+limits = {"max_target_step_m": 0.03, "max_target_step_deg": 5.0, "max_push_lead_m": 0.020}
+known = Path("crisp_gym/envs/manipulator_env_config.py").read_text()
+text += "".join(f"{k}: {v}\n" for k, v in limits.items() if f"\n    {k}:" in known)
+(envs / "dric_oakcam_franka_deploy_addon.yaml").open("x").write(text)
+EOF
+diff crisp_gym/config/envs/dric_oakcam_franka_umi_tactile.yaml crisp_gym/config/envs/dric_oakcam_franka_deploy_addon.yaml
+```
+
+**Works:** two lines went from `true` to `false`, and the new lines stand at the
+end. `FileExistsError` means that the file is there already: go on.
+
+5. Does all of it fit together? Nothing moves.
+
+```bash
+cd /workspace/crisp_gym && python - <<'EOF'
+import inspect
+from pathlib import Path
+import yaml
+from crisp_gym.envs.manipulator_env_config import make_env_config
+from crisp_gym.policy import addon_policy as ap
+env = make_env_config("dric_oakcam_franka_deploy_addon")
+print("absolute targets:", not env.use_relative_actions)
+print("GR00T's state:", [k.split(".")[-1] for k in env.observations_to_include_to_state])
+print("sensors:", [s.name for s in env.sensor_configs])
+print("camera:", [(c.camera_name, list(c.resolution)) for c in env.camera_configs])
+print("stiffness file:", env.cartesian_control_param_config)
+asks, usual = (
+    yaml.safe_load(Path(f"crisp_gym/config/policy/{name}.yaml").read_text())
+    for name in ("groot_addon_policy", "groot_se3_lerobot_policy")
+)
+known = {k for c in (ap.AddonPolicy, ap.RelativeLerobotPolicy) for k in inspect.signature(c.__init__).parameters}
+print("settings unknown here:", sorted(set(asks) - known - {"name"}))
+print("otherwise in your GR00T's config:", {k: v for k, v in usual.items() if k != "name" and asks.get(k) != v})
+_, _, rule, meta = ap._scripts()[0].restore(asks["addon"], device="cpu")
+print("add-on:", rule.cap_mm, "mm,", rule.still_s, "s,", meta["camera"], meta["picture"])
+EOF
+```
+
+**Works:** these lines, perhaps with warnings before them. Anything else: paste
+it and stop.
+
+```text
+absolute targets: True
+GR00T's state: ['cartesian', 'gripper']
+sensors: ['ext_torque', 'tactile_left', 'tactile_right']
+camera: [('oakw_cam', [480, 640])]
+stiffness file: None
+settings unknown here: []
+otherwise in your GR00T's config: {}
+add-on: 20.0 mm, 1.0 s, observation.images.oakw_cam [480, 640]
+```
+
+6. The controller as it is now (nothing moves):
+
+```bash
+for p in task.k_pos_x task.k_pos_y task.k_pos_z use_friction; do ros2 param get /cartesian_impedance_controller $p; done
+```
+
+**Works:** `400.0` three times, then `False`. After a deployment of yours it is
+680 N/m: bring it back as you did for sheet 32's runs C and D.
+
+7. **Watch: 5 episodes, GR00T drives alone.** After the owner's yes (the arm
+moves). Put in your GR00T's folder, and the task in the words it was trained
+with. Other options of your usual command, such as `--async-inference`, stay.
+
+```bash
+cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_watch_policy --path YOUR_GROOT/pretrained_model --task 'open the electric box' --repo-id franka/addon_watch_1 --env-namespace '' --fps 15 --num-episodes 5
+```
+
+- **Works:** a line `The add-on's log of this run: outputs/addon_runs/…`, and
+  then the arm homes. An error before that line: nothing has moved, paste it.
+- `r` and Enter starts an episode, `r` and Enter again stops it and the arm goes
+  home, `s` and Enter keeps it. Keep every episode, the bad ones too: then the
+  numbers are the log's.
+- It ends at the first `r` with `the cartesian controller is set otherwise`:
+  step 6 again.
+- `The repo_id already exists`: a name after `--repo-id` works once. Give it a
+  new one.
+- In an episode's first second nothing may touch the fingertips: that is the
+  skins' zero.
+- After each episode write down whether the handle came out, and in which try.
+
+8. What it saw. Nothing moves; it can run in a second terminal.
+
+```bash
+cd /workspace/crisp_gym && python crisp_gym/scripts/addon_log.py outputs/addon_runs
+```
+
+**Go on to step 9 only if all of this is so.** If not, paste it and stop.
+
+| line | has to say |
+|---|---|
+| `… a second, the longest gap …` | no line `not its rate` under it; the gap 0.5 s or less (GR00T thinks meanwhile) |
+| `the add-on took N ms a frame` | 30 or less |
+| `the latch in the picture after … s` | about when the fingertips came within 3 cm of it; not `never` |
+| `the handle out after … s` | `never`, or not before it was out |
+| `touched in N frames, M of them on the way` | M is 0 |
+| `slow move after …`, `push after …` | what it would have done: only in front of the latch or on it. Here a slow move ends with `it gave up`, as nothing goes on |
+| `nothing added in N frames` | no such line |
+| `the hardest push` | 20 N or less |
+
+9. **Help: 5 episodes, GR00T with the add-on.** After the owner's yes, hand on
+the stop button. After the first episode (`s` and Enter) the script waits: read
+step 8's command in the second terminal. Go on only if `the hardest push` is
+20 N or less; if not, `q` and Enter, and paste it.
+
+```bash
+cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_policy --path YOUR_GROOT/pretrained_model --task 'open the electric box' --repo-id franka/addon_help_1 --env-namespace '' --fps 15 --num-episodes 5
+```
+
+10. **Both once more**, steps 7 and 9 with `_2` in the names: then it is 10
+episodes each, and what changes over the day falls on both. The box and the
+start the same for both. Step 8's command after each run.
+
+### How to read it (set before the run)
+
+How often the handle came out, in 10 and 10 episodes:
+
+| with the add-on | reads as | then |
+|---|---|---|
+| 5 or more times more often than GR00T alone | it helps (by chance in fewer than 1 of 10 such comparisons) | more places of the box, then the UMI |
+| 2 to 4 more | a candidate | 10 more of each |
+| 1 more to 1 fewer | no difference seen | the next table: what went wrong where it stayed shut |
+| 2 or more fewer | perhaps it gets in the way | paste the logs before another run |
+| GR00T alone opens 9 or 10 | nothing left to gain here | a harder place of the box |
+
+An episode with the add-on that stayed shut:
+
+| its lines in the log | reads as | then |
+|---|---|---|
+| the latch in the picture `never`, though the fingertips stood there | the picture's reader fails on this box or light | that episode's pictures |
+| no `slow move`, and no touch | GR00T did not stand still in front of it for 1 s, or stood over 3 cm away | the wait, or GR00T |
+| `slow move … then it gave up` | 3 cm further on nothing was touched: it stood beside the latch | GR00T's aim; the add-on cannot mend that |
+| `push … 20 mm ahead … then it gave up` | 2 s at the cap did not open it: too weak, or beside the red part's lower edge | look where the fingertips stood |
+| `push … then the handle was out`, but it was not | the picture's reader is wrong | stop, paste |
+| `push … then the touch was gone` | the fingertips slipped off, or the skins lost it | that episode's pictures |
+
+### Paste back
+
+Steps 1 and 5's output; step 8's output for every run; for each episode whether
+the handle came out, and in which try. Keep `outputs/addon_runs` and the
+recorded episodes, and copy both to the original GPU PC.
+
+**Tried before** (2027-01-01; on stand-ins, not on the robot):
+
+- *These commands*, on a pretend robot PC: the code version this PC most likely
+  has, the configs you pasted, and stand-ins for ROS, the camera, the skins and
+  GR00T; the arm is the small model. Steps 1 to 6 printed what stands here, and
+  steps 7 to 9 ran through the real `deploy_policy.py`. GR00T stopped 10 mm
+  short of a latch that gives at 6.5 N. Watching: shut in 2 of 2. Helping: open
+  in 1 of 2, and every time with a latch at 5 N. (That add-on had learned from
+  drawn recordings and asked for 10 to 13 mm only.) A controller at 680 N/m was
+  refused.
+- *The same as in training.* A whole recording played back through the robot's
+  code: on every frame the same touch and the same act as in the training's own
+  replay, in about 20 ms a frame on 2 CPU threads.
+- *The force in the log is read once a frame*, so it misses part of a short hit:
+  14.5 N in the log, 18.6 N in the model.
+
+**Result:** not run yet.
