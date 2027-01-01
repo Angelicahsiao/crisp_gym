@@ -154,7 +154,7 @@ feature's section in the same commit.
 | F5 | Policy server and asynchronous inference | REAL on one machine | optional for the current plan: the robot-to-GPU link; async on the robot; speed options for `multi_task_dit` | robot + GPU PC |
 | F6 | Gripper command as a label | in simulation: the swap option built; pick and place with the command label places every box once, the measured label never lifts one (sheet 18, 2026-12-12) | no robot dataset has it (optional for the latch, where the gripper stays closed); the swap does not yet refuse a constant column | robot, then code |
 | F7 | Simulation | task, writer and rollouts REAL (GPU PC, sheets 4–7); F1 answered at 400 and 200 N/m: command label 72–80 % and 68 % clicks, measured 0 % (2026-11-29, 2026-12-05); pick and place on the FR3 at 400 N/m: command label places every box once, measured none (sheet 18, 2026-12-12) | the pair at 800 N/m; `tactile_envs`; the real controller in MuJoCo | GPU PC, then owner's PC |
-| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07), and the skins add to the command fit (R² 0.71 against 0.53 without them; sheet 23, 2026-12-31); handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it. It is trained on the recordings and also reads the wrist picture, to know the stage (owner, 2026-12-31): `train_addon.py`, sheet 36 (the picture tells the stage); a slow forward move in front of the latch and a push that holds are built and trained (sheet 37, 2027-01-01; open: is the handle out whenever the picture ends a push); its robot side is not built | cloud, then GPU PC, then research |
+| F8 | Residual model (relabel handheld data) | step 1 DONE in simulation: robot-taught labels on hand-held demonstrations train a DiT that clicks 72 % (measured 0 %, true command 72–80 %; sheets 8–9, 2026-12-05) | step 2 on robot data started: on `franka_electricbox` the taxel pattern predicts the arm's force on held-out episodes (R² 0.60; sums 0.10, motion −0.15; sheet 14, 2026-12-07), and the skins add to the command fit (R² 0.71 against 0.53 without them; sheet 23, 2026-12-31); handheld data (step 3). Online variant tried in simulation (2026-12-13, sheet 19): a tactile corrector on top of the measured-label DiT clicks 22–32 % (alone 0 %); it pushes, but the DiT lifts before the click. With the button position the DiT reads off (sheet 20): believed 2–10 mm lower it pushes without a ceiling (up to 261 N), believed higher it does not reach the button. Reading the button and fitted on plans shifted in height (sheet 21), with a 15.2 N ceiling, it clicks 50–80 % at every height offset (the command DiT 4–86 %); sideways still not. Above the trained force it ran away (to 406 N without the ceiling); models that read the felt totals (`Corrector` runs them, 2026-12-16; fitted outside the repo so far) back off in simulation; since round 25 they read the button at rest, as a robot can, and round 38's `arm_r38_s1` passes the 18 N bar on the latch (Notion, back-off results log, 2026-12-25). They test the design: the robot's model is trained on the real recordings (owner, 2026-12-25). For the robot (owner, 2026-12-30): GR00T reads no touch, and this model sits on top of it. It is trained on the recordings and also reads the wrist picture, to know the stage (owner, 2026-12-31): `train_addon.py`, sheet 36 (the picture tells the stage); a slow forward move in front of the latch and a push that holds are built and trained (sheet 37, 2027-01-01; the handle was out in 54 of the 55 pushes its picture ended by the operators' let-go; open: is 15 mm enough for the latch); its robot side is not built | cloud, then GPU PC, then research |
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the tactile model on top of GR00T (F8, owner 2026-12-30), Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
 | F11 | Open measurements | — | delivered stiffness (680 and 400 N/m: the joint torques agree, sheet 32; the owner took them as the force, so no scale is read), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2, 7 and 11 are needed, all but step 11 done, the rest is optional | robot |
@@ -347,18 +347,19 @@ over the MEASURED fingertips (`PushLeadCap`, `crisp_gym/util/safety.py`): a
 longer lead is pulled back along them, and the command of a blocked arm
 cannot run far ahead and lunge when the latch gives. The cap has to leave room
 for the release: the push at the click was 19.3 N or less, with the command
-33.8 mm ahead or less, in 9 of 10 presses (sheet 27); sheet 25 measures the
-release with the scale. Sheet 31 (2026-12-29) read the lead for a force off
-the recordings: up to 40 mm of lead the push stayed at 13–16 N (median), above
-it rose about 460 N/m, and nothing clipped it below 100 mm; 18 N is about
-40 mm, give or take 6 N between frames. A cap at 40 mm would have touched
-0.1 % of the free-motion frames and 20 of the 97 presses that worked: it is
-the candidate. The cap holds neither the impact at the touch (the step limit
-bounds the speed), nor twisting, nor the gripper's squeeze. The controller's
-own error clip (`limit_error`, `task.error_clip`) would cap the push at the
-controller's rate, but the FR3 bring-up sets neither, a value set for a
-deploy would stay set for the next teleop recording, and the Franka envs load
-no Cartesian parameter file (their YAMLs say why): it is left as it is.
+33.8 mm ahead or less, in 9 of 10 presses (sheet 27; the click is not when the
+handle comes out, sheet 37); sheet 25 measures the release with the scale.
+Sheet 31 (2026-12-29) read the lead for a force off the recordings: up to 40
+mm of lead the push stayed at 13–16 N (median), above it rose about 460 N/m,
+and nothing clipped it below 100 mm; 18 N is about 40 mm, give or take 6 N
+between frames. A cap at 40 mm would have touched 0.1 % of the free-motion
+frames and 20 of the 97 presses that worked: it is the candidate. The cap
+holds neither the impact at the touch (the step limit bounds the speed), nor
+twisting, nor the gripper's squeeze. The controller's own error clip
+(`limit_error`, `task.error_clip`) would cap the push at the controller's
+rate, but the FR3 bring-up sets neither, a value set for a deploy would stay
+set for the next teleop recording, and the Franka envs load no Cartesian
+parameter file (their YAMLs say why): it is left as it is.
 
 **To finish** [robot].
 1. Deploy any working checkpoint. Look for `Target step limit acted` in the
@@ -878,15 +879,19 @@ In this order, each step after the owner's go-ahead:
      unseen episodes: the push is as close to the operators' as pushing to the
      cap every time (3.5 and 3.4 mm off), the door's pull twice as close as
      GR00T's targets alone (5.4 and 10.9 mm).
-   - Open: is the handle really out whenever the picture ends a push? It says
-     so before the listed press in 5 of 96 episodes and in the middle of it in
-     44. The pictures at that moment settle it. And does the slow move need a
-     longer wait: 9 of its 21 starts were over 10 mm beside the latch.
+   - The handle was out when the picture ended the push: in 54 of the 55
+     pushes that end by the operators' let-go (their pictures, 2027-01-01; in
+     episode 79 the latch was outside the cut).
+   - Owner to decide: the slow move waits 1 s instead of 0.5. On the recordings
+     it then starts 3 times in 96 episodes while the operators still aim,
+     instead of 21; GR00T has to stay at the latch for 1 s.
    - Open: does the 15 mm cap open the real latch? On a small arm model the
      add-on opened every latch that gives at 4.5 to 7.5 N, and 5 % of those at
-     8 to 12 N (55 % at 20 mm). Sheet 25 step 11 measures the real one. The
-     operators' command had gone past 15 mm in 86 of 95 presses by the time
-     the handle was seen out (sheet 37), which does not say that it had to.
+     8 to 12 N (55 % at 20 mm). Sheet 25 step 11 measures the real one, or the
+     push at the picture where the handle comes out. Until the add-on's picture
+     said "out" the operators had pushed 17.2 N (median) and 13 N or less in 28
+     of 96 (sheet 37): an upper bound, as they pushed on and the reading is
+     late.
 4. Run it beside GR00T on the robot, under the push cap (F3), and compare
    GR00T alone with GR00T plus the tactile model. Not built: the skins and the
    picture live, to this model and not to GR00T's state (the trap below).

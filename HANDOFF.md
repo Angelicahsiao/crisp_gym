@@ -1537,9 +1537,16 @@ established so far — verify before contradicting them:
   network trained on them pushes to the cap, as well as a fixed 15 mm does (3.5
   and 3.4 mm off on unseen episodes). It is needed sideways (8.9 against
   12.6 mm) and in the door's pull (5.4 against 10.9). Another cap may change
-  that. The stage reader now says "handle out" earlier: before the let-go in 49
-  of 96 episodes, in 5 of them before the listed press. Whether the handle was
-  out there is not checked yet, and no mark counts it.
+  that. The stage reader now says "handle out" before the let-go in 49 of 96
+  episodes, in 5 of them before the listed press, and it is right: the owner's
+  pictures show the handle out at the end of 54 of the 55 pushes that end by the
+  let-go (in 79 the latch is outside the cut). The listed presses begin late.
+- **The skins' click is not the moment the latch gives (2027-01-01, owner,
+  RUN_SHEETS sheet 37).** In the 25 episodes where the wrist pictures show when
+  the handle came out, the click of `latch_presses.py` came 0.8 s before it to
+  0.7 s after it (10 to 90 %), within 0.15 s in 3 of 24. Do not read "at the
+  click" (8 N, 14 mm ahead) as what opens the latch. The handle is near-white in
+  the picture only when it is out, which finds the moment without a network.
 - **What the add-on needs on the robot, and why it has to know the stage
   (owner, 2026-12-31).** The rule above is out: the fingertips sometimes stop
   within 3 cm in front of the latch, where nothing touches yet, and the door's

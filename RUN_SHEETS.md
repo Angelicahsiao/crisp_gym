@@ -3729,7 +3729,9 @@ times. Retried episodes count their last try until the marks.
   (3.1, 19.3) with the command 13.9 mm ahead (0.2, 33.8); the largest push in
   the press 18.5 N; travel from touch to click 5.3 mm (1.3, 11.9). The push
   passes 2 N about 0.5 s after the skins' touch. The fingertips point along
-  base +x (0.99, −0.08, −0.08).
+  base +x (0.99, −0.08, −0.08). Read as the numbers when the latch gives, they
+  are not: the click is seldom the moment the handle comes out (sheet 37's
+  pictures, 2027-01-01).
 - Latch position, the TCP at the touch, mm: block 1 (episodes 0–69, 67
   presses) 511.6, −122.9, 404.0, spread 2.3, 5.6, 6.2, under the 8 mm sheet
   25 needs; block 2 (70–99, 28) 513.3, −108.9, 404.8, spread 5.1, 15.2, 10.4,
@@ -4658,7 +4660,8 @@ in the run before). No scale: the push is the joint torques'.
   16.6 mm ahead (medians of the 20 marked, sheet 27): 12.6 N over the
   spring. Through the tries, under 10 mm of lead, the median push was
   13.3 N (sheet 31), the upper band too. At the click it was 8.0 N at
-  13.9 mm (sheet 27), the lower band: the latch had given.
+  13.9 mm (sheet 27), the lower band. (The click is not the moment the latch
+  gives: sheet 37, 2027-01-01.)
 - **What a cap allows at 400 N/m, held still** (the spring plus each band):
 
 | cap | upper band: a press at its hardest | lower band: coming forward |
@@ -5535,14 +5538,14 @@ latch; not in the repository), with this repository's rule in the loop:
 - So the latch's own force decides whether 15 mm is enough: step 6 measures it.
 
 **Result (2027-01-01, owner, original GPU PC): the add-on presses like you as
-far as the 15 mm cap lets it, and it has learned the door's pull. Open: is the
-handle really out whenever the picture ends a push?** Steps 2 to 5 read 96
-episodes, 48,277 frames; 22, 25, 78 and 89 are left out. The full run by the
-marks above:
+far as the 15 mm cap lets it, and it has learned the door's pull. The handle
+was out when the picture ended a push (the pictures, below). Open: does 15 mm
+open the latch?** Steps 2 to 5 read 96 episodes, 48,277 frames; 22, 25, 78 and
+89 are left out. The full run by the marks above:
 
 | line | mark | full run | |
 |---|---|---|---|
-| "handle out" too early | 3 or fewer of 96 | 5 (11, 13, 28, 35, 38), one of them with a miss first | missed |
+| "handle out" too early | 3 or fewer of 96 | 5 (11, 13, 28, 35, 38), one of them with a miss first | the pictures: none too early |
 | never | 5 or fewer | 0 | good |
 | after the let-go, median | 1 s or less | 0.0 s (10 to 90 %: −0.6 to 0.7); in 44 while still pressing | good |
 | the reader of the episodes before 70 | at most 1 of 28 too early, 2 never | 0 and 0 | good |
@@ -5569,28 +5572,66 @@ How far each row's command is from yours (mm):
   nearly every press. By the mark, every push to the cap would do as well, with
   no network. That is not the rule ruled out on 2026-12-31: the stage still
   says when. The network earns its place sideways and in the door's pull.
-- *Too early in five: the labels again, a candidate.* The count takes the press
-  from the joint torques. In these five the skins touched 0.3 to 1.3 s before
-  it (0.5 s in the median of the others), and four of them are among the 12
-  weakest presses (11.0 to 14.2 N at their hardest; the median is 19.3). So the
-  handle may have come out before the listed press, which then pushed against
-  what stops it, as in 78. If not, the add-on would have let go too soon there.
+- *Too early in five: the labels again.* The count takes the press from the
+  joint torques, and these begin late there: the skins touched 0.3 to 1.3 s
+  before (0.5 s in the median of the others), and four of the five are among the
+  12 weakest presses (11.0 to 14.2 N at their hardest; the median is 19.3). The
+  pictures (below) show the handle out at the end of the add-on's push.
 - *What the marks cannot see:* a wrong "out" in the middle of a press. The
   labels claim nothing there, and in 44 episodes that reading ends the push
-  while you still pressed. The pictures at that moment settle both points.
+  while you still pressed. The pictures (below) show that it was right.
 - *15 mm.* By the time the picture saw the handle out your command had gone
   past 15 mm in 86 of 95. Your hand moves fast, so that does not say that the
   latch needs more; the force until then, or the scale (step 6), does.
 - *The slow move* would have begun before the press in 19 episodes, 9.8 mm in
   front and 9.4 mm beside (medians), where you paused to aim. Over 10 mm beside
-  it would press next to the latch. Whether a longer wait avoids that can be
-  tried on the recordings.
+  it would press next to the latch. A longer wait avoids most of that (below).
 - *Where the skins felt nothing* no push begins. In 72, 74 and 76, also in 15
   and 88, the slow move would have begun during the press instead: it goes on
   up to the same cap.
 - The trial, with one round over the pictures: 2 too early (28, 38), 0.6 s after
   the let-go, 26 while still pressing.
 
-Next, one check that reads only (not in the repository): the pictures at the
-moment each push would end, the force until the handle was out, and the slow
-move after a longer wait.
+**The pictures at the end of each push (2027-01-01, owner).** One check that
+reads only (not in the repository) drew the 55 pushes that would have ended by
+your let-go: the 5 and 44 above, and 6 that end on the frame of the let-go. Two
+pictures each: the one before the first sure reading, and the one where the push
+ends.
+
+- *The handle was out in 54 of 55*, in all five "too early" ones too. So the
+  first mark of the table is met. In 79 the fingertips had moved away and the
+  latch stood outside the cut, so it is not seen. In the other 41 episodes the
+  push would end after your let-go.
+- *The reading comes late, not early:* in 30 of the 55 the handle was already
+  out in the picture before the first sure one. In 23 it was still in, in 2 just
+  coming out.
+- *The handle is near-white only when it is out*: over 150 pixels of a tile of
+  67 × 67, 15 or fewer when it is in. That finds the picture where it comes out
+  without any network.
+- *The skins' click is not that moment.* Against the first sure reading in those
+  25 episodes (the pictures' 160 ms taken off), the click came 0.8 s before to
+  0.7 s after (10 to 90 %), within 0.15 s in 3 of 24. So the 8.0 N at the click
+  (sheet 27) is not the force that opens the latch.
+- *The hardest push until the picture said "out"*, by the joint torques: 9.1,
+  11.7, 17.2, 20.6 and 24.1 N (10, 25, 50, 75, 90 %); at most 10 N in 18 of 96,
+  at most 13 N in 28, the least 6.2 N. Just before the touch, where it should be
+  0, it read 0.9 N (−0.5 to 5.4). Your hand pushed on and the reading comes
+  late, so these are upper bounds. They do not show that 15 mm is enough: it
+  gives about 8 to 12 N, held still (sheet 32).
+
+*The slow move's wait.* On your recordings, and on the small arm model (GR00T 3
+to 20 mm short, a latch that gives at 4.5 to 7.5 N): the last four columns say
+how often it opens when GR00T stays there for so long.
+
+| it waits | starts before the press | over 10 mm beside | GR00T stays 0.5 s | 1 s | 1.5 s | 2 s or more |
+|---|---|---|---|---|---|---|
+| 0.5 s (now) | 21 | 9 | 92 % | 100 % | 100 % | 100 % |
+| 0.75 s | 12 | 5 | 48 % | 100 % | 100 % | 100 % |
+| 1 s | 3 | 2 | 0 % | 98 % | 100 % | 100 % |
+| 1.5 s | 0 | 0 | 0 % | 8 % | 92 % | 100 % |
+
+A wait of 1 s looks best (`Rule.still_s`; no new training). Not changed yet: the
+owner decides.
+
+Next: the push and the lead at the very picture where the handle comes out, by a
+second check that reads only. It may spare the scale (step 6).
