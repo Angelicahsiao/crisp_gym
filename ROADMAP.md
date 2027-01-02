@@ -158,7 +158,7 @@ feature's section in the same commit.
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the tactile model on top of GR00T (F8, owner 2026-12-30), Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
 | F11 | Open measurements | — | delivered stiffness (680 and 400 N/m: the joint torques agree, sheet 32; the owner took them as the force, so no scale is read), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2 and 7 were needed, all done (step 11's release force came from the recordings, sheet 37); the rest is optional | robot |
-| F12 | GR00T (SE3 mode) | in use by the owner; a new one in SE3 mode with 480 × 640 pictures is trained (owner, 2027-01-02) | its first run on the robot (sheet 39) | owner |
+| F12 | GR00T (SE3 mode) | in use by the owner; a new one in SE3 mode with 480 × 640 pictures is trained (owner, 2027-01-02); sometimes it presses beside the latch and stays there | with the add-on on top (sheet 39) | owner |
 
 **On the robot, for the current plan** (owner, 2026-12-29: a tactile model
 trained on `franka_electricbox`, deployed with the push cap), three things
@@ -905,6 +905,15 @@ In this order, each step after the owner's go-ahead:
    and the hit when the handle gives (on the small arm model over 20 N for a
    moment in 1 to 6 % of the presses, 12 to 15 % where the latch takes 8 to
    12 N).
+   *GR00T's misses stay* (owner, 2027-01-02, with a picture: it stands beside
+   the red part and goes on pushing). By the code and the small arm model the
+   add-on pushes there once, for 2 s, and then adds nothing until the
+   fingertips are 1 cm away. An idea for after sheet 39 (owner: test the add-on
+   first): pull back, aim again from the picture, press again. The camera is
+   fixed to the gripper, so the red part's place tells how far beside it the
+   fingertips stand: 1.1 of its widths in that picture and in episode 78's
+   miss, under 0.5 in 20 of 22 good presses (0.8 at most). Two misses are not
+   enough: first read-only on all 19 (sheet 30).
    Sheet 33 (on Notion, 2026-12-29) compares GR00T with and without the skins
    in its state, which this decision rules out; it needs rewriting.
 
@@ -1092,10 +1101,12 @@ a relative one as absolute.
 
 **Level.** In use by the owner. The two runs of 2026-09-18 (Notion, Policy
 Runs) are in the default mode. A new one in SE3 mode with 480 × 640 pictures is
-trained (owner, 2027-01-02). It has not run on the robot, as far as is known
-here: RUN_SHEETS sheet 39 checks it (step 0) and runs it. The SE3 path itself,
-from the launcher to the robot's commands, was tried with lerobot's own GR00T
-code and a small random network (sheet 39, "Tried before").
+trained (owner, 2027-01-02). GR00T runs on the robot; sometimes it presses
+beside the red part and stays there (owner, 2027-01-02, with a picture; by the
+picture's shape it is the new one). RUN_SHEETS sheet 39 checks the new one (step
+0) and runs it with the add-on. The SE3 path itself, from the launcher to the
+robot's commands, was tried with lerobot's own GR00T code and a small random
+network (sheet 39, "Tried before").
 
 **Known.** `check_trained_groot.sh` knows the default mode only: it says FAIL
 for every right SE3 run, and both launchers name it at their end.

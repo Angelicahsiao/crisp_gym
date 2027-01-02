@@ -5790,6 +5790,12 @@ frame becomes a line in a CSV.
 400 N/m, not 680, and GR00T's target leads the fingertips by 20 mm at most. So
 compare these two only with each other.
 
+**What it cannot mend.** GR00T sometimes presses beside the red part and stays
+there (owner, 2027-01-02). The add-on does not see where the red part is: there
+it pushes for 2 s, or goes slowly forward for 5 s if the skins feel nothing, and
+then adds nothing until the fingertips are 1 cm away. So write down for every
+episode where the first press stood (step 7).
+
 **You need:**
 
 - sheet 38's `addon3`, judged good;
@@ -5901,7 +5907,8 @@ cd /workspace/crisp_gym && { grep -q addon_policy crisp_gym/policy/__init__.py |
   `/workspace/crisp_gym/outputs/addon3`;
 - the `pretrained_model` that step 0 names, to
   `/workspace/crisp_gym/outputs/groot_se3/pretrained_model`. The
-  `training_state` beside it is not needed.
+  `training_state` beside it is not needed. Is that GR00T on this PC already?
+  Then do not copy it: put its folder after `--path` in steps 7 and 9.
 
 ```bash
 ls -l /workspace/crisp_gym/outputs/addon3 /workspace/crisp_gym/outputs/groot_se3/pretrained_model
@@ -6005,10 +6012,12 @@ cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-confi
   new one.
 - In an episode's first second nothing may touch the fingertips: that is the
   skins' zero.
-- It is this GR00T's first run on the robot, as far as is known here. If it
-  does not go to the latch at all, that is GR00T, not the add-on: stop, and
-  paste the lines with `[RelInference]`.
-- After each episode write down whether the handle came out, and in which try.
+- Stop an episode when the handle is not out 20 s after the fingertips first
+  stood at the latch. The same in step 9, or the two cannot be compared.
+- After each episode write down where the first press stood, **on the red part
+  or beside it**, whether the handle came out, and in which try.
+- If GR00T does not go to the latch at all, that is GR00T, not the add-on:
+  stop, and paste the lines with `[RelInference]`.
 
 8. What it saw. Nothing moves; it can run in a second terminal.
 
@@ -6025,7 +6034,7 @@ cd /workspace/crisp_gym && python crisp_gym/scripts/addon_log.py outputs/addon_r
 | `the latch in the picture after … s` | about when the fingertips came within 3 cm of it; not `never` |
 | `the handle out after … s` | `never`, or not before it was out |
 | `touched in N frames, M of them on the way` | M is 0 |
-| `slow move after …`, `push after …` | what it would have done: only in front of the latch or on it. Here a slow move ends with `it gave up`, as nothing goes on |
+| `slow move after …`, `push after …` | what it would have done: only within 3 cm of the latch. Beside the red part counts as that too. Here a slow move ends with `it gave up`, as nothing goes on |
 | `nothing added in N frames` | no such line |
 | `the hardest push` | 20 N or less |
 
@@ -6054,6 +6063,11 @@ How often the handle came out, in 10 and 10 episodes:
 | 2 or more fewer | perhaps it gets in the way | paste the logs before another run |
 | GR00T alone opens 9 or 10 | nothing left to gain here | a harder place of the box |
 
+Then count again without the episodes whose first press stood beside the red
+part. That is what the add-on itself can do; the first count also holds GR00T's
+misses, which it cannot mend. Read it by the same table once each side has 10
+such episodes; with fewer it is a hint.
+
 An episode with the add-on that stayed shut:
 
 | its lines in the log | reads as | then |
@@ -6061,15 +6075,16 @@ An episode with the add-on that stayed shut:
 | the latch in the picture `never`, though the fingertips stood there | the picture's reader fails on this box or light | that episode's pictures |
 | no `slow move`, and no touch | GR00T did not stand still in front of it for 1 s, or stood over 3 cm away | the wait, or GR00T |
 | `slow move … then it gave up` | 3 cm further on nothing was touched: it stood beside the latch | GR00T's aim; the add-on cannot mend that |
-| `push … 20 mm ahead … then it gave up` | 2 s at the cap did not open it: too weak, or beside the red part's lower edge | look where the fingertips stood |
+| `push … 20 mm ahead … then it gave up` | 2 s at the cap did not open it. Your note says which: beside the red part, or on it and too weak | beside: GR00T's aim. On it: how high on the red part the fingertips stood |
 | `push … then the handle was out`, but it was not | the picture's reader is wrong | stop, paste |
 | `push … then the touch was gone` | the fingertips slipped off, or the skins lost it | that episode's pictures |
 
 ### Paste back
 
-Steps 0, 1 and 5's output; step 8's output for every run; for each episode
-whether the handle came out, and in which try. Keep `outputs/addon_runs` and the
-recorded episodes, and copy both to the original GPU PC.
+Steps 0, 1 and 5's output; step 8's output for every run; for each episode where
+the first press stood, whether the handle came out, and in which try. Keep
+`outputs/addon_runs` and the recorded episodes, and copy both to the original
+GPU PC.
 
 **Tried before** (2027-01-01 and 02; on stand-ins, not on the robot):
 
