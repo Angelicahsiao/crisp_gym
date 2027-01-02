@@ -5793,11 +5793,12 @@ compare these two only with each other.
 **You need:**
 
 - sheet 38's `addon3`, judged good;
-- a GR00T trained on `franka_electricbox` **without the skins**, which already
-  runs on this robot. The settings below are those of
-  `groot_se3_lerobot_policy`. Do you deploy it with another policy config, or
-  from a policy server? Say so before step 5: both new policy files need its
-  values;
+- your new GR00T: SE3 mode, pictures of 480 × 640 (owner, 2027-01-02),
+  **without the skins**; step 0 checks it. The settings below are those of
+  `groot_se3_lerobot_policy` and fit it. The two of 2026-09-18 are in the
+  default mode: the policy refuses them at the first frame, when the arm has
+  homed and nothing more. Here GR00T runs on the robot PC itself. From a policy
+  server? Say so before step 5: both new policy files need its address;
 - the box as in episodes 0 to 69 or 90 to 99: the fingertips have to meet the
   lower edge of the red part. Where it stood in 70 to 88 the latch needs more
   than 20 mm gives (sheet 37).
@@ -5829,6 +5830,47 @@ compare these two only with each other.
   at their hardest in the median, 28.7 N or more in one of ten.
 - **Press the stop button** if it pushes where nothing is, or if anything bends.
 
+0. Is it the right GR00T? On the PC where you trained it; change the first path
+if its `train_groot_server.sh` stands elsewhere. It only reads.
+
+```bash
+cd /workspace/team/anglica && python - <<'EOF'
+import glob, json, os
+import pandas as pd
+found = glob.glob("output*/train/*/checkpoints/last/pretrained_model")
+found = [p for p in found if json.load(open(f"{p}/config.json"))["type"] == "groot"]
+path = max(found, key=lambda p: os.path.getmtime(f"{p}/config.json"))
+model, run = (json.load(open(f"{path}/{name}.json")) for name in ("config", "train_config"))
+inputs, data = model["input_features"], run["dataset"]["root"]
+print("newest GR00T:", os.path.realpath(path))
+print("SE3 mode:", not model["use_relative_actions"])
+print("state:", inputs["observation.state"]["shape"])
+print("camera:", {k.split(".")[-1]: v["shape"] for k, v in inputs.items() if "images" in k})
+print("recordings:", data, json.load(open(f"{data}/meta/info.json"))["total_episodes"])
+print("task words:", list(pd.read_parquet(f"{data}/meta/tasks.parquet").index))
+EOF
+```
+
+**Works:** the folder is the new one's, the recordings are
+`franka_electricbox`'s (100), and these three lines. The last line is the task
+for steps 7 and 9.
+
+```text
+SE3 mode: True
+state: [16]
+camera: {'oakw_cam': [3, 480, 640]}
+```
+
+- `SE3 mode: False` and `[10]`: it was trained in the default mode. `SE3=1`
+  works with `train_groot_server.sh` only; `train_groot.sh` wants `--se3` and
+  passes over `SE3=1` without a word. Paste it and stop.
+- `True` and `[10]`: trained with `WRT_START=0`. Any other number: the
+  recordings' state held more than the pose and the gripper. Paste it and stop.
+- `max() iterable argument is empty`: no GR00T in this folder.
+- `check_trained_groot.sh`, which the launcher names at its end, says `FAIL` for
+  every GR00T in SE3 mode: it knows the default mode only. Do not train again
+  because of it.
+
 1. Look; nothing changes.
 
 ```bash
@@ -5853,15 +5895,21 @@ cd /workspace/crisp_gym && { grep -q addon_policy crisp_gym/policy/__init__.py |
 
 **Works:** it prints a line that names `addon_policy`.
 
-3. Copy the folder `/workspace/team/anglica/outputs/addon3` from the original
-GPU PC to `/workspace/crisp_gym/outputs/addon3` here, the way you copy
-checkpoints.
+3. Copy two folders to this PC, the way you copy checkpoints:
+
+- `/workspace/team/anglica/outputs/addon3` from the original GPU PC, to
+  `/workspace/crisp_gym/outputs/addon3`;
+- the `pretrained_model` that step 0 names, to
+  `/workspace/crisp_gym/outputs/groot_se3/pretrained_model`. The
+  `training_state` beside it is not needed.
 
 ```bash
-ls -l /workspace/crisp_gym/outputs/addon3
+ls -l /workspace/crisp_gym/outputs/addon3 /workspace/crisp_gym/outputs/groot_se3/pretrained_model
 ```
 
-**Works:** `corrector.json`, `model.pt` and `stage_reader.pt`.
+**Works:** `corrector.json`, `model.pt` and `stage_reader.pt` in the first;
+`config.json`, `train_config.json`, `model.safetensors` and the `policy_…`
+files in the second.
 
 4. The env config: your tactile recording config with absolute targets and
 GR00T's 10 numbers as the state, in a new file. It adds the step limit and the
@@ -5939,11 +5987,11 @@ for p in task.k_pos_x task.k_pos_y task.k_pos_z use_friction; do ros2 param get 
 680 N/m: bring it back as you did for sheet 32's runs C and D.
 
 7. **Watch: 5 episodes, GR00T drives alone.** After the owner's yes (the arm
-moves). Put in your GR00T's folder, and the task in the words it was trained
-with. Other options of your usual command, such as `--async-inference`, stay.
+moves). The task has to be in step 0's words, letter by letter. Other options of
+your usual command, such as `--async-inference`, stay.
 
 ```bash
-cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_watch_policy --path YOUR_GROOT/pretrained_model --task 'open the electric box' --repo-id franka/addon_watch_1 --env-namespace '' --fps 15 --num-episodes 5
+cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_watch_policy --path outputs/groot_se3/pretrained_model --task 'open the electric box' --repo-id franka/addon_watch_1 --env-namespace '' --fps 15 --num-episodes 5
 ```
 
 - **Works:** a line `The add-on's log of this run: outputs/addon_runs/…`, and
@@ -5957,6 +6005,9 @@ cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-confi
   new one.
 - In an episode's first second nothing may touch the fingertips: that is the
   skins' zero.
+- It is this GR00T's first run on the robot, as far as is known here. If it
+  does not go to the latch at all, that is GR00T, not the add-on: stop, and
+  paste the lines with `[RelInference]`.
 - After each episode write down whether the handle came out, and in which try.
 
 8. What it saw. Nothing moves; it can run in a second terminal.
@@ -5984,7 +6035,7 @@ step 8's command in the second terminal. Go on only if `the hardest push` is
 20 N or less; if not, `q` and Enter, and paste it.
 
 ```bash
-cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_policy --path YOUR_GROOT/pretrained_model --task 'open the electric box' --repo-id franka/addon_help_1 --env-namespace '' --fps 15 --num-episodes 5
+cd /workspace/crisp_gym && python -m crisp_gym.scripts.deploy_policy --env-config dric_oakcam_franka_deploy_addon --policy-config groot_addon_policy --path outputs/groot_se3/pretrained_model --task 'open the electric box' --repo-id franka/addon_help_1 --env-namespace '' --fps 15 --num-episodes 5
 ```
 
 10. **Both once more**, steps 7 and 9 with `_2` in the names: then it is 10
@@ -6016,11 +6067,11 @@ An episode with the add-on that stayed shut:
 
 ### Paste back
 
-Steps 1 and 5's output; step 8's output for every run; for each episode whether
-the handle came out, and in which try. Keep `outputs/addon_runs` and the
+Steps 0, 1 and 5's output; step 8's output for every run; for each episode
+whether the handle came out, and in which try. Keep `outputs/addon_runs` and the
 recorded episodes, and copy both to the original GPU PC.
 
-**Tried before** (2027-01-01; on stand-ins, not on the robot):
+**Tried before** (2027-01-01 and 02; on stand-ins, not on the robot):
 
 - *These commands*, on a pretend robot PC: the code version this PC most likely
   has, the configs you pasted, and stand-ins for ROS, the camera, the skins and
@@ -6033,6 +6084,13 @@ recorded episodes, and copy both to the original GPU PC.
 - *The same as in training.* A whole recording played back through the robot's
   code: on every frame the same touch and the same act as in the training's own
   replay, in about 20 ms a frame on 2 CPU threads.
+- *A GR00T in SE3 mode* (2027-01-02): lerobot's own GR00T code with a small
+  random network in place of the 3B one, trained by the SE3 launcher on 8
+  made-up recordings (straight on or sideways, by the picture's colour) and
+  saved. Through the robot's worker and this policy, at a pose and a turn it had
+  never seen, a chunk's 40th target stood 80 mm ahead (recordings: 80) or 56 mm
+  sideways (60). The add-on's push came on top: up to the 12 mm it asked for,
+  then GR00T alone after 2 s. It says nothing of how good your GR00T is.
 - *The force in the log is read once a frame*, so it misses part of a short hit:
   14.5 N in the log, 18.6 N in the model.
 

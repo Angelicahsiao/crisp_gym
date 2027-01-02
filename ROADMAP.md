@@ -158,7 +158,7 @@ feature's section in the same commit.
 | F9 | Tactile | hold lifted: the owner wants a tactile-aware model (2026-12-25); offline on `franka_electricbox`, the raw skins joined to the frames and the pads read as 6 × 12 (sheet 27) | reading the skins live on the robot; the audits and the probe; then the tactile model on top of GR00T (F8, owner 2026-12-30), Franka first, then UMI | code, GPU PC, robot |
 | F10 | The test suite in the real environments | never run there | optional: one pytest run each on robot PC and GPU PC (sheet 2 must not `git pull` on the robot PC) | owner |
 | F11 | Open measurements | — | delivered stiffness (680 and 400 N/m: the joint torques agree, sheet 32; the owner took them as the force, so no scale is read), duplicated configs, loop left-overs; for the current plan only sheet 32 and sheet 25 steps 2 and 7 were needed, all done (step 11's release force came from the recordings, sheet 37); the rest is optional | robot |
-| F12 | GR00T (SE3 mode) | in use by the owner; level on the one-camera rig unknown here | ask which steps have run there (optional) | owner |
+| F12 | GR00T (SE3 mode) | in use by the owner; a new one in SE3 mode with 480 × 640 pictures is trained (owner, 2027-01-02) | its first run on the robot (sheet 39) | owner |
 
 **On the robot, for the current plan** (owner, 2026-12-29: a tactile model
 trained on `franka_electricbox`, deployed with the push cap), three things
@@ -1090,9 +1090,15 @@ recorded, builds its relative actions itself by subtraction, writes no
 modes' configs is silent: the arm composes an absolute pose twice, or receives
 a relative one as absolute.
 
-**Level.** In use by the owner. Whether an SE3 checkpoint has been trained on
-the current dataset and deployed with the one-camera env is not known here;
-asking is optional, for the record (2026-12-29).
+**Level.** In use by the owner. The two runs of 2026-09-18 (Notion, Policy
+Runs) are in the default mode. A new one in SE3 mode with 480 × 640 pictures is
+trained (owner, 2027-01-02). It has not run on the robot, as far as is known
+here: RUN_SHEETS sheet 39 checks it (step 0) and runs it. The SE3 path itself,
+from the launcher to the robot's commands, was tried with lerobot's own GR00T
+code and a small random network (sheet 39, "Tried before").
+
+**Known.** `check_trained_groot.sh` knows the default mode only: it says FAIL
+for every right SE3 run, and both launchers name it at their end.
 
 **SmolVLA** was tried and underperformed a from-scratch diffusion policy on
 this rig; HANDOFF §4c says why. Do not restart that without reading it.
