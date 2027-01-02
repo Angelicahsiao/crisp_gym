@@ -786,14 +786,17 @@ motion-only models; if the skins add to the motion, `relabel_command.py
 training copies (predicted and true command) for a robot pair. They do
 (2026-12-31, Part A); the copies are not written.
 
-**The skins the corrector reads on the robot (2026-12-27, RUN_SHEETS sheet 29,
-not run yet).** The corrector was trained in simulation on the skins averaged
-over each frame; a robot frame holds the newest raw row of each pad. In
-simulation one sample per frame instead released 2.5 points less (6 from
-starts below 36.5 mm; Notion, back-off results log). `skin_frame_mean.py`
-measures on `franka_electricbox` how far the one row is from the mean of the
-frame's raw rows. If far, hand the corrector that mean on the robot (not built;
-ask first).
+**How much of the skins the add-on needs (RUN_SHEETS sheet 40, not run yet).**
+The recordings keep 1 reading of each skin a frame, because a LeRobot dataset
+has one rate for all it holds (owner, 2027-01-02); the CSV files beside them
+keep all, about 15 a frame. The add-on learned from the 1 and reads 1 on the
+robot. `compare_skin_rates.py` fits its push network on the 1, on the frame's
+mean and on all 15, and scores them on episodes they never saw. Only if one of
+them is worth it does the robot have to keep every reading between two frames
+(not built; ask first). In simulation a corrector trained on the means released
+2.5 points less with one reading a frame (6 from starts below 36.5 mm; Notion,
+back-off results log). Sheet 29 (`skin_frame_mean.py`, not run) asks how far the
+one is from the mean on the real skins: only for a corrector from simulation.
 
 **How the operators backed off (RUN_SHEETS sheet 30, run 2026-12-28).** The
 robot's model learns backing off from the recordings, not from the

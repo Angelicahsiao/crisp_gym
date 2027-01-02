@@ -4027,7 +4027,9 @@ corrector the mean of each frame's raw rows (a change to the robot's
 observation code; plan it first, ask). If they are close, the robot keeps the
 one row and the simulated cost does not apply to it.
 
-**Result:** not run yet. Tested on a small made-up recording only: a clean pad
+**Result:** not run yet, and not needed for the add-on (2027-01-02): that one
+learns from one row a frame, not from means, and sheet 40 asks directly whether
+more rows would help it. Tested on a small made-up recording only: a clean pad
 and one that flickers ±60 counts from row to row, a press that rises, holds and
 drops, and a gap in the stream.
 
@@ -6108,5 +6110,113 @@ GPU PC.
   then GR00T alone after 2 s. It says nothing of how good your GR00T is.
 - *The force in the log is read once a frame*, so it misses part of a short hit:
   14.5 N in the log, 18.6 N in the model.
+
+**Result:** not run yet.
+
+---
+
+## Sheet 40 · Would the skins' full rate help the add-on: 1 reading a frame against all 15 (original GPU PC; ROADMAP F8)
+
+**Why (2027-01-02, owner: "Write skin comparison").** You recorded at 15 Hz
+because a LeRobot dataset has one rate for everything in it. So each frame holds
+1 reading of each skin, the newest. The skins send about 220 a second, and the
+CSV files beside the dataset hold them all, about 15 a frame. The add-on learned
+from the 1 and reads 1 on the robot. Would it push better with all of them?
+
+Only a little is expected. In simulation a model trained on the means released
+the latch in 89.5 % of the runs with 1 reading a frame, in 92.0 % with the mean,
+and in 93.2 % when it ran 240 times a second, with more short pushes over 18 N
+(Notion, back-off results log). In your recordings the skins' fast changes did
+not tell a good try from a miss (sheet 27).
+
+**What it does.** It trains the add-on's push network (sheet 38, without the
+pictures) three times on the same frames of your presses and door pulls. Only
+what it reads of the skins differs, always over the last 3 frames (0.2 s) and
+never later than the frame:
+
+| version | of each skin |
+|---|---|
+| `1 reading a frame, the newest` | 3 readings: what the add-on reads now |
+| `the mean of each frame's 15` | 3 means, for the same network |
+| `all 15 of each frame` | 45 readings; only the network's first layer grows |
+
+Each is then scored against your own commands, twice: on every episode, by fits
+that never saw it, and on episodes 70 to 99, by fits of the episodes before 70.
+
+**What it cannot show.**
+
+- Whether the latch opens more often. Only the robot can.
+- A push that changes faster than 15 times a second: the CSV files hold skins
+  only, no command, no arm position and no picture.
+- What another kind of network, made for long series, would get out of them.
+
+**The machine.** The original GPU PC; CPU only, at most 4 cores, no GPU. About
+10 minutes (estimated from the times here). It only reads your recordings and
+writes two files into `outputs`. It changes nothing in the add-on and nothing on
+the robot, so the add-on's own test (sheets 38 and 39) does not wait for it. Not
+at the same time as sheet 38's training: both want the CPU.
+
+1. Get the newest code. The last line names the commit that last changed the
+script: `4d721ee` or a later one.
+
+```bash
+cd /workspace/team/anglica/crisp_gym && git pull && git log --oneline -1 -- crisp_gym/scripts/compare_skin_rates.py
+```
+
+2. The run.
+
+```bash
+cd /workspace/team/anglica && python crisp_gym/crisp_gym/scripts/compare_skin_rates.py /workspace/team/anglica/outputs/latch_presses_marked2.json --test-from 70 --json /workspace/team/anglica/outputs/skin_rates.json | tee /workspace/team/anglica/outputs/skin_rates.txt
+```
+
+**Works:** the report's second line says 96 episodes and `left out: no try that
+worked: 22, 25, 78, 89`, the last line is `wrote …/skin_rates.json`.
+
+- `the files run on another clock`: it stopped because the CSV files do not hold
+  the frames' own readings. Sheet 27 found them in 99.9 % of the frames, so this
+  should not come: paste it.
+- `no raw skins: …` behind `left out`: these episodes have no CSV files. Fine
+  for a few; every version leaves them out.
+
+### How to read it (set before the run)
+
+First two lines that say whether the run is sound:
+
+| line | good | else |
+|---|---|---|
+| `N of the 15 readings a frame are different ones` | 10 or more | the skins came in bursts or stalled, and `all 15` holds the same reading several times: say so beside the result |
+| the row `1 reading a frame, the newest`, first table | within 1 mm of sheet 38's row `+ the add-on, true stage` in push, sideways and pull: the same network on nearly the same frames. Sheet 38 not run yet: sheet 37 had 1.7, 8.8 and 5.5 with its 15 mm cap, so a little more is fine | paste it before reading the rest |
+
+Then the answer, in the last lines. `worth building` means: in one of the four
+numbers clearly closer to your commands by 1 mm or more (0.4 N at 400 N/m), on
+episodes 70 to 99 closer too, and in no other number clearly farther off by as
+much.
+
+| the last lines say | reads as | then |
+|---|---|---|
+| `not worth building`, both | 1 reading a frame is enough for this add-on | it stays as it is |
+| `worth building`, the mean only | single readings flicker, and the mean takes that out | plan the robot's side (below) with the mean |
+| `worth building`, all 15 only | how the skins change within a frame says more | the same, with all readings |
+| `worth building`, both | the same gain in two ways | the mean, it is simpler; all 15 only if it is another 1 mm closer in the same number |
+
+*The robot's side.* The robot keeps only the newest reading now
+(`tactile_sensor.py` on the robot PC). It would have to keep all that come in
+between two frames and hand them to the add-on, which then has to be trained on
+them. That is a change on the robot PC: plan it first, ask.
+
+### Paste back
+
+The whole of `/workspace/team/anglica/outputs/skin_rates.txt`. Keep
+`skin_rates.json` there.
+
+**Tried before** (2027-01-02, on made-up recordings, not on yours): the real
+network on 60 episodes with 15 readings a frame, three times, each with a known
+answer. It gave the right one each time:
+
+| what the made-up skins did | the mean | all 15 |
+|---|---|---|
+| one reading tells it all | not worth building | not worth building |
+| single readings up to 95 % off, their mean right | worth it, 1.5 mm closer | worth it, 1.5 mm closer |
+| only the change within a frame tells it | not worth building | worth it, 2.8 mm closer |
 
 **Result:** not run yet.
