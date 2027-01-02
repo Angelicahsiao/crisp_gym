@@ -42,8 +42,9 @@ ROS_FREE = [
     SCRIPTS / "score_tactile_force.py",
     SCRIPTS / "compare_tactile.py",
     SCRIPTS / "tactile_corrector.py",
-    # imports torch only once it fits
+    # import torch only once they fit
     SCRIPTS / "refit_corrector.py",
+    SCRIPTS / "compare_skin_rates.py",
     SCRIPTS / "rest_offset.py",
     SCRIPTS / "latch_presses.py",
     SCRIPTS / "latch_backoff.py",

@@ -128,7 +128,7 @@ controllers: crisp_controllers (1 kHz) ◄─ crisp_py (50 Hz re-publish) ◄─
 | `crisp_gym/scripts` | entry points: robot, training, dataset tools, diagnostics | depends on the file; see CODE_REVIEW A1 |
 | `crisp_gym/sim` | small MuJoCo models to try ideas without the robot (`spring_pad.py`; the press-button task `button_task.py`, its dataset writer `button_dataset.py`, its rollouts `button_rollout.py`, its viewer `button_view.py`, the same task on the FR3 and the Franka Hand `fr3_button_task.py`, a pick-and-place task on them `fr3_pick_place.py`, its dataset writer `pick_place_dataset.py` and its rollouts `pick_place_rollout.py`, and the arm and controller both share `fr3_arm.py`) | numpy; mujoco only when a simulation runs; `button_dataset.py` also `record_config`, and lerobot only when writing; `button_rollout.py` the deploy worker, scipy and lerobot only when it runs; `button_view.py` a screen, or PyAV and EGL for `--video`; the `fr3_*.py` MuJoCo Menagerie's `franka_fr3` and `franka_emika_panda`; `fr3_pick_place.py` and `pick_place_rollout.py` PyAV and EGL for `--video`; `pick_place_dataset.py` lerobot only when writing; `pick_place_rollout.py` the deploy worker, scipy and lerobot only when a checkpoint runs |
 | `scripts/` (root) | `policy_server.py`, shell launchers | lerobot on the GPU PC |
-| `tests` | 84 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
+| `tests` | 85 test files, run without ROS; fakes for torch / rclpy / lerobot | — |
 
 ### Where is it decided?
 
